@@ -11,6 +11,7 @@ import '../widgets/open_event_address_button.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../config/feature_toggles.dart';
+import '../utils/event_address_map.dart';
 import '../utils/sub_request_card_helper.dart';
 import 'sub_request_response_details_screen.dart';
 
@@ -175,6 +176,34 @@ class _FindGigsScreenState extends State<FindGigsScreen>
     return _adminStatusCache[key] ?? BandAdminStatus.unknown;
   }
 
+  String? _requestLocation(SubRequest request) {
+    final location = request.location?.trim() ?? '';
+    final city = request.city?.trim() ?? '';
+    if (request.isNewMember ||
+        request.locationPrecision == LocationPrecision.city) {
+      if (city.isNotEmpty) return city;
+      // Older city-only feed rows can use Location instead of City.
+      final hasStreet = location.split(',').any(
+        (part) => eventLocationMapUri(part) != null,
+      );
+      return location.isEmpty || hasStreet ? null : location;
+    }
+
+    final address = [
+      request.extraFields['Address'],
+      request.extraFields['address'],
+    ].whereType<String>().map((value) => value.trim()).firstWhere(
+      (value) => value.isNotEmpty,
+      orElse: () => '',
+    );
+    final street = eventLocationMapUri(location) != null ? location : address;
+    if (street.isNotEmpty) {
+      return eventAddressMapUri(street, city: city)?.queryParameters['query'];
+    }
+    if (location.isNotEmpty) return location;
+    return city.isEmpty ? null : city;
+  }
+
   List<GigGroup> _groupSubRequests(List<SubRequest> rawList) {
     final Map<String, List<SubRequest>> groupsMap = {};
     for (final req in rawList) {
@@ -240,20 +269,12 @@ class _FindGigsScreenState extends State<FindGigsScreen>
         orElse: () => first,
       );
 
-      final locCandidate = reqs.firstWhere(
-        (r) => r.location != null && r.location!.trim().isNotEmpty,
-        orElse: () => first,
-      );
-      final effectiveLocation = (locCandidate.location != null && locCandidate.location!.trim().isNotEmpty)
-          ? locCandidate.location!.trim()
-          : (locCandidate.city != null && locCandidate.city!.trim().isNotEmpty ? locCandidate.city!.trim() : null);
-
       groups.add(
         GigGroup(
           groupId: entry.key,
           title: groupTitle,
           bandName: first.bandName,
-          location: effectiveLocation,
+          location: _requestLocation(first),
           description: first.description,
           payDetails: firstWithPayDetails.payDetails,
           requests: reqs,
@@ -662,7 +683,6 @@ class _FindGigsScreenState extends State<FindGigsScreen>
             final presentation = SubRequestCardPresentation.fromRequests(
               group.requests,
               bandNameOverride: group.bandName,
-              locationOverride: group.location,
               descriptionOverride: group.description,
               payDetailsOverride: group.payDetails,
               currentUserId: currentUserId,
@@ -760,6 +780,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
 
                       ...group.requests.expand((req) {
                         final reqId = req.subRequestId ?? req.id ?? '';
+                        final requestLocation = _requestLocation(req);
                         final isReqCreator = isCreatorOfSubRequest(req, currentUserId);
                         final bandAdminStatus = (req.bandId != null)
                             ? _getBandAdminStatus(req.bandId, currentUserId)
@@ -805,6 +826,17 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                                       Text(
                                         'Replacing: ${req.replacedMemberName!.trim()}',
                                         style: GoogleFonts.inter(fontSize: 11, color: Colors.white60),
+                                      ),
+                                    ],
+                                    if (requestLocation != null &&
+                                        requestLocation != group.location) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        requestLocation,
+                                        style: GoogleFonts.inter(
+                                          fontSize: 12,
+                                          color: AppTheme.textSecondary,
+                                        ),
                                       ),
                                     ],
                                   ],
@@ -970,7 +1002,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                               Text('Event name', style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 12)),
                               Text(req.eventTitle!.trim(), style: GoogleFonts.inter(color: Colors.white, fontSize: 14)),
                             ],
-                            if (formatSubRequestDateTime(date: req.date, startTime: req.startTime, endTime: req.endTime) case final String dateTime)
+                            if (formatFindGigsDateTime(req) case final String dateTime)
                               Text(dateTime, style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 12)),
                             const SizedBox(height: 8),
                           ],
@@ -1022,7 +1054,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       ],
 
                       // 6. Location / Venue (clean omission if missing)
-                      if (presentation.locationVenue != null && presentation.locationVenue!.trim().isNotEmpty) ...[
+                      if (group.location case final String location) ...[
                         Text(
                           'Location / Venue',
                           style: GoogleFonts.outfit(
@@ -1038,7 +1070,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                presentation.locationVenue!.trim(),
+                                location,
                                 style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 14),
                               ),
                             ),
@@ -1046,7 +1078,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         ),
                         if (group.requests.isNotEmpty && group.requests.every((request) =>
                             !request.isNewMember && request.locationPrecision != LocationPrecision.city))
-                          OpenEventAddressButton.forLocation(address: presentation.locationVenue),
+                          OpenEventAddressButton.forLocation(address: location),
                         const SizedBox(height: 16),
                       ],
 
@@ -1318,7 +1350,6 @@ class _FindGigsScreenState extends State<FindGigsScreen>
           final presentation = SubRequestCardPresentation.fromRequests(
             group.requests,
             bandNameOverride: group.bandName,
-            locationOverride: group.location,
             descriptionOverride: group.description,
             payDetailsOverride: group.payDetails,
             currentUserId: currentUserId,
@@ -1420,7 +1451,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                   ],
 
                   // 5. Location / Venue
-                  if (presentation.locationVenue != null) ...[
+                  if (group.location case final String location) ...[
                     const SizedBox(height: 4),
                     Row(
                       children: [
@@ -1428,13 +1459,11 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            presentation.locationVenue!,
+                            location,
                             style: GoogleFonts.inter(
                               fontSize: 12,
                               color: AppTheme.textSecondary,
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],

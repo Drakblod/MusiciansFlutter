@@ -271,6 +271,223 @@ void main() {
   });
 
   group('FIND-GIGS-01A Specification Verification', () {
+    Future<void> showRequests(
+      WidgetTester tester,
+      List<SubRequest> requests,
+    ) async {
+      tester.view.physicalSize = const Size(320, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final service = MockFindGigsFirebaseService()..storedRequests = requests;
+      final appState = MockFindGigsAppState(service);
+      addTearDown(appState.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppState>.value(
+          value: appState,
+          child: const MaterialApp(home: FindGigsScreen()),
+        ),
+      );
+      await pumpUiTransitions(tester);
+    }
+
+    Finder detailText(String text) => find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text(text),
+    );
+
+    testWidgets('Cards and the selected gig detail show the stored event fields', (
+      tester,
+    ) async {
+      const street = 'Östra Långgatan 123';
+      const city = 'Sundbyberg, Stockholm County, Sweden';
+      const fullAddress = '$street, $city';
+      final date = DateTime.now().add(const Duration(days: 2)).toIso8601String();
+      await showRequests(tester, [
+        SubRequest.fromJson({
+          'bandName': 'Same Band',
+          'eventType': 'Concert',
+          'requestType': 'Substitute',
+          'voicePart': 'Trumpet',
+          'date': date,
+          'startTime': '18:30',
+          'endTime': '21:15',
+          'location': street,
+          'city': city,
+          'description': 'Use the side entrance.',
+        }, 'selected'),
+        SubRequest.fromJson({
+          'bandName': 'Same Band',
+          'eventType': 'Festival',
+          'voicePart': 'Piano',
+          'date': date,
+          'startTime': '12:00',
+          'location': 'Turistvägen 3, Järvsö',
+        }, 'other'),
+      ]);
+
+      expect(find.text('Concert'), findsOneWidget);
+      expect(find.textContaining('18.30–21.15'), findsOneWidget);
+      final address = find.text(fullAddress);
+      expect(address, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: address, matching: find.byType(RichText)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(find.text('Festival'), findsOneWidget);
+      expect(find.text('Turistvägen 3, Järvsö'), findsOneWidget);
+
+      await tester.tap(address);
+      await pumpUiTransitions(tester);
+      final requestType = detailText('Request Type');
+      final fields = tester.widget<Column>(
+        find.ancestor(of: requestType, matching: find.byType(Column)).first,
+      ).children.whereType<Text>().map((text) => text.data).toList();
+      expect(fields.skip(fields.indexOf('Request Type')).take(5), [
+        'Request Type',
+        'Substitute',
+        'Event Type',
+        'Concert',
+        'Role / Instrument',
+      ]);
+      expect(detailText(fullAddress), findsOneWidget);
+      expect(detailText('Use the side entrance.'), findsOneWidget);
+      expect(detailText('Trumpet'), findsOneWidget);
+      expect(detailText('Festival'), findsNothing);
+      expect(detailText('Turistvägen 3, Järvsö'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Legacy request with only a city omits unsaved event fields', (
+      tester,
+    ) async {
+      await showRequests(tester, [
+        SubRequest.fromJson({
+          'bandName': 'Legacy Band',
+          'city': 'Stockholm, Sweden',
+          'time': 'To be confirmed',
+        }, 'legacy-city'),
+      ]);
+      expect(find.text('Stockholm, Sweden'), findsOneWidget);
+      expect(find.text('To be confirmed'), findsNothing);
+      expect(find.textContaining(RegExp(r'\d{1,2}[.:]\d{2}')), findsNothing);
+
+      await tester.tap(find.text('Legacy Band'));
+      await pumpUiTransitions(tester);
+      expect(detailText('Request Type'), findsOneWidget);
+      expect(detailText('Role / Instrument'), findsOneWidget);
+      expect(detailText('Event Type'), findsNothing);
+      expect(detailText('Date & Time'), findsNothing);
+      expect(detailText('Stockholm, Sweden'), findsOneWidget);
+      expect(detailText('Open in Google Maps'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Grouped positions keep their own saved addresses', (tester) async {
+      final date = DateTime.now().add(const Duration(days: 2)).toIso8601String();
+      await showRequests(tester, [
+        for (final (sequence, id, role, address) in [
+          (1, 'trumpet', 'Trumpet', 'Kungsgatan 66'),
+          (2, 'bass', 'Bass', 'Sveavägen 42'),
+        ])
+          SubRequest.fromJson({
+            'bandName': 'Grouped Band',
+            'requestGroupId': 'one-publication',
+            'eventSequence': sequence,
+            'voicePart': role,
+            'date': date,
+            'location': 'Stockholm',
+            'city': 'Stockholm',
+            'address': address,
+          }, id),
+      ]);
+
+      expect(find.text('Grouped Band'), findsOneWidget);
+      await tester.tap(find.text('Grouped Band'));
+      await pumpUiTransitions(tester);
+      expect(detailText('Kungsgatan 66, Stockholm'), findsOneWidget);
+      final bassPosition = find.ancestor(
+        of: detailText('Bass'),
+        matching: find.byType(Column),
+      ).first;
+      expect(
+        find.descendant(
+          of: bassPosition,
+          matching: find.text('Sveavägen 42, Stockholm'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Saved legacy times and address are visible without a date', (
+      tester,
+    ) async {
+      await showRequests(tester, [
+        SubRequest.fromJson({
+          'bandName': 'Evening Band',
+          'time': '19:45',
+          'location': 'Järvsö',
+          'city': 'Järvsö',
+          'Address': ' ',
+          'address': 'Turistvägen 3',
+        }, 'legacy-time'),
+        SubRequest.fromJson({
+          'bandName': 'Weekend Band',
+          'FormattedTimeRange': '15.15 - 17.00',
+        }, 'legacy-range'),
+        SubRequest.fromJson({
+          'bandName': 'Evening Practice',
+          'startTime': '17:30',
+        }, 'no-date'),
+      ]);
+      expect(find.text('19.45'), findsOneWidget);
+      expect(find.text('Turistvägen 3, Järvsö'), findsOneWidget);
+      expect(find.text('15.15–17.00'), findsOneWidget);
+      expect(find.text('17.30'), findsOneWidget);
+
+      await tester.tap(find.text('Evening Band'));
+      await pumpUiTransitions(tester);
+      expect(detailText('19.45'), findsOneWidget);
+      expect(detailText('Turistvägen 3, Järvsö'), findsOneWidget);
+      expect(detailText('15.15–17.00'), findsNothing);
+    });
+
+    testWidgets('City-precision requests keep street addresses out of Find Gigs', (
+      tester,
+    ) async {
+      const privateAddress = 'Sveavägen 42';
+      await showRequests(tester, [
+        SubRequest.fromJson({
+          'bandName': 'City-only Gig',
+          'location': 'Stockholm, Sweden',
+          'locationPrecision': 'city',
+          'address': privateAddress,
+        }, 'city-only-gig'),
+        SubRequest.fromJson({
+          'bandName': 'Recruiting Band',
+          'requestType': 'New Member',
+          'location': 'Stockholm, Sweden',
+          'address': privateAddress,
+        }, 'new-member'),
+      ]);
+      expect(find.text('Stockholm, Sweden'), findsOneWidget);
+      expect(find.textContaining(privateAddress), findsNothing);
+
+      await tester.tap(find.text('New Member\nRequests'));
+      await pumpUiTransitions(tester);
+      expect(find.text('Recruiting Band'), findsOneWidget);
+      expect(find.text('Stockholm, Sweden'), findsOneWidget);
+      expect(find.textContaining(privateAddress), findsNothing);
+
+      await tester.tap(find.text('Recruiting Band'));
+      await pumpUiTransitions(tester);
+      expect(detailText('Stockholm, Sweden'), findsOneWidget);
+      expect(detailText('Event Type'), findsNothing);
+      expect(detailText('Open in Google Maps'), findsNothing);
+      expect(find.textContaining(privateAddress), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Both request tabs fit in two lines at 320px with normal and doubled text', (tester) async {
       tester.view.physicalSize = const Size(320, 700);
       tester.view.devicePixelRatio = 1;

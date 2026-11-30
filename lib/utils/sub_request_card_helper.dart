@@ -181,6 +181,39 @@ String? formatSubRequestPaymentDisplay(SubRequest req) {
   }
 }
 
+final _findGigsClockRange = RegExp(
+  r'^((?:[01]?\d|2[0-3])[:.][0-5]\d(?::[0-5]\d)?)'
+  r'(?:\s*[-–—]\s*((?:[01]?\d|2[0-3])[:.][0-5]\d(?::[0-5]\d)?))?$',
+);
+
+/// Find Gigs can show a saved clock time even when the request has no date.
+String? formatFindGigsDateTime(SubRequest request) {
+  if (request.isNewMember) return null;
+
+  var start = request.startTime?.trim() ?? '';
+  var end = request.endTime?.trim() ?? '';
+  if (start.isEmpty && end.isEmpty) {
+    final legacyTimes = [
+      request.formattedTimeRange,
+      request.extraFields['time'],
+      request.extraFields['Time'],
+    ].whereType<String>();
+    for (final value in legacyTimes) {
+      final match = _findGigsClockRange.firstMatch(value.trim());
+      if (match == null) continue;
+      start = match.group(1)!;
+      end = match.group(2) ?? '';
+      break;
+    }
+  }
+  return formatSubRequestDateTime(
+    date: request.date,
+    startTime: start,
+    endTime: end,
+    allowTimeWithoutDate: true,
+  );
+}
+
 /// Presentation model representing the standard unified visual hierarchy for SubRequest cards.
 class SubRequestCardPresentation {
   final String bandName;
@@ -421,15 +454,8 @@ class SubRequestCardPresentation {
       line3 = paymentStr;
     }
 
-    // Line 4: Date & Time (earliest date)
-    String? dateTimeLine;
-    if (!isNewMember) {
-      dateTimeLine = formatSubRequestDateTime(
-        date: first.date,
-        startTime: first.startTime,
-        endTime: first.endTime,
-      );
-    }
+    // Line 4: Date & Time from the first request in the group.
+    final dateTimeLine = isNewMember ? null : formatFindGigsDateTime(first);
 
     final loc = (locationOverride != null && locationOverride.trim().isNotEmpty)
         ? locationOverride.trim()
