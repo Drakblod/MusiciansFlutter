@@ -29,6 +29,21 @@ Future<void> pumpUiTransitions(WidgetTester tester) async {
   }
 }
 
+/// Adds a schedule item through Create Event's supported entry point.
+Future<void> addBandEventScheduleItem(WidgetTester tester, String location) async {
+  final add = find.text('+ Add Event');
+  await tester.ensureVisible(add);
+  await tester.tap(add);
+  await pumpUiTransitions(tester);
+  final venue = find.widgetWithText(TextFormField, 'Location / Venue');
+  await tester.ensureVisible(venue);
+  await tester.enterText(venue, location);
+  final confirm = find.widgetWithText(ElevatedButton, 'Add Event');
+  await tester.ensureVisible(confirm);
+  await tester.tap(confirm);
+  await pumpUiTransitions(tester);
+}
+
 Future<void> selectBlues(WidgetTester tester, Finder field) async {
   await tester.ensureVisible(field);
   await tester.tap(field);

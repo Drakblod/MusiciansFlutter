@@ -1,4 +1,3 @@
-import 'package:musicians_flutter/widgets/location_picker_field.dart';
 import 'support/bounded_ui_pump.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +13,7 @@ import 'package:provider/provider.dart';
 class MockFirebaseService extends Fake implements FirebaseService {
   final List<BandMember> mockMembers = [
     BandMember(userId: 'u1', nickname: 'Alice', role: 'Leader', status: 'active'),
-    BandMember(userId: 'u2', nickname: 'Bob', role: 'Guitarist', status: 'active'),
+    BandMember(userId: 'u2', nickname: 'Bob', role: 'Guitarist', musicalRole: 'Keys', status: 'active'),
     BandMember(userId: 'u3', nickname: 'Charlie', role: 'Drummer', status: 'on_hold'),
   ];
 
@@ -197,11 +196,13 @@ void main() {
       // Now sub-sections should be visible
       expect(find.text('ADD SUB (if needed)'), findsOneWidget);
       expect(find.text('+ Add Sub'), findsOneWidget);
-      expect(find.text('MANAGE BAND MEMBERS FOR THIS SPECIFIC EVENT'), findsOneWidget);
+      expect(find.text('BAND MEMBERS FOR THIS EVENT'), findsOneWidget);
 
       // Members should be listed
       expect(find.text('Alice Singer'), findsOneWidget);
       expect(find.text('Bob Guitar'), findsOneWidget);
+      expect(find.text('Keys'), findsOneWidget);
+      expect(find.text('Guitar'), findsNothing);
       expect(find.text('Charlie Drummer'), findsOneWidget);
       expect(find.text('ON HOLD'), findsOneWidget);
     });
@@ -237,7 +238,7 @@ void main() {
 
       // Fill in required fields to save
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Gothic Night');
-      await tester.enterText(find.descendant(of: find.byType(LocationPickerField), matching: find.byType(TextFormField)), 'Stockholm');
+      await addBandEventScheduleItem(tester, 'Stockholm');
 
       // Scroll to bottom
       await tester.drag(find.byType(ListView), const Offset(0, -600));
@@ -304,7 +305,7 @@ void main() {
 
       // Save event
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Special Show');
-      await tester.enterText(find.descendant(of: find.byType(LocationPickerField), matching: find.byType(TextFormField)), 'Uppsala');
+      await addBandEventScheduleItem(tester, 'Uppsala');
 
       // Scroll to bottom
       await tester.drag(find.byType(ListView), const Offset(0, -600));

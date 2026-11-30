@@ -217,7 +217,7 @@ void main() {
   });
 
   group('RSVP-DESIGN-03 Comprehensive Checklist Tests', () {
-    testWidgets('1 & 2. CreateEventPage exact labels and structure: Main Event Name, Event Description directly below, Start/End Date', (tester) async {
+    testWidgets('1 & 2. Create Event puts Add Event between the main name and schedule', (tester) async {
       tester.view.physicalSize = const Size(1200, 3000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -243,8 +243,11 @@ void main() {
       // 1. Exact label "Main Event Name"
       expect(find.text('Main Event Name'), findsOneWidget);
 
-      // 2. Exact label "Event Description (Describe ALL parts of Main Event here)"
-      expect(find.text('Event Description (Describe ALL parts of Main Event here)'), findsOneWidget);
+      expect(find.text('Event Description (Describe ALL parts of Main Event here)'), findsNothing);
+      expect(tester.getTopLeft(find.text('Main Event Name')).dy,
+          lessThan(tester.getTopLeft(find.text('+ Add Event')).dy));
+      expect(tester.getTopLeft(find.text('+ Add Event')).dy,
+          lessThan(tester.getTopLeft(find.text('EVENT SCHEDULE')).dy));
 
       // 3. Parent container Date Range (Start Date and End Date) removed to save space and computed automatically
       expect(find.text('Start Date'), findsNothing);

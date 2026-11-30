@@ -1,6 +1,7 @@
 import '../utils/catalogue_profiles.dart';
 import '../utils/catalogue_loading.dart';
 import '../utils/band_member_role_label.dart';
+import '../utils/band_event_schedule.dart';
 import '../utils/substitute_role.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -82,6 +83,12 @@ class _CreateEventPageState extends State<CreateEventPage> {
   Set<String> _excludedMemberIds = {};
   Map<String, ExternalInvitee> _externalInvitees = {};
   bool _isEditMembersExpanded = false;
+  BandEvent? get _originalEvent => widget.existingEvent ??
+      (widget.existingGroupEvents?.isNotEmpty == true
+          ? widget.existingGroupEvents!.first
+          : null);
+
+  bool get _showsLegacyEventFields => _originalEvent?.rehearsals.isEmpty == true;
   @override
   void initState() {
     super.initState();
@@ -94,10 +101,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
     _loadBandMembers();
   }
   void _initFromExisting() {
-    final existing = widget.existingEvent ??
-        (widget.existingGroupEvents != null && widget.existingGroupEvents!.isNotEmpty
-            ? widget.existingGroupEvents!.first
-            : null);
+    final existing = _originalEvent;
     if (existing != null) {
       _existingEventId = existing.id;
       _titleController.text = existing.title;
@@ -220,14 +224,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
     return member.userId ?? 'Member';
   }
   String _getMemberRoleOrInstrument(BandMember member) {
-    final uid = member.userId;
-    if (uid != null && _memberProfiles.containsKey(uid)) {
-      final p = _memberProfiles[uid];
-      if (p != null && p.instruments.isNotEmpty) {
-        return p.instruments.join(', ');
-      }
-    }
-    return bandMemberRoleLabel(member.role);
+    final musicalRole = member.musicalRole?.trim() ?? '';
+    return musicalRole.isNotEmpty ? musicalRole : bandMemberRoleLabel(member.role);
   }
   @override
   void dispose() {
@@ -467,6 +465,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
     final availableTypes = EventRehearsal.standardSessionTypes.contains(draftType)
         ? EventRehearsal.standardSessionTypes
         : [draftType, ...EventRehearsal.standardSessionTypes];
+    final number = (editIndex ?? _rehearsals.length) + 1;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -511,8 +510,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                     TextFormField(
                       controller: draftTitleController,
                       style: GoogleFonts.inter(color: Colors.white),
-                      decoration: const InputDecoration(
-                        labelText: 'Name of Event (Optional)',
+                      decoration: InputDecoration(
+                        labelText: 'Name of Event $number (Optional)',
                         hintText: 'e.g. Warmup Rehearsal, Stockholm Gig, Show 1',
                       ),
                     ),
@@ -643,8 +642,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       controller: draftLocationController,
                       style: GoogleFonts.inter(color: Colors.white),
                       decoration: const InputDecoration(
-                        labelText: 'Location (city or street address)',
-                        hintText: 'e.g. Studio A, Globen',
+                        labelText: 'Location / Venue',
+                        hintText: 'Venue name or street address',
                         prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
                       ),
                     ),
@@ -656,7 +655,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       style: GoogleFonts.inter(color: Colors.white),
                       maxLines: 2,
                       decoration: InputDecoration(
-                        labelText: 'Description (Optional)',
+                        labelText: 'Description / Details',
                         labelStyle: GoogleFonts.inter(
                           color: AppTheme.textSecondary,
                           fontStyle: FontStyle.italic,
@@ -687,6 +686,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
                           final rehearsalId = isEditing
                               ? rehearsalToEdit!.id
                               : 'reh_${DateTime.now().millisecondsSinceEpoch}';
+                          // A changed free-text location must not inherit an old pin.
+                          final previousLocation = location == rehearsalToEdit?.location.trim()
+                              ? rehearsalToEdit
+                              : null;
                           final updatedRehearsal = EventRehearsal(
                             id: rehearsalId,
                             title: title,
@@ -696,6 +699,12 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             location: location,
                             description: description,
                             type: draftType,
+                            latitude: previousLocation?.latitude,
+                            longitude: previousLocation?.longitude,
+                            locationPrecision: previousLocation?.locationPrecision,
+                            city: previousLocation?.city,
+                            placeId: previousLocation?.placeId,
+                            locationStatus: previousLocation?.locationStatus,
                           );
                           setState(() {
                             if (isEditing) {
@@ -1033,22 +1042,19 @@ class _CreateEventPageState extends State<CreateEventPage> {
                   const Divider(height: 1, color: Color(0xFF2E2A4E)),
                   const SizedBox(height: 14),
                   // SECTION: Band Members Roster (Exclude / Include)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          'MANAGE BAND MEMBERS FOR THIS SPECIFIC EVENT',
+                      Text(
+                          'BAND MEMBERS FOR THIS EVENT',
                           style: GoogleFonts.outfit(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
                             color: Colors.white70,
                             letterSpacing: 0.8,
                           ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(height: 4),
                       Text(
                         'Toggle off to exclude',
                         style: GoogleFonts.inter(
@@ -1218,7 +1224,17 @@ class _CreateEventPageState extends State<CreateEventPage> {
     );
   }
   void _saveEvent() async {
+    if (_isSaving) return;
     if (!_formKey.currentState!.validate()) return;
+    final original = _originalEvent;
+    final firstScheduled = firstScheduledBandEvent(_rehearsals);
+    if (original == null && firstScheduled == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Use + Add Event to add at least one event to the schedule.'),
+        backgroundColor: AppTheme.danger,
+      ));
+      return;
+    }
     setState(() => _isSaving = true);
     try {
       final appState = Provider.of<AppState>(context, listen: false);
@@ -1247,6 +1263,15 @@ class _CreateEventPageState extends State<CreateEventPage> {
         59,
         59,
       );
+      final scheduleSummary = bandEventScheduleSummary(original, firstScheduled);
+      final parentLocation = scheduleSummary?.location ?? _locationController.text.trim();
+      final parentDescription = scheduleSummary?.description ?? _descriptionController.text.trim();
+      final parentType = scheduleSummary?.type ?? _eventType;
+      final requestDate = scheduleSummary == null
+          ? start
+          : DateTime.tryParse(scheduleSummary.date) ?? start;
+      final requestStartTime = scheduleSummary?.startTime ?? _formatTimeOfDay(_startTime);
+      final requestEndTime = scheduleSummary?.endTime ?? _formatTimeOfDay(_endTime);
       final publishedAt = DateTime.now().millisecondsSinceEpoch;
       final int? rsvpDeadline = (_requireResponse && _reminderIntervalHours > 0)
           ? publishedAt + (_reminderIntervalHours * 3600 * 1000)
@@ -1276,8 +1301,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
           final instrument = _substituteInstrument(profile, savedInstrument: invitee.instrument);
           // Preserve legacy invitees without publishing a new invalid request.
           if (instrument == null) continue;
-          final startTimeStr = '${_startTime.hour.toString().padLeft(2, '0')}:${_startTime.minute.toString().padLeft(2, '0')}';
-          final endTimeStr = '${_endTime.hour.toString().padLeft(2, '0')}:${_endTime.minute.toString().padLeft(2, '0')}';
           final eventTitleStr = _titleController.text.trim().isNotEmpty ? _titleController.text.trim() : effectiveBandName;
           final subReq = SubRequest(
             id: subReqId,
@@ -1291,15 +1314,15 @@ class _CreateEventPageState extends State<CreateEventPage> {
             userId: creatorId,
             role: 'Substitute',
             requestType: 'Substitute',
-            eventType: _eventType,
+            eventType: parentType,
             voicePart: instrument,
-            description: _descriptionController.text.trim().isNotEmpty
-                ? _descriptionController.text.trim()
+            description: parentDescription.isNotEmpty
+                ? parentDescription
                 : eventTitleStr,
-            date: start.toIso8601String(),
-            startTime: startTimeStr,
-            endTime: endTimeStr,
-            location: _locationController.text.trim(),
+            date: requestDate.toIso8601String(),
+            startTime: requestStartTime,
+            endTime: requestEndTime,
+            location: parentLocation,
             latitude: _canonicalLocation?.latitude,
             longitude: _canonicalLocation?.longitude,
             locationPrecision: _canonicalLocation?.precision,
@@ -1310,7 +1333,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
             targetUserIds: [uid],
             createdAt: nowMs,
             extraFields: {
-              'eventType': _eventType,
+              'eventType': parentType,
             },
           );
           newSubRequests.add(subReq);
@@ -1329,11 +1352,15 @@ class _CreateEventPageState extends State<CreateEventPage> {
       final newEvent = BandEvent(
         id: eventId,
         title: _titleController.text.trim(),
-        description: _descriptionController.text.trim(),
-        eventType: _eventType,
-        location: _locationController.text.trim(),
-        startDateTime: start.toIso8601String(),
-        endDateTime: end.toIso8601String(),
+        description: parentDescription,
+        eventType: parentType,
+        location: parentLocation,
+        startDateTime: firstScheduled == null && original != null
+            ? original.startDateTime
+            : start.toIso8601String(),
+        endDateTime: firstScheduled == null && original != null
+            ? original.endDateTime
+            : end.toIso8601String(),
         additionalNotes: _notesController.text.trim(),
         createdBy: appState.currentUserId ?? '',
         createdAt: _existingEventId != null ? (widget.existingEvent?.createdAt ?? 0) : publishedAt,
@@ -1422,6 +1449,27 @@ class _CreateEventPageState extends State<CreateEventPage> {
       }
     }
   }
+
+  Widget _buildAddScheduleEventButton() {
+    if (_rehearsals.length >= 6) {
+      return Text(
+        'Maximum 6 events per Event Schedule.',
+        style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 12),
+      );
+    }
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: AppTheme.primaryAccent),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        minimumSize: const Size(double.infinity, 44),
+        foregroundColor: AppTheme.primaryAccent,
+      ),
+      icon: const Icon(Icons.add_circle_outline, size: 18),
+      label: const Text('+ Add Event'),
+      onPressed: _showRehearsalDialog,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return GradientScaffold(
@@ -1456,6 +1504,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       decoration: const InputDecoration(
                         labelText: 'Main Event Name',
                         hintText: 'e.g. Club gig – Summer Tour',
+                        helperText: 'Use for a single gig, tour, project or season planning.',
+                        helperMaxLines: 2,
                       ),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
@@ -1465,45 +1515,42 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       },
                     ),
                     const SizedBox(height: 16),
-                    // 2. Event Description (Describe ALL parts of Main Event here)
-                    TextFormField(
-                      controller: _descriptionController,
-                      style: GoogleFonts.inter(color: Colors.white),
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                        labelText: 'Event Description (Describe ALL parts of Main Event here)',
-                        labelStyle: GoogleFonts.inter(
-                          color: AppTheme.textSecondary,
-                          fontStyle: FontStyle.italic,
-                          fontSize: 13,
-                        ),
-                        hintText: 'What is this event about?',
-                        hintStyle: GoogleFonts.inter(
-                          color: AppTheme.textSecondary.withValues(alpha: 0.7),
-                          fontStyle: FontStyle.italic,
-                          fontSize: 13,
+                    _buildAddScheduleEventButton(),
+                    const SizedBox(height: 16),
+                    // Older events without schedule entries can still be edited.
+                    if (_showsLegacyEventFields) ...[
+                      TextFormField(
+                        controller: _descriptionController,
+                        style: GoogleFonts.inter(color: Colors.white),
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          labelText: 'Event Description (Describe ALL parts of Main Event here)',
+                          labelStyle: GoogleFonts.inter(
+                            color: AppTheme.textSecondary,
+                            fontStyle: FontStyle.italic,
+                            fontSize: 13,
+                          ),
+                          hintText: 'What is this event about?',
+                          hintStyle: GoogleFonts.inter(
+                            color: AppTheme.textSecondary.withValues(alpha: 0.7),
+                            fontStyle: FontStyle.italic,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    // 3. Location
-                    LocationPickerField(
-                      controller: _locationController,
-                      initialLocation: _canonicalLocation,
-                      onLocationChanged: (loc) {
-                        setState(() {
-                          _canonicalLocation = loc;
-                        });
-                      },
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter a location';
-                        }
-                        return null;
-                      },
-                    ),
-                    EventAddressFieldLink(controller: _locationController),
-                    const SizedBox(height: 20),
+                      const SizedBox(height: 16),
+                      LocationPickerField(
+                        controller: _locationController,
+                        initialLocation: _canonicalLocation,
+                        onLocationChanged: (loc) {
+                          setState(() {
+                            _canonicalLocation = loc;
+                          });
+                        },
+                      ),
+                      EventAddressFieldLink(controller: _locationController),
+                      const SizedBox(height: 20),
+                    ],
                     // 4 & 5. Attached Events / Event Schedule Section
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -1595,7 +1642,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                           Text(
                                             '"$titleDisplay"',
                                             style: GoogleFonts.outfit(
-                                              fontSize: 15,
+                                              fontSize: 16,
                                               fontWeight: FontWeight.bold,
                                               color: Colors.white,
                                               letterSpacing: 0.5,
@@ -1642,6 +1689,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                   : rehearsal.date;
                               final sessionType = rehearsal.type.isNotEmpty ? rehearsal.type : 'Event';
                               return Container(
+                                key: ValueKey(rehearsal.id),
                                 margin: const EdgeInsets.only(bottom: 8),
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
@@ -1682,7 +1730,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              '$sessionType â€¢ $dateFormatted (${rehearsal.startTime} - ${rehearsal.endTime})',
+                                              '$sessionType · $dateFormatted (${rehearsal.startTime} - ${rehearsal.endTime})',
                                               style: GoogleFonts.inter(
                                                 fontSize: 11,
                                                 color: AppTheme.textSecondary,
@@ -1691,7 +1739,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                             ),
                                           ] else ...[
                                             Text(
-                                              '$sessionType â€¢ $dateFormatted (${rehearsal.startTime} - ${rehearsal.endTime})',
+                                              '$sessionType · $dateFormatted (${rehearsal.startTime} - ${rehearsal.endTime})',
                                               style: GoogleFonts.inter(
                                                 fontSize: 12,
                                                 color: Colors.white,
@@ -1708,11 +1756,19 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                           ],
                                           if (rehearsal.description.isNotEmpty) ...[
                                             const SizedBox(height: 2),
-                                            Text(
-                                              rehearsal.description,
-                                              style: GoogleFonts.inter(fontSize: 11, color: Colors.white70),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
+                                            ExpansionTile(
+                                              dense: true,
+                                              tilePadding: EdgeInsets.zero,
+                                              childrenPadding: const EdgeInsets.only(bottom: 8),
+                                              title: Text('Description / Details',
+                                                style: GoogleFonts.inter(fontSize: 11, color: Colors.white70)),
+                                              children: [
+                                                Align(
+                                                  alignment: Alignment.centerLeft,
+                                                  child: Text(rehearsal.description,
+                                                    style: GoogleFonts.inter(fontSize: 11, color: Colors.white70)),
+                                                ),
+                                              ],
                                             ),
                                           ],
                                         ],
@@ -1737,45 +1793,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             }),
                             const SizedBox(height: 8),
                           ],
-                          // + Add Event Button or Limit Warning
-                          if (_rehearsals.length < 6)
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: AppTheme.primaryAccent),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                minimumSize: const Size(double.infinity, 44),
-                              ),
-                              icon: const Icon(Icons.add_circle_outline, color: AppTheme.primaryAccent, size: 18),
-                              label: Text(
-                                "+ Add Event",
-                                style: GoogleFonts.inter(
-                                  color: AppTheme.primaryAccent,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                ),
-                              ),
-                              onPressed: () => _showRehearsalDialog(),
-                            )
-                          else
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF1B1838),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: const Color(0xFF2E2A4E)),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  "Maximum 6 events per Event Schedule.",
-                                  style: GoogleFonts.inter(
-                                    color: AppTheme.textSecondary,
-                                    fontSize: 12,
-                                    fontStyle: FontStyle.italic,
-                                  ),
-                                ),
-                              ),
-                            ),
+                          if (_rehearsals.isEmpty && _originalEvent == null)
+                            const Text('No events yet. Use + Add Event to start the schedule.'),
                         ],
                       ),
                     ),

@@ -1,4 +1,3 @@
-import 'package:musicians_flutter/widgets/location_picker_field.dart';
 import 'support/bounded_ui_pump.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -39,6 +38,7 @@ class MockCreate01FirebaseService extends FirebaseService {
   List<CollabSession> savedCollabSessions = [];
   int saveBandEventCalls = 0;
   int createSessionCalls = 0;
+  final List<String> eventRoomEventIds = [];
 
   @override
   Future<Map<String, String>> getUserBandsAsync(String userId) async {
@@ -125,6 +125,7 @@ class MockCreate01FirebaseService extends FirebaseService {
     required String createdBy,
     List<String> initialMembers = const [],
   }) async {
+    eventRoomEventIds.add(eventId);
     return 'room_$eventId';
   }
 }
@@ -308,7 +309,7 @@ void main() {
       expect(find.text('+ Add Event'), findsOneWidget);
     });
 
-    testWidgets('11. Create Event validation: empty Name or Location blocks save', (WidgetTester tester) async {
+    testWidgets('11. New events need a name and one entry added via Add Event', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -329,14 +330,27 @@ void main() {
       expect(find.text('Please enter an event title'), findsOneWidget);
       expect(appState.mockFirebase.savedBandEvents.isEmpty, isTrue);
 
-      // Fill Name but leave Location empty
+      // Fill the name, but leave the schedule empty.
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Club gig – Summer Tour');
       await tester.tap(find.text('Publish Event'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Please enter a location'), findsOneWidget);
+      expect(find.text('Use + Add Event to add at least one event to the schedule.'), findsOneWidget);
       expect(appState.mockFirebase.savedBandEvents.isEmpty, isTrue);
+
+      await addBandEventScheduleItem(tester, 'Fasching');
+      final publish = find.text('Publish Event');
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await pumpUiTransitions(tester);
+      final saved = appState.mockFirebase.savedBandEvents.single;
+      expect(saved.rehearsals.single.location, 'Fasching');
+      expect(saved.rehearsals.single.title, isEmpty);
+      expect(saved.location, 'Fasching');
+      expect(saved.latitude, isNull);
+      expect(saved.longitude, isNull);
+      expect(appState.mockFirebase.eventRoomEventIds, [saved.id]);
     });
 
     testWidgets('12, 13. Attached events can be added via bottom sheet, edited, and removed', (WidgetTester tester) async {
@@ -360,8 +374,8 @@ void main() {
       expect(find.text('Add Event'), findsWidgets);
 
       // Enter session details
-      await tester.enterText(find.widgetWithText(TextFormField, 'Location (city or street address)').last, 'Studio A');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Description (Optional)'), 'Warmup rehearsal');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Location / Venue').last, 'Studio A');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Warmup rehearsal');
 
       // Tap Add Event
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
@@ -371,7 +385,10 @@ void main() {
       // Session card is visible
       expect(find.text('EVENT 1'), findsOneWidget);
       expect(find.text('@ Studio A'), findsOneWidget);
-      expect(find.text('Warmup rehearsal'), findsOneWidget);
+      expect(find.text('Warmup rehearsal').hitTestable(), findsNothing);
+      await tester.tap(find.text('Description / Details'));
+      await pumpUiTransitions(tester);
+      expect(find.text('Warmup rehearsal').hitTestable(), findsOneWidget);
       expect(find.text('1 Event'), findsOneWidget);
 
       // Edit session
@@ -380,7 +397,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('Edit Event'), findsWidgets);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Location (city or street address)').last, 'Studio B (Updated)');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Location / Venue').last, 'Studio B (Updated)');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save Changes'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -391,7 +408,7 @@ void main() {
       await tester.tap(find.text('+ Add Event'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.enterText(find.widgetWithText(TextFormField, 'Location (city or street address)').last, 'Studio C');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Location / Venue').last, 'Studio C');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -449,6 +466,11 @@ void main() {
 
       expect(appState.mockFirebase.savedBandEvents.length, equals(1));
       expect(appState.mockFirebase.savedBandEvents.first.eventType, equals('Recording Session'));
+      expect(appState.mockFirebase.savedBandEvents.first.location, legacyEvent.location);
+      expect(appState.mockFirebase.savedBandEvents.first.description, legacyEvent.description);
+      expect(appState.mockFirebase.savedBandEvents.first.startDateTime, legacyEvent.startDateTime);
+      expect(appState.mockFirebase.savedBandEvents.first.endDateTime, legacyEvent.endDateTime);
+      expect(appState.mockFirebase.savedBandEvents.first.rehearsals, isEmpty);
     });
 
     testWidgets('17, 18. New event starts with 48h response time selected by default and info text removed', (WidgetTester tester) async {
@@ -496,7 +518,7 @@ void main() {
 
       // Enter basic event info
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Test Rehearsal');
-      await tester.enterText(find.descendant(of: find.byType(LocationPickerField), matching: find.byType(TextFormField)), 'Berlin');
+      await addBandEventScheduleItem(tester, 'Berlin');
 
       // Switch to custom mode "Set your own time"
       await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -555,7 +577,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Preset 48 Event');
-      await tester.enterText(find.descendant(of: find.byType(LocationPickerField), matching: find.byType(TextFormField)), 'Paris');
+      await addBandEventScheduleItem(tester, 'Paris');
 
       // Select predefined 48 hours
       await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -591,7 +613,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'No Reminder Event');
-      await tester.enterText(find.descendant(of: find.byType(LocationPickerField), matching: find.byType(TextFormField)), 'Rome');
+      await addBandEventScheduleItem(tester, 'Rome');
 
       // Select No automatic reminder
       await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -933,25 +955,19 @@ void main() {
       final nameField = find.widgetWithText(TextFormField, 'Main Event Name');
       await tester.enterText(nameField, 'Club gig – Summer Tour');
 
-      final locField = find.descendant(of: find.byType(LocationPickerField), matching: find.byType(TextFormField));
-      await tester.enterText(locField, 'Globen, Stockholm');
-
-      final descField = find.widgetWithText(TextFormField, 'Event Description (Describe ALL parts of Main Event here)');
-      await tester.enterText(descField, 'Main arena performance');
-
       // Add Session 1
       await tester.tap(find.text('+ Add Event'));
       await pumpUiTransitions(tester);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Location (city or street address)').last, 'Studio A');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Description (Optional)'), 'Sectional rehearsal');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Location / Venue').last, 'Studio A');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Sectional rehearsal');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
       await pumpUiTransitions(tester);
 
       // Add Session 2
       await tester.tap(find.text('+ Add Event'));
       await pumpUiTransitions(tester);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Location (city or street address)').last, 'Studio B');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Description (Optional)'), 'Dress rehearsal');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Location / Venue').last, 'Studio B');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Dress rehearsal');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
       await pumpUiTransitions(tester);
 
@@ -965,9 +981,10 @@ void main() {
       expect(appState.mockFirebase.saveBandEventCalls, equals(1));
       final savedEvent = appState.mockFirebase.savedBandEvents.first;
       expect(savedEvent.title, equals('Club gig – Summer Tour'));
-      expect(savedEvent.location, equals('Globen, Stockholm'));
-      expect(savedEvent.description, equals('Main arena performance'));
+      expect(savedEvent.location, equals('Studio A'));
+      expect(savedEvent.description, equals('Sectional rehearsal'));
       expect(savedEvent.rehearsals.length, equals(2));
+      expect(appState.mockFirebase.eventRoomEventIds, [savedEvent.id]);
       expect(savedEvent.rehearsals[0].location, equals('Studio A'));
       expect(savedEvent.rehearsals[0].description, equals('Sectional rehearsal'));
       expect(savedEvent.rehearsals[1].location, equals('Studio B'));
@@ -1017,7 +1034,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(find.text('Headline Show'), findsWidgets);
-      expect(find.text('Madison Square Garden'), findsOneWidget);
+      expect(find.text('Madison Square Garden'), findsNothing);
       expect(find.text('EVENT 1'), findsOneWidget);
       expect(find.text('@ Sound Stage 1'), findsOneWidget);
 
@@ -1030,6 +1047,9 @@ void main() {
       expect(appState.mockFirebase.saveBandEventCalls, equals(1));
       final saved = appState.mockFirebase.savedBandEvents.first;
       expect(saved.id, equals('evt_existing_1'));
+      expect(saved.location, existingEvent.location);
+      expect(saved.description, existingEvent.description);
+      expect(saved.eventType, existingEvent.eventType);
       expect(saved.rehearsals.length, equals(1));
       expect(saved.rehearsals.first.location, equals('Sound Stage 1'));
     });
