@@ -44,11 +44,12 @@ String formatSubRequestTime(String time) {
 ///
 /// Returns null if date is missing or empty unless [allowTimeWithoutDate]
 /// is enabled for a view that can display separately stored times.
-/// Does not invent event duration or fallback times.
+/// [storedTimeRange] is used only when neither individual time is present.
 String? formatSubRequestDateTime({
   String? date,
   String? startTime,
   String? endTime,
+  String? storedTimeRange,
   bool allowTimeWithoutDate = false,
 }) {
   final storedDate = date?.trim() ?? '';
@@ -61,7 +62,7 @@ String? formatSubRequestDateTime({
   final hasStart = startTime != null && startTime.trim().isNotEmpty;
   final hasEnd = endTime != null && endTime.trim().isNotEmpty;
 
-  String timePart = '';
+  String timePart = storedTimeRange?.trim() ?? '';
   if (hasStart && hasEnd) {
     timePart = '${formatSubRequestTime(startTime)}–${formatSubRequestTime(endTime)}';
   } else if (hasStart) {
@@ -270,6 +271,7 @@ class SubRequestCardPresentation {
             date: req.date,
             startTime: req.startTime,
             endTime: req.endTime,
+            storedTimeRange: forManagement ? req.formattedTimeRange : null,
             allowTimeWithoutDate: forManagement,
           );
 
@@ -283,8 +285,11 @@ class SubRequestCardPresentation {
       if (forManagement) ...[
         if (req.venue case final String venue) venue.trim(),
         if (req.location case final String location) location.trim(),
-        if ((req.extraFields['Address'] ?? req.extraFields['address'])
-            case final String address) address.trim(),
+        if (req.extraFields['Address'] case final String address
+            when address.trim().isNotEmpty)
+          address.trim()
+        else if (req.extraFields['address'] case final String address)
+          address.trim(),
       ],
     }..remove('');
 

@@ -38,10 +38,20 @@ class ManageService extends Fake implements FirebaseService {
   Stream<int> subscribeToSubRequestResponseCount(String id) => const Stream<int>.empty();
 
   @override
-  Future<Map<String, dynamic>> getSubRequestResponsesAsync(String id) async => {};
+  Future<Map<String, dynamic>> getSubRequestResponsesAsync(String id) async {
+    responseReads.add(id);
+    return responsesByRequest[id] ?? {};
+  }
+
+  @override
+  Future<UserProfile?> getUserProfileAsync([String? userId]) async =>
+      responderProfiles[userId];
 
   List<SubRequest> requests = [];
   List<SubRequest> bandRequests = [];
+  final responsesByRequest = <String, Map<String, dynamic>>{};
+  final responderProfiles = <String, UserProfile>{};
+  final responseReads = <String>[];
   final countReads = <String>[];
   final deletes = <String>[];
   final markedNotifications = <String>[];
@@ -66,7 +76,8 @@ class ManageService extends Fake implements FirebaseService {
   @override
   Future<int> getSubRequestResponseCountAsync(String id) {
     countReads.add(id);
-    return delayedCount?.future ?? Future.value(3);
+    return delayedCount?.future ??
+        Future.value(responsesByRequest[id]?.length ?? 3);
   }
 
   @override
@@ -184,21 +195,39 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
-  testWidgets('Manage renders stored Event and payment fields before and after opening responses', (tester) async {
+  testWidgets('Manage shows saved details and opens only the selected request responses', (tester) async {
+    tester.view.physicalSize = const Size(430, 1440);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final service = ManageService();
     service.requests.add(SubRequest.fromJson({
       'BandId': 'band', 'BandName': 'Venue Band', 'CreatorUserId': 'manager',
       'Role': 'Substitute', 'Status': 'published', 'Date': '2026-11-10',
+      'RequestGroupId': 'same-publication',
       'EventType': 'Concert', 'IsPaid': true, 'StartTime': '18:30',
-      'EndTime': '21:15', 'Location': '12 Music Street', 'Venue': 'Main Hall',
+      'EndTime': '21:15', 'Address': '12 Music Street', 'Venue': 'Main Hall',
       'Description': 'Use the stage entrance after soundcheck.',
+      'PayDetails': 'Bank transfer after the show',
     }, 'complete'));
+    service.requests.add(request(id: 'other', group: 'same-publication'));
+    service.responsesByRequest.addAll({
+      'complete': {'alex': true, 'sam': true, 'taylor': true},
+      'other': {'casey': true},
+    });
+    service.responderProfiles.addAll({
+      'alex': UserProfile(userId: 'alex', displayName: 'Alex Trumpet'),
+      'sam': UserProfile(userId: 'sam', displayName: 'Sam Trumpet'),
+      'taylor': UserProfile(userId: 'taylor', displayName: 'Taylor Trumpet'),
+      'casey': UserProfile(userId: 'casey', displayName: 'Casey from the other request'),
+    });
     await mount(tester, service, openRealDetails: true);
     expect(find.text('Concert · Paid'), findsOneWidget);
     expect(find.textContaining('18.30–21.15'), findsOneWidget);
     expect(find.text('Main Hall · 12 Music Street'), findsOneWidget);
     expect(find.text('View Responses (3)'), findsOneWidget);
     expect(find.text('New Members'), findsOneWidget);
+    expect(card('other'), findsOneWidget);
 
     await tester.tap(card('complete'));
     await settle(tester);
@@ -207,7 +236,14 @@ void main() {
     expect(find.text('Location / Venue: Main Hall · 12 Music Street'), findsOneWidget);
     expect(find.text('Description / Details'), findsOneWidget);
     expect(find.text('Use the stage entrance after soundcheck.'), findsOneWidget);
-    expect(find.text('No responses received yet.'), findsOneWidget);
+    expect(find.text('Bank transfer after the show'), findsOneWidget);
+    expect(find.text('Alex Trumpet'), findsOneWidget);
+    expect(find.text('Casey from the other request'), findsNothing);
+    expect(service.responseReads, ['complete']);
+    expect(
+      tester.getBottomLeft(find.text('Use the stage entrance after soundcheck.')).dy,
+      lessThan(tester.getTopLeft(find.text('CANDIDATES & RESPONSES')).dy),
+    );
     await unmount(tester);
   });
 
@@ -216,9 +252,11 @@ void main() {
     service.requests.add(SubRequest.fromJson({
       'bandId': 'band', 'role': 'Substitute', 'status': 'published',
       'endTime': '21:15', 'venueName': 'Main Hall', 'address': '7 Jazz Lane',
+      'FormattedTimeRange': '20.00–22.00',
     }, 'legacy'));
     await mount(tester, service, openRealDetails: true);
     expect(find.text('21.15'), findsOneWidget);
+    expect(find.textContaining('20.00–22.00'), findsNothing);
     expect(find.text('Main Hall · 7 Jazz Lane'), findsOneWidget);
     await tester.tap(card('legacy'));
     await settle(tester);
@@ -227,6 +265,52 @@ void main() {
     expect(find.text('Description / Details'), findsNothing);
     expect(find.textContaining('Paid'), findsNothing);
     expect(find.text('No responses received yet.'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('Legacy saved time range and street address survive blank modern fields', (tester) async {
+    final service = ManageService();
+    service.requests.add(SubRequest.fromJson({
+      'BandId': 'band', 'Role': 'Substitute', 'Status': 'published',
+      'StartTime': '  ', 'FormattedTimeRange': ' 19.00–21.30 ',
+      'Address': '  ', 'address': '  Strandvägen 12, Stockholm  ',
+    }, 'stored-legacy'));
+    await mount(tester, service, openRealDetails: true);
+    expect(find.text('19.00–21.30'), findsOneWidget);
+    expect(find.text('Strandvägen 12, Stockholm'), findsOneWidget);
+
+    await tester.tap(card('stored-legacy'));
+    await settle(tester);
+    expect(find.text('19.00–21.30'), findsOneWidget);
+    expect(find.text('Location / Venue: Strandvägen 12, Stockholm'), findsOneWidget);
+    expect(find.text('Description / Details'), findsNothing);
+    expect(find.text('No responses received yet.'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('Legacy request with no saved details opens its responses without placeholders', (tester) async {
+    final service = ManageService();
+    service.requests.add(SubRequest.fromJson({
+      'BandId': 'band', 'BandName': 'Legacy Band', 'Role': 'Substitute',
+      'Status': 'published',
+    }, 'bare-legacy'));
+    service.responsesByRequest['bare-legacy'] = {'jo': true};
+    service.responderProfiles['jo'] =
+        UserProfile(userId: 'jo', displayName: 'Jo Bass');
+    await mount(tester, service, openRealDetails: true);
+    expect(find.text('Legacy Band'), findsOneWidget);
+    expect(find.byIcon(Icons.location_on_outlined), findsNothing);
+    expect(find.textContaining(RegExp(r'\d{1,2}[.:]\d{2}')), findsNothing);
+
+    await tester.tap(card('bare-legacy'));
+    await settle(tester);
+    expect(find.text('Legacy Band'), findsOneWidget);
+    expect(find.byIcon(Icons.access_time_rounded), findsNothing);
+    expect(find.textContaining('Location / Venue:'), findsNothing);
+    expect(find.text('Description / Details'), findsNothing);
+    expect(find.text('Open in Google Maps'), findsNothing);
+    expect(find.text('Jo Bass'), findsOneWidget);
+    expect(service.responseReads, ['bare-legacy']);
     await unmount(tester);
   });
 
