@@ -11,14 +11,47 @@ String? conversationType(Map row) =>
         ?.toLowerCase();
 
 Agreement? conversationAgreement(Map row) {
-  for (final value in [row['agreement'], row['Agreement']]) {
+  for (final value in [row['Agreement'], row['agreement']]) {
     if (value is Map && value.isNotEmpty) return Agreement.fromJson(value);
   }
   return null;
 }
 
 bool isAgreementThread(Map row) =>
-    row['agreement'] is Agreement || conversationType(row) == 'agreement';
+    row['agreement'] is Agreement ||
+    conversationType(row) == 'agreement' ||
+    conversationAgreement(row) != null;
+
+({String id, String? name})? agreementCounterpart(
+  Agreement agreement,
+  String? selfId,
+) {
+  final organizer = conversationText(agreement.choirLeaderId);
+  final applicant = conversationText(agreement.vocalistId);
+  if (organizer == null || applicant == null || organizer == applicant) {
+    return null;
+  }
+  if (selfId == organizer) {
+    return (id: applicant, name: conversationText(agreement.vocalistName));
+  }
+  if (selfId == applicant) {
+    return (id: organizer, name: conversationText(agreement.choirLeaderName));
+  }
+  return null;
+}
+
+String? agreementBandName(Agreement agreement) {
+  final name = conversationText(agreement.bandName);
+  const placeholders = {
+    'null',
+    'n/a',
+    'gig agreement',
+    'band / project',
+    'unknown band',
+    'band',
+  };
+  return placeholders.contains(name?.toLowerCase()) ? null : name;
+}
 
 bool isGroupThread(Map row) =>
     !isAgreementThread(row) && conversationType(row) == 'band_section';
@@ -34,15 +67,8 @@ bool canOpenBandGroup(Map? row, String bandId, String userId) {
 
 bool needsConversationMetadata(Map index) {
   final type = conversationType(index);
-  final agreement = conversationAgreement(index);
-  if (agreement != null) return false;
-  return !const {
-        'direct',
-        'agreement',
-        'band_section',
-        'session_chat',
-      }.contains(type) ||
-      type == 'agreement' ||
+  return isAgreementThread(index) ||
+      !const {'direct', 'band_section', 'session_chat'}.contains(type) ||
       (type == 'direct' && conversationText(index['otherUserId']) == null);
 }
 
@@ -51,20 +77,26 @@ Map<String, dynamic> resolveConversationMetadata({
   required String selfId,
   Map? canonical,
 }) {
-  final agreement =
-      conversationAgreement(index) ??
-      (canonical == null ? null : conversationAgreement(canonical));
-  final type = agreement != null || conversationType(index) == 'agreement'
-      ? 'agreement'
-      : (canonical == null ? null : conversationType(canonical)) ??
-            conversationType(index);
-
-  var counterpart = conversationText(index['otherUserId']);
-  if (selfId == agreement?.choirLeaderId) {
-    counterpart = conversationText(agreement?.vocalistId) ?? counterpart;
-  } else if (selfId == agreement?.vocalistId) {
-    counterpart = conversationText(agreement?.choirLeaderId) ?? counterpart;
+  final canonicalType = canonical == null ? null : conversationType(canonical);
+  final agreement = canonical == null ? null : conversationAgreement(canonical);
+  if (agreement != null ||
+      canonicalType == 'agreement' ||
+      isAgreementThread(index)) {
+    return {
+      'conversationType': 'agreement',
+      'agreement': agreement,
+      'otherUserId': agreement == null
+          ? null
+          : agreementCounterpart(agreement, selfId)?.id,
+      'bandId':
+          conversationText(agreement?.bandId) ??
+          conversationText(canonical?['bandId']) ??
+          conversationText(canonical?['BandId']),
+    };
   }
+
+  final type = canonicalType ?? conversationType(index);
+  var counterpart = conversationText(index['otherUserId']);
   if (counterpart == null && type != 'band_section' && type != 'session_chat') {
     final participants = canonical?['participants'];
     if (participants is Map && participants[selfId] == true) {
@@ -77,10 +109,9 @@ Map<String, dynamic> resolveConversationMetadata({
   }
   return {
     'conversationType': type,
-    'agreement': agreement,
+    'agreement': null,
     'otherUserId': counterpart,
     'bandId':
-        conversationText(agreement?.bandId) ??
         conversationText(canonical?['bandId']) ??
         conversationText(canonical?['BandId']) ??
         conversationText(index['bandId']) ??

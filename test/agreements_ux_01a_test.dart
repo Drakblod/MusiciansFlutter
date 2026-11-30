@@ -241,6 +241,8 @@ void main() {
         'otherUserName': 'Jane Vocalist',
         'timestamp': '2026-10-30T10:00:00Z',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_jane',
           bandName: 'Stockholm Jazz Ensemble',
           voicePart: 'Tenor Saxophone',
           date: '2026-10-30',
@@ -305,6 +307,8 @@ void main() {
         'otherUserId': 'user_jane',
         'otherUserName': 'Jane Vocalist',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_jane',
           bandName: 'Stockholm Jazz Ensemble',
           voicePart: 'Tenor Saxophone',
           date: '2026-10-30',
@@ -331,6 +335,8 @@ void main() {
         'otherUserId': 'user_valid',
         'otherUserName': 'Valid Musician',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_valid',
           bandName: 'Nordic Jazz Trio',
           voicePart: 'Bass',
         ),
@@ -354,6 +360,8 @@ void main() {
         'otherUserId': 'user_null_band',
         'otherUserName': 'Independent Pianist',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_null_band',
           bandName: null,
           voicePart: 'Solo Piano',
           date: '2026-10-30',
@@ -382,6 +390,8 @@ void main() {
         'otherUserId': 'user_empty_band',
         'otherUserName': 'Guitarist Dave',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_empty_band',
           bandName: '   ',
           voicePart: 'Electric Guitar',
         ),
@@ -401,13 +411,15 @@ void main() {
       expect(find.textContaining('N/A'), findsNothing);
     });
 
-    testWidgets('9d. Compact card falls back to reliable conversation thread title if agreement.bandName is missing', (tester) async {
+    testWidgets('9d. Compact card omits a band name available only in the index', (tester) async {
       mockService.conversations.add({
         'conversationId': 'conv_fallback_band',
         'otherUserId': 'user_fallback',
         'otherUserName': 'Cellist Clara',
         'bandName': 'Stockholm Philharmonic Quartet',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_fallback',
           bandName: null,
           voicePart: 'Cello',
         ),
@@ -420,7 +432,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Stockholm Philharmonic Quartet'), findsOneWidget);
+      expect(find.text('Cellist Clara'), findsOneWidget);
+      expect(find.text('Stockholm Philharmonic Quartet'), findsNothing);
       expect(find.text('Band / Project'), findsNothing);
       expect(find.text('Unknown Band'), findsNothing);
     });
@@ -431,6 +444,8 @@ void main() {
         'otherUserId': 'user_minimal',
         'otherUserName': 'Minimalist Musician',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_minimal',
           bandName: 'Acoustic Trio',
           voicePart: 'Acoustic Guitar',
           // date, time, location, payAmount are all null
@@ -463,6 +478,8 @@ void main() {
         'otherUserId': 'user_nav',
         'otherUserName': 'Drummer Dave',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_nav',
           bandName: 'Rock Collective',
           voicePart: 'Drums',
         ),
@@ -684,6 +701,8 @@ void main() {
         'otherUserId': 'user_narrow',
         'otherUserName': 'A Very Long Musician Name That Might Wrap',
         'agreement': Agreement(
+          choirLeaderId: 'test_user',
+          vocalistId: 'user_narrow',
           bandName: 'Extremely Long Band Name For Testing Narrow Widths',
           voicePart: 'Principal Concertmaster Violinist',
           date: '2026-10-30',

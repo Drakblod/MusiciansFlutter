@@ -40,11 +40,16 @@ class PrivateDataAccessException implements Exception {
   String toString() => 'This information is unavailable for your current access.';
 }
 
+bool isPrivateDataAccessDenied(Object? error) =>
+    error is PrivateDataAccessException ||
+    (error is FirebaseException &&
+        const {'permission-denied', 'permission_denied', 'unauthenticated'}
+            .contains(error.code.toLowerCase()));
+
 class FirebaseService {
   void _rethrowAccessDenied(Object error) {
     if (error is PrivateDataAccessException) throw error;
-    if (error is FirebaseException &&
-        {'permission-denied', 'permission_denied', 'unauthenticated'}.contains(error.code.toLowerCase())) {
+    if (isPrivateDataAccessDenied(error)) {
       throw const PrivateDataAccessException();
     }
   }
@@ -1668,12 +1673,7 @@ class FirebaseService {
 
       final data = event.snapshot.value;
       if (data is Map) {
-        final agreementRaw = data['Agreement'] ?? data['agreement'];
-        if (agreementRaw is Map) {
-          try {
-            agreement = Agreement.fromJson(agreementRaw);
-          } catch (accessError) { _rethrowAccessDenied(accessError);}
-        }
+        agreement = conversationAgreement(data);
         participants = _parseList(
           data['Participants'] ?? data['participants'],
         );
@@ -1933,6 +1933,7 @@ class FirebaseService {
         final item = entry.value;
         if (item is Map) {
           Map? canonical;
+          final indexedAgreement = isAgreementThread(item);
           if (groupBandId != null &&
               (item['bandId'] != groupBandId || !isGroupThread(item) ||
                   conversationAgreement(item) != null)) {
@@ -1942,7 +1943,17 @@ class FirebaseService {
             try {
               final value = (await _dbRef('conversations/$convId').get()).value;
               if (value is Map) canonical = value;
-            } on FirebaseException {
+            } on FirebaseException catch (error) {
+              if (indexedAgreement) {
+                if (!isPrivateDataAccessDenied(error) && error.code != 'not-found') {
+                  conversations.add({
+                    'conversationId': convId,
+                    'conversationType': 'agreement',
+                    'agreementLoadFailed': true,
+                  });
+                }
+                continue;
+              }
               // An unavailable legacy conversation does not erase its inbox row.
             }
           }
@@ -2025,12 +2036,13 @@ class FirebaseService {
 
           final otherUserId = metadata['otherUserId'] as String?;
           final bandId = metadata['bandId'] as String?;
+          if (convType == 'agreement' && otherUserId == null) continue;
           final profile = otherUserId == null ? null : await readCounterpart(otherUserId);
           final otherUserName = conversationText(profile?.displayName) ??
               conversationText(profile?.nickname) ??
-              (otherUserId == conversationText(item['otherUserId'])
+              (convType != 'agreement' && otherUserId == conversationText(item['otherUserId'])
                   ? conversationText(item['otherUserName']) : null) ??
-              (convType == 'agreement' ? 'Agreement' : 'Unknown participant');
+              'Unknown participant';
           BandMember? member;
           if (convType != 'agreement' && bandId != null && otherUserId != null) {
             final members = await bandMembers.putIfAbsent(bandId, () => readMembers(bandId));

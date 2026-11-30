@@ -5,10 +5,12 @@ import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../providers/app_state.dart';
+import '../services/firebase_service.dart';
 import '../theme/app_theme.dart';
 import '../models/message.dart';
 import '../models/agreement.dart';
 import '../utils/sub_request_card_helper.dart';
+import '../utils/conversation_thread_metadata.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/animated_tap_detector.dart';
@@ -18,12 +20,14 @@ class ChatDetailScreen extends StatefulWidget {
   final String conversationId;
   final String receiverId;
   final String receiverName;
+  final bool expectAgreement;
 
   const ChatDetailScreen({
     super.key,
     required this.conversationId,
     required this.receiverId,
     required this.receiverName,
+    this.expectAgreement = false,
   });
 
   @override
@@ -35,6 +39,41 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   final _scrollController = ScrollController();
   bool _isAgreementExpanded = true;
   String? _resolvedReceiverId;
+  (FirebaseService, String?, String)? _conversationScope;
+  late Stream<Map<String, dynamic>?> _metadata;
+  Stream<List<Message>>? _messages;
+  List<Message>? _lastReadAgreementMessages;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindConversation(Provider.of<AppState>(context));
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _bindConversation(context.read<AppState>());
+  }
+
+  void _bindConversation(AppState appState) {
+    final scope = (
+      appState.firebaseService,
+      appState.currentUserId,
+      widget.conversationId,
+    );
+    if (scope == _conversationScope) return;
+    _conversationScope = scope;
+    _loadConversation();
+  }
+
+  void _loadConversation() {
+    final service = _conversationScope!.$1;
+    _resolvedReceiverId = null;
+    _metadata = service.subscribeToConversationMetadata(widget.conversationId);
+    _messages = null;
+    _lastReadAgreementMessages = null;
+  }
 
   @override
   void dispose() {
@@ -94,36 +133,40 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     return GradientScaffold(
       appBar: const CustomTopBar(showBack: true),
       body: StreamBuilder<Map<String, dynamic>?>(
-        stream: appState.firebaseService.subscribeToConversationMetadata(
-          widget.conversationId,
-        ),
+        key: ObjectKey(_metadata),
+        stream: _metadata,
         builder: (context, metaSnapshot) {
           final metadata = metaSnapshot.data;
           final agreement = metadata?['agreement'] as Agreement?;
           final isAgreement = agreement != null;
-
-          // Participant authority: derive counterpart strictly from agreement when available
-          final currentUserId = appState.currentUserId;
-          String displayName = widget.receiverName;
-          if (isAgreement && currentUserId != null) {
-            if (currentUserId == agreement.choirLeaderId &&
-                agreement.vocalistId != null &&
-                agreement.vocalistId!.isNotEmpty) {
-              _resolvedReceiverId = agreement.vocalistId;
-              if (agreement.vocalistName != null &&
-                  agreement.vocalistName!.trim().isNotEmpty) {
-                displayName = agreement.vocalistName!.trim();
-              }
-            } else if (currentUserId == agreement.vocalistId &&
-                agreement.choirLeaderId != null &&
-                agreement.choirLeaderId!.isNotEmpty) {
-              _resolvedReceiverId = agreement.choirLeaderId;
-              if (agreement.choirLeaderName != null &&
-                  agreement.choirLeaderName!.trim().isNotEmpty) {
-                displayName = agreement.choirLeaderName!.trim();
-              }
+          final counterpart = isAgreement
+              ? agreementCounterpart(agreement, appState.currentUserId)
+              : null;
+          if (widget.expectAgreement) {
+            if (metaSnapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (counterpart == null || metaSnapshot.hasError) {
+              _messages = null;
+              _lastReadAgreementMessages = null;
+              _resolvedReceiverId = null;
+              final temporary = metaSnapshot.hasError &&
+                  !isPrivateDataAccessDenied(metaSnapshot.error);
+              return Center(
+                child: temporary
+                    ? TextButton(
+                        onPressed: () => setState(_loadConversation),
+                        child: const Text('Agreement temporarily unavailable. Retry'),
+                      )
+                    : const Text('Agreement unavailable.'),
+              );
             }
           }
+          _resolvedReceiverId = counterpart?.id;
+          final displayName = counterpart?.name ??
+              (counterpart != null && counterpart.id != widget.receiverId
+                  ? 'Unknown participant'
+                  : widget.receiverName);
 
           return Column(
             children: [
@@ -313,19 +356,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                               final rows = <Widget>[];
 
                               // 1. Band / Project
-                              final rawBand = agreement.bandName?.trim();
-                              if (rawBand != null &&
-                                  rawBand.isNotEmpty &&
-                                  rawBand.toLowerCase() != 'null' &&
-                                  rawBand.toLowerCase() != 'n/a' &&
-                                  rawBand.toLowerCase() != 'gig agreement' &&
-                                  rawBand.toLowerCase() != 'band / project' &&
-                                  rawBand.toLowerCase() != 'unknown band' &&
-                                  rawBand.toLowerCase() != 'band') {
+                              final bandName = agreementBandName(agreement);
+                              if (bandName != null) {
                                 rows.add(_buildAgreementRow(
                                   Icons.music_note_rounded,
                                   'Band / Project',
-                                  rawBand,
+                                  bandName,
                                 ));
                               }
 
@@ -478,7 +514,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
               // Message Thread List
               Expanded(
                 child: StreamBuilder<List<Message>>(
-                  stream: appState.firebaseService.subscribeToMessages(
+                  stream: _messages ??= appState.firebaseService.subscribeToMessages(
                     widget.conversationId,
                   ),
                   builder: (context, snapshot) {
@@ -514,7 +550,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                         : allMessages;
 
                     // Mark conversation as read upon receiving messages
-                    if (messages.isNotEmpty) {
+                    if (messages.isNotEmpty &&
+                        (!isAgreement || !identical(_lastReadAgreementMessages, allMessages))) {
+                      if (isAgreement) _lastReadAgreementMessages = allMessages;
                       appState.firebaseService.markConversationAsRead(
                         widget.conversationId,
                       );
@@ -745,14 +783,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
 
   String _formatAgreementCollapsed(Agreement agreement) {
     final parts = <String>[];
-    if (agreement.bandName != null &&
-        agreement.bandName!.trim().isNotEmpty &&
-        agreement.bandName!.toLowerCase() != 'null' &&
-        agreement.bandName!.toLowerCase() != 'n/a' &&
-        agreement.bandName!.toLowerCase() != 'gig agreement' &&
-        agreement.bandName!.toLowerCase() != 'band / project') {
-      parts.add(agreement.bandName!.trim());
-    }
+    final bandName = agreementBandName(agreement);
+    if (bandName != null) parts.add(bandName);
     if (agreement.requestType != null &&
         agreement.requestType!.trim().isNotEmpty &&
         agreement.voicePart != null &&

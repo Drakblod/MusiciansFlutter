@@ -277,6 +277,7 @@ class MyApp extends StatelessWidget {
                 conversationId: args['conversationId'] ?? '',
                 receiverId: args['receiverId'] ?? '',
                 receiverName: args['receiverName'] ?? 'Chat',
+                expectAgreement: args['expectAgreement'] == true,
               ),
               settings: settings,
             );

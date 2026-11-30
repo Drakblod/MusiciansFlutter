@@ -101,6 +101,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final agreement = Agreement(
+      choirLeaderId: 'bandleader',
+      vocalistId: 'test_user',
       bandName: 'Brass Quartet',
       voicePart: 'Trumpet',
     );
@@ -126,6 +128,7 @@ void main() {
                 conversationId: args['conversationId'] as String,
                 receiverId: args['receiverId'] as String,
                 receiverName: args['receiverName'] as String,
+                expectAgreement: args['expectAgreement'] == true,
               );
             },
           },

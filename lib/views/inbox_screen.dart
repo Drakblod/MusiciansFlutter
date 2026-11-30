@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../providers/app_state.dart';
+import '../services/firebase_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
@@ -195,8 +196,14 @@ class _InboxScreenState extends State<InboxScreen> {
     required String otherUserId,
     required String otherUserName,
     required AppState appState,
+    bool expectAgreement = false,
   }) async {
-    await appState.firebaseService.markConversationAsRead(conversationId);
+    try {
+      await appState.firebaseService.markConversationAsRead(conversationId);
+    } catch (error) {
+      if (!expectAgreement || !isPrivateDataAccessDenied(error)) rethrow;
+      // The detail view checks access independently and displays the result.
+    }
     appState.refreshProfile();
 
     if (!mounted) return;
@@ -207,6 +214,7 @@ class _InboxScreenState extends State<InboxScreen> {
         'conversationId': conversationId,
         'receiverId': otherUserId,
         'receiverName': otherUserName,
+        if (expectAgreement) 'expectAgreement': true,
       },
     );
     if (!mounted) return;
@@ -216,41 +224,15 @@ class _InboxScreenState extends State<InboxScreen> {
   Widget _buildCompactAgreementCard({
     required BuildContext context,
     required AppState appState,
-    required Map<String, dynamic> thread,
     required Agreement agreement,
     required String conversationId,
-    required String otherUserId,
     required String otherUserName,
     required bool hasUnread,
     required DateTime? timestamp,
   }) {
-    // Authoritative participant & counterpart derivation
-    final currentUserId = appState.currentUserId;
-    final leaderId = agreement.choirLeaderId;
-    final vocalistId = agreement.vocalistId;
-
-    if (currentUserId != null && leaderId != null && vocalistId != null) {
-      if (currentUserId != leaderId && currentUserId != vocalistId) {
-        // Unrelated third-party rejected from viewing this agreement
-        return const SizedBox.shrink();
-      }
-    }
-
-    String resolvedCounterpartId = otherUserId;
-    String resolvedCounterpartName = otherUserName;
-    if (currentUserId != null) {
-      if (currentUserId == leaderId && vocalistId != null && vocalistId.isNotEmpty) {
-        resolvedCounterpartId = vocalistId;
-        if (agreement.vocalistName != null && agreement.vocalistName!.trim().isNotEmpty) {
-          resolvedCounterpartName = agreement.vocalistName!.trim();
-        }
-      } else if (currentUserId == vocalistId && leaderId != null && leaderId.isNotEmpty) {
-        resolvedCounterpartId = leaderId;
-        if (agreement.choirLeaderName != null && agreement.choirLeaderName!.trim().isNotEmpty) {
-          resolvedCounterpartName = agreement.choirLeaderName!.trim();
-        }
-      }
-    }
+    final counterpart = agreementCounterpart(agreement, appState.currentUserId);
+    if (counterpart == null) return const SizedBox.shrink();
+    final resolvedCounterpartName = counterpart.name ?? otherUserName;
 
     final dateTimeText = formatSubRequestDateTime(
       date: agreement.date,
@@ -260,30 +242,7 @@ class _InboxScreenState extends State<InboxScreen> {
     final paymentText = formatAgreementPayment(agreement);
     final locationText = agreement.location?.trim();
 
-    // Band authority: Never use activeBandName or generic 'Gig Agreement'
-    final rawAgreementBand = agreement.bandName?.trim();
-    final rawThreadBand = (thread['bandName'] as String?)?.trim();
-
-    String? bandTitle;
-    if (rawAgreementBand != null &&
-        rawAgreementBand.isNotEmpty &&
-        rawAgreementBand.toLowerCase() != 'null' &&
-        rawAgreementBand.toLowerCase() != 'n/a' &&
-        rawAgreementBand.toLowerCase() != 'gig agreement' &&
-        rawAgreementBand.toLowerCase() != 'band / project' &&
-        rawAgreementBand.toLowerCase() != 'unknown band' &&
-        rawAgreementBand.toLowerCase() != 'band') {
-      bandTitle = rawAgreementBand;
-    } else if (rawThreadBand != null &&
-        rawThreadBand.isNotEmpty &&
-        rawThreadBand.toLowerCase() != 'null' &&
-        rawThreadBand.toLowerCase() != 'band' &&
-        rawThreadBand.toLowerCase() != 'n/a' &&
-        rawThreadBand.toLowerCase() != 'gig agreement' &&
-        rawThreadBand.toLowerCase() != 'band / project' &&
-        rawThreadBand.toLowerCase() != 'unknown band') {
-      bandTitle = rawThreadBand;
-    }
+    final bandTitle = agreementBandName(agreement);
 
     // Row 3: Request Type · Role / Instrument
     final reqType = agreement.requestType?.trim();
@@ -326,9 +285,10 @@ class _InboxScreenState extends State<InboxScreen> {
           borderRadius: BorderRadius.circular(16),
           onTap: () => _openConversation(
             conversationId: conversationId,
-            otherUserId: resolvedCounterpartId,
+            otherUserId: counterpart.id,
             otherUserName: resolvedCounterpartName,
             appState: appState,
+            expectAgreement: true,
           ),
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -541,9 +501,10 @@ class _InboxScreenState extends State<InboxScreen> {
                       key: Key('inbox_agreement_open_$conversationId'),
                       onPressed: () => _openConversation(
                         conversationId: conversationId,
-                        otherUserId: resolvedCounterpartId,
+                        otherUserId: counterpart.id,
                         otherUserName: resolvedCounterpartName,
                         appState: appState,
+                        expectAgreement: true,
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF143E24),
@@ -830,14 +791,23 @@ class _InboxScreenState extends State<InboxScreen> {
                           final conversationId = (thread['conversationId'] as String?) ?? '';
                           final agreement = thread['agreement'] as Agreement?;
 
+                          if (thread['agreementLoadFailed'] == true) {
+                            return ListTile(
+                              title: const Text('Agreement temporarily unavailable.'),
+                              textColor: AppTheme.textSecondary,
+                              trailing: TextButton(
+                                onPressed: _loadThreads,
+                                child: const Text('Retry'),
+                              ),
+                            );
+                          }
+
                           if (agreement != null) {
                             return _buildCompactAgreementCard(
                               context: context,
                               appState: appState,
-                              thread: thread,
                               agreement: agreement,
                               conversationId: conversationId,
-                              otherUserId: otherUserId,
                               otherUserName: otherUserName,
                               hasUnread: hasUnread,
                               timestamp: timestamp,
