@@ -234,27 +234,13 @@ class _InboxScreenState extends State<InboxScreen> {
     if (counterpart == null) return const SizedBox.shrink();
     final resolvedCounterpartName = counterpart.name ?? otherUserName;
 
-    final dateTimeText = formatSubRequestDateTime(
-      date: agreement.date,
-      startTime: agreement.startTime,
-      endTime: agreement.endTime,
-    );
+    final dateTimeText = formatAgreementDateTime(agreement);
     final paymentText = formatAgreementPayment(agreement);
     final locationText = agreement.location?.trim();
 
     final bandTitle = agreementBandName(agreement);
 
-    // Row 3: Request Type · Role / Instrument
-    final reqType = agreement.requestType?.trim();
-    final role = agreement.voicePart?.trim();
-    String? requestTypeAndRole;
-    if (reqType != null && reqType.isNotEmpty && role != null && role.isNotEmpty) {
-      requestTypeAndRole = '$reqType · $role';
-    } else if (role != null && role.isNotEmpty) {
-      requestTypeAndRole = role;
-    } else if (reqType != null && reqType.isNotEmpty) {
-      requestTypeAndRole = reqType;
-    }
+    final requestTypeAndRole = formatAgreementRequestAndRole(agreement);
 
     // Row 4: Event Type · Paid summary
     final evType = agreement.eventType?.trim();
@@ -386,7 +372,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 ],
 
                 // 3. Request Type · Role / Instrument
-                if (requestTypeAndRole != null && requestTypeAndRole.isNotEmpty) ...[
+                if (requestTypeAndRole != null) ...[
                   Row(
                     children: [
                       const Icon(
@@ -403,8 +389,6 @@ class _InboxScreenState extends State<InboxScreen> {
                             fontWeight: FontWeight.w600,
                             color: AppTheme.secondaryAccent,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -482,8 +466,6 @@ class _InboxScreenState extends State<InboxScreen> {
                             fontSize: 12,
                             color: AppTheme.textSecondary,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],

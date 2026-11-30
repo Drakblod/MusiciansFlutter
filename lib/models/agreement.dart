@@ -52,6 +52,18 @@ class Agreement {
   });
 
   factory Agreement.fromJson(Map<dynamic, dynamic> json) {
+    // Older snapshots may contain both spellings with an empty value in one.
+    String? savedText(List<String> keys) {
+      for (final key in keys) {
+        final value = json[key];
+        if (value is String) {
+          final text = value.trim();
+          if (text.isNotEmpty && text.toLowerCase() != 'null') return text;
+        }
+      }
+      return null;
+    }
+
     final rawPay = json['PayAmount'] ?? json['payAmount'];
     final parsedPay = rawPay is int
         ? rawPay
@@ -68,17 +80,13 @@ class Agreement {
           json['vocalistId']?.toString() ??
           json['ApplicantId']?.toString() ??
           json['applicantId']?.toString(),
-      voicePart:
-          json['VoicePart']?.toString() ??
-          json['voicePart']?.toString() ??
-          json['Role']?.toString() ??
-          json['role']?.toString() ??
-          json['Instrument']?.toString() ??
-          json['instrument']?.toString(),
-      date: json['Date']?.toString() ?? json['date']?.toString(),
-      startTime: json['StartTime']?.toString() ?? json['startTime']?.toString(),
-      endTime: json['EndTime']?.toString() ?? json['endTime']?.toString(),
-      location: json['Location']?.toString() ?? json['location']?.toString(),
+      voicePart: savedText(const [
+        'VoicePart', 'voicePart', 'Role', 'role', 'Instrument', 'instrument',
+      ]),
+      date: savedText(const ['Date', 'date']),
+      startTime: savedText(const ['StartTime', 'startTime']),
+      endTime: savedText(const ['EndTime', 'endTime']),
+      location: savedText(const ['Location', 'location']),
       additionalTerms:
           json['AdditionalTerms']?.toString() ??
           json['additionalTerms']?.toString(),
@@ -92,12 +100,9 @@ class Agreement {
           json['requestGroupId']?.toString() ??
           json['RequestGroupId']?.toString(),
       eventId: json['eventId']?.toString() ?? json['EventId']?.toString(),
-      requestType:
-          json['requestType']?.toString() ?? json['RequestType']?.toString(),
-      eventType:
-          json['eventType']?.toString() ?? json['EventType']?.toString(),
-      description:
-          json['description']?.toString() ?? json['Description']?.toString(),
+      requestType: savedText(const ['requestType', 'RequestType']),
+      eventType: savedText(const ['eventType', 'EventType']),
+      description: savedText(const ['description', 'Description']),
       payDetails:
           json['payDetails']?.toString() ?? json['PayDetails']?.toString(),
       choirLeaderName:

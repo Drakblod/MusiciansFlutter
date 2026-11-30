@@ -6,6 +6,22 @@ import '../services/firebase_service.dart';
 import 'active_manage_requests.dart';
 import 'band_membership_policy.dart';
 
+String? formatAgreementRequestAndRole(Agreement agreement) {
+  final parts = [agreement.requestType, agreement.voicePart]
+      .whereType<String>()
+      .map((value) => value.trim())
+      .where((value) => value.isNotEmpty)
+      .toList();
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
+String? formatAgreementDateTime(Agreement agreement) => formatSubRequestDateTime(
+      date: agreement.date,
+      startTime: agreement.startTime,
+      endTime: agreement.endTime,
+      allowTimeWithoutDate: true,
+    );
+
 /// Formats agreement payment if present and positive (> 0).
 /// E.g. "Paid · 1,500 SEK" or "Paid · 1,500" if currency is absent or malformed.
 /// Returns null if payAmount is null or <= 0.

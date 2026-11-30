@@ -278,11 +278,15 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Header Row
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        // Keep the details control reachable at narrow widths.
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          runSpacing: 4,
                           children: [
                             Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Icon(
                                   Icons.handshake_rounded,
@@ -290,13 +294,15 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                   size: 20,
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'CONFIRMED AGREEMENT',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.greenAccent,
-                                    letterSpacing: 1.0,
+                                Flexible(
+                                  child: Text(
+                                    'CONFIRMED AGREEMENT',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.greenAccent,
+                                      letterSpacing: 1.0,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -308,6 +314,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                 });
                               },
                               child: Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
                                     _isAgreementExpanded
@@ -400,7 +407,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                               }
 
                               // 5. Date & Time
-                              final dt = _formatAgreementDateTime(agreement);
+                              final dt = formatAgreementDateTime(agreement);
                               if (dt != null && dt.isNotEmpty) {
                                 rows.add(_buildAgreementRow(
                                   Icons.calendar_today_rounded,
@@ -773,28 +780,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     );
   }
 
-  String? _formatAgreementDateTime(Agreement agreement) {
-    return formatSubRequestDateTime(
-      date: agreement.date,
-      startTime: agreement.startTime,
-      endTime: agreement.endTime,
-    );
-  }
-
   String _formatAgreementCollapsed(Agreement agreement) {
     final parts = <String>[];
     final bandName = agreementBandName(agreement);
     if (bandName != null) parts.add(bandName);
-    if (agreement.requestType != null &&
-        agreement.requestType!.trim().isNotEmpty &&
-        agreement.voicePart != null &&
-        agreement.voicePart!.trim().isNotEmpty) {
-      parts.add('${agreement.requestType!.trim()} · ${agreement.voicePart!.trim()}');
-    } else if (agreement.voicePart != null &&
-        agreement.voicePart!.trim().isNotEmpty) {
-      parts.add(agreement.voicePart!.trim());
-    }
-    final dt = _formatAgreementDateTime(agreement);
+    final requestAndRole = formatAgreementRequestAndRole(agreement);
+    if (requestAndRole != null) parts.add(requestAndRole);
+    final dt = formatAgreementDateTime(agreement);
     if (dt != null && dt.isNotEmpty) {
       parts.add(dt);
     }

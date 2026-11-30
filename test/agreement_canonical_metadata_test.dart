@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:firebase_database_platform_interface/src/pigeon/messages.pigeon.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -33,11 +34,14 @@ const applicantName = 'Bertil Applicant';
 const conversationId = 'synthetic-agreement-a';
 const messageText = 'Synthetic rehearsal instructions for the North band.';
 const staleName = 'Stale Indexed Participant';
+const savedAddress = 'Strandvägen 12, Östermalm, Stockholm County, Sweden';
+const savedDescription = 'Use the side entrance after soundcheck.';
 
 class _AgreementService extends FirebaseService {
-  _AgreementService(this.uid);
+  _AgreementService(this.database);
 
-  final String uid;
+  final _AgreementDatabase database;
+  String get uid => database.uid;
   final opened = <String>[];
   final streams = <String>[];
   final _pendingLoads = <Completer<List<Map<String, dynamic>>>>[];
@@ -68,7 +72,7 @@ class _AgreementService extends FirebaseService {
     if (error != null) return Stream.error(error);
     return Stream.value({
       'participants': [leader, applicant],
-      'agreement': conversationAgreement(_AgreementDatabase.record),
+      'agreement': conversationAgreement(database.record),
     });
   }
 
@@ -78,7 +82,7 @@ class _AgreementService extends FirebaseService {
     if (id != conversationId || uid == outsider) {
       return Stream.error(const PrivateDataAccessException());
     }
-    final messages = _AgreementDatabase.record['messages'] as Map;
+    final messages = database.record['messages'] as Map;
     return Stream.value([
       for (final entry in messages.entries)
         Message.fromJson(
@@ -140,7 +144,11 @@ class _AgreementService extends FirebaseService {
 }
 
 class _AgreementDatabase {
-  _AgreementDatabase(WidgetTester tester, this.uid) {
+  _AgreementDatabase(
+    WidgetTester tester,
+    this.uid, {
+    this.agreementSnapshot = completeAgreement,
+  }) {
     const host =
         'dev.flutter.pigeon.firebase_database_platform_interface.FirebaseDatabaseHostApi';
     const codec = FirebaseDatabaseHostApi.pigeonChannelCodec;
@@ -184,6 +192,7 @@ class _AgreementDatabase {
   }
 
   final String uid;
+  final Map<String, Object?> agreementSnapshot;
   String? readError;
   final reads = <String>[];
 
@@ -192,25 +201,38 @@ class _AgreementDatabase {
     'value': value,
   };
 
-  static const agreement = {
+  static const completeAgreement = {
     'bandId': first,
     'BandName': firstName,
     'choirLeaderId': leader,
     'vocalistId': applicant,
     'choirLeaderName': leaderName,
     'vocalistName': applicantName,
-    'requestType': 'Substitute',
-    'eventType': 'Concert',
-    'voicePart': 'Trumpet',
+    'requestType': ' ',
+    'RequestType': 'Substitute',
+    'eventType': 'null',
+    'EventType': 'Concert',
+    'VoicePart': ' ',
+    'role': 'Tenor Sax',
     'subRequestId': 'synthetic-request-a',
-    'Date': '2027-06-20',
+    'Date': ' ',
+    'date': '2027-06-20',
+    'StartTime': '18:30',
+    'EndTime': '21:15',
+    'Location': ' ',
+    'location': savedAddress,
+    'description': ' ',
+    'Description': savedDescription,
+    'PayAmount': 1500,
+    'Currency': 'SEK',
+    'PayDetails': 'Bank transfer after the show',
   };
 
-  static final record = <String, Object?>{
+  late final record = <String, Object?>{
     'conversationType': 'agreement',
     'participants': {leader: true, applicant: true},
-    'Agreement': agreement,
-    'agreement': {...agreement, 'BandName': 'Stale lowercase alias'},
+    'Agreement': agreementSnapshot,
+    'agreement': {...completeAgreement, 'BandName': 'Stale lowercase alias'},
     'messages': {
       'm1': {
         'SenderId': leader,
@@ -233,10 +255,14 @@ class _AgreementDatabase {
         'otherUserId': 'wrong-index-user',
         'otherUserName': staleName,
         'agreement': {
-          ...agreement,
+          ...completeAgreement,
           'BandName': secondName,
           'choirLeaderName': staleName,
           'vocalistName': staleName,
+          'RequestType': 'Stale indexed request type',
+          'EventType': 'Stale indexed event type',
+          'Location': 'Stale indexed address',
+          'Description': 'Stale indexed description',
         },
         'bandId': second,
         'bandName': secondName,
@@ -268,9 +294,10 @@ Widget fixtureApp(AppState state) => ChangeNotifierProvider<AppState>.value(
 
 Future<AppState> _showInbox(
   WidgetTester tester,
-  _AgreementService service,
-) async {
-  tester.view.physicalSize = const Size(880, 1260);
+  _AgreementService service, {
+  Size size = const Size(880, 1260),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -345,14 +372,27 @@ void main() {
     testWidgets(
       '$uid sees canonical band and counterpart in both views with another band selected',
       (tester) async {
-        final service = _AgreementService(uid);
         final transport = _AgreementDatabase(tester, uid);
-        final state = await _showInbox(tester, service);
+        final service = _AgreementService(transport);
+        final state = await _showInbox(
+          tester,
+          service,
+          size: const Size(320, 1260),
+        );
         expect(find.text(firstName), findsOneWidget);
         expect(find.text(counterpartName), findsOneWidget);
         expect(find.text(secondName), findsNothing);
         expect(find.text(staleName), findsNothing);
         expect(find.text('Ordinary correspondent'), findsNothing);
+        expect(find.text('Substitute · Tenor Sax'), findsOneWidget);
+        expect(find.text('Concert · Paid · 1,500 SEK'), findsOneWidget);
+        expect(find.textContaining('18.30–21.15'), findsOneWidget);
+        final address = find.text(savedAddress);
+        expect(address, findsOneWidget);
+        final addressParagraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: address, matching: find.byType(RichText)),
+        );
+        expect(addressParagraph.didExceedMaxLines, isFalse);
         expect(transport.reads, [
           'userConversations/$uid',
           'conversations/$conversationId',
@@ -367,6 +407,19 @@ void main() {
           'conversations/$conversationId',
         ]);
         await _openDetails(tester, service, counterpartId);
+        for (final value in [
+          'Request Type:  Substitute',
+          'Event Type:  Concert',
+          'Role / Instrument:  Tenor Sax',
+          'Date & Time:  Sun, Jun 20 · 18.30–21.15',
+          'Location / Venue:  $savedAddress',
+          'Description / Details:  $savedDescription',
+          'Compensation:  Paid · 1,500 SEK',
+          'Payment Details:  Bank transfer after the show',
+        ]) {
+          expect(find.text(value, findRichText: true), findsOneWidget);
+        }
+        expect(find.textContaining('Stale indexed'), findsNothing);
         final identity = find
             .ancestor(of: find.text('AGREEMENT'), matching: find.byType(Column))
             .first;
@@ -391,9 +444,62 @@ void main() {
     );
   }
 
+  testWidgets('An incomplete legacy agreement shows only its saved details', (
+    tester,
+  ) async {
+    final database = _AgreementDatabase(
+      tester,
+      leader,
+      agreementSnapshot: const {
+        'BandName': firstName,
+        'ChoirLeaderId': leader,
+        'VocalistId': applicant,
+        'vocalistName': applicantName,
+        'VoicePart': 'Guitar',
+        'Date': 'null',
+        'StartTime': '19:30',
+        'Location': 'null',
+        'Description': ' ',
+        'AdditionalTerms': 'Substitute staffing assignment.',
+      },
+    );
+    final service = _AgreementService(database);
+    await _showInbox(tester, service);
+    expect(find.text('Guitar'), findsOneWidget);
+    expect(find.text('19.30'), findsOneWidget);
+    expect(find.textContaining('Stale indexed'), findsNothing);
+    expect(find.text(savedAddress), findsNothing);
+    expect(find.text('Substitute · Tenor Sax'), findsNothing);
+
+    await _openDetails(tester, service, applicant);
+    expect(
+      find.text('Role / Instrument:  Guitar', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Date & Time:  19.30', findRichText: true),
+      findsOneWidget,
+    );
+    for (final label in [
+      'Request Type:',
+      'Event Type:',
+      'Location / Venue:',
+      'Description / Details:',
+      'Payment Details:',
+      'Stale indexed',
+    ]) {
+      expect(find.textContaining(label, findRichText: true), findsNothing);
+    }
+    expect(database.reads, [
+      'userConversations/$leader',
+      'conversations/$conversationId',
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Denied agreement read hides all stale data', (tester) async {
-    final service = _AgreementService(outsider);
     final database = _AgreementDatabase(tester, outsider);
+    final service = _AgreementService(database);
     await _showInbox(tester, service);
     expect(database.reads, [
       'userConversations/$outsider',
@@ -411,9 +517,9 @@ void main() {
   testWidgets(
     'Temporary agreement read failure displays a retry and no stale details',
     (tester) async {
-      final service = _AgreementService(leader);
       final database = _AgreementDatabase(tester, leader)
         ..readError = 'unavailable';
+      final service = _AgreementService(database);
       await _showInbox(tester, service);
       expect(find.text('Agreement temporarily unavailable.'), findsOneWidget);
       expect(find.text('No active gig agreements.'), findsNothing);
@@ -441,12 +547,11 @@ void main() {
   testWidgets(
     'View Agreement distinguishes revoked access from temporary failure',
     (tester) async {
-      final service = _AgreementService(leader)
+      final service = _AgreementService(_AgreementDatabase(tester, leader))
         ..detailReadError = FirebaseException(
           plugin: 'database',
           code: 'unavailable',
         );
-      _AgreementDatabase(tester, leader);
       await _showInbox(tester, service);
       await tester.tap(find.text('View Agreement'));
       await pumpUiTransitions(tester);
