@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
@@ -18,6 +19,7 @@ import 'package:musicians_flutter/views/find_gigs_screen.dart';
 
 class MockFindGigsFirebaseService extends FirebaseService {
   List<SubRequest> storedRequests = [];
+  Set<String> appliedIds = {};
 
   @override
   String? get currentUserId => 'test_musician_1';
@@ -34,7 +36,7 @@ class MockFindGigsFirebaseService extends FirebaseService {
 
   @override
   Future<Set<String>> getUserAppliedSubRequestIdsAsync(String userId) async {
-    return {};
+    return appliedIds;
   }
 }
 
@@ -273,13 +275,16 @@ void main() {
   group('FIND-GIGS-01A Specification Verification', () {
     Future<void> showRequests(
       WidgetTester tester,
-      List<SubRequest> requests,
-    ) async {
+      List<SubRequest> requests, {
+      Set<String> appliedIds = const {},
+    }) async {
       tester.view.physicalSize = const Size(320, 850);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final service = MockFindGigsFirebaseService()..storedRequests = requests;
+      final service = MockFindGigsFirebaseService()
+        ..storedRequests = requests
+        ..appliedIds = appliedIds;
       final appState = MockFindGigsAppState(service);
       addTearDown(appState.dispose);
       await tester.pumpWidget(
@@ -295,6 +300,68 @@ void main() {
       of: find.byType(BottomSheet),
       matching: find.text(text),
     );
+
+    testWidgets('Find Gigs shows saved event details while Applied keeps the prior display', (
+      tester,
+    ) async {
+      final upcoming = DateTime.now().add(const Duration(days: 2));
+      final date = upcoming.toIso8601String();
+      final displayedDate = DateFormat('EEE, MMM d').format(upcoming);
+      const town = 'Järvsö';
+      const fullAddress = 'Turistvägen 3, Järvsö';
+      const bandName = 'Same Request Band';
+      await showRequests(tester, [
+        SubRequest.fromJson({
+          'bandName': bandName,
+          'eventType': 'Concert',
+          'voicePart': 'Trumpet',
+          'date': date,
+          'location': town,
+          'city': town,
+          'address': 'Turistvägen 3',
+          'time': '19:45',
+        }, 'already-applied'),
+        SubRequest.fromJson({
+          'bandName': 'Other Band',
+          'date': date,
+        }, 'not-applied'),
+      ], appliedIds: {'already-applied'});
+
+      expect(find.text(bandName), findsOneWidget);
+      expect(find.text('Other Band'), findsOneWidget);
+      expect(find.text(fullAddress), findsOneWidget);
+      expect(find.text('$displayedDate · 19.45'), findsOneWidget);
+      await tester.tap(find.text(bandName));
+      await pumpUiTransitions(tester);
+      expect(detailText(fullAddress), findsOneWidget);
+      expect(detailText('$displayedDate · 19.45'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+      await pumpUiTransitions(tester);
+
+      final appliedTab = find.descendant(
+        of: find.byType(TabBar),
+        matching: find.text('Applied'),
+      );
+      await tester.ensureVisible(appliedTab);
+      await tester.pump();
+      await tester.tap(appliedTab);
+      await pumpUiTransitions(tester);
+      expect(find.text(bandName), findsOneWidget);
+      expect(find.text('Other Band'), findsNothing);
+      expect(find.text(town), findsOneWidget);
+      expect(find.text(displayedDate), findsOneWidget);
+      expect(find.text(fullAddress), findsNothing);
+      expect(find.textContaining('19.45'), findsNothing);
+
+      await tester.tap(find.text(bandName));
+      await pumpUiTransitions(tester);
+      expect(detailText(bandName), findsOneWidget);
+      expect(detailText(town), findsOneWidget);
+      expect(detailText(displayedDate), findsOneWidget);
+      expect(detailText(fullAddress), findsNothing);
+      expect(find.textContaining('19.45'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('Cards and the selected gig detail show the stored event fields', (
       tester,

@@ -202,8 +202,19 @@ final _findGigsClockRange = RegExp(
   r'(?:\s*[-–—]\s*((?:[01]?\d|2[0-3])[:.][0-5]\d(?::[0-5]\d)?))?$',
 );
 
-/// Find Gigs can show a saved clock time even when the request has no date.
-String? formatFindGigsDateTime(SubRequest request) {
+/// Applied keeps the standard date and time line used before Find Gigs
+/// began displaying time-only and legacy time fields.
+String? formatFindGigsDateTime(
+  SubRequest request, {
+  required bool showSavedEventDetails,
+}) {
+  if (!showSavedEventDetails) {
+    return formatSubRequestDateTime(
+      date: request.date,
+      startTime: request.startTime,
+      endTime: request.endTime,
+    );
+  }
   if (request.isNewMember) return null;
 
   var start = request.startTime?.trim() ?? '';
@@ -389,6 +400,7 @@ class SubRequestCardPresentation {
     bool isBandAdminPending = false,
     bool isBandAdminFailed = false,
     Set<String>? appliedIds,
+    required bool showSavedEventDetails,
   }) {
     if (requests.isEmpty) {
       return SubRequestCardPresentation(
@@ -471,7 +483,12 @@ class SubRequestCardPresentation {
     }
 
     // Line 4: Date & Time from the first request in the group.
-    final dateTimeLine = isNewMember ? null : formatFindGigsDateTime(first);
+    final dateTimeLine = isNewMember
+        ? null
+        : formatFindGigsDateTime(
+            first,
+            showSavedEventDetails: showSavedEventDetails,
+          );
 
     final loc = (locationOverride != null && locationOverride.trim().isNotEmpty)
         ? locationOverride.trim()

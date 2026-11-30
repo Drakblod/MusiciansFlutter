@@ -625,11 +625,11 @@ class _FindGigsScreenState extends State<FindGigsScreen>
     );
   }
 
-  void _openManageRequestGroup(GigGroup group) {
+  void _openManageRequestGroup(GigGroup group, VoidCallback openDetails) {
     if (group.requests.length == 1) {
       _openManageRequest(group.requests.first);
     } else {
-      _showGigDetailsBottomSheet(group);
+      openDetails();
     }
   }
 
@@ -663,7 +663,10 @@ class _FindGigsScreenState extends State<FindGigsScreen>
     }
   }
 
-  void _showGigDetailsBottomSheet(GigGroup group) {
+  void _showGigDetailsBottomSheet(
+    GigGroup group, {
+    required bool showSavedEventDetails,
+  }) {
     final appState = Provider.of<AppState>(context, listen: false);
     final currentUserId = appState.currentUserId;
 
@@ -688,7 +691,11 @@ class _FindGigsScreenState extends State<FindGigsScreen>
               currentUserId: currentUserId,
               isBandAdmin: group.requests.any((r) => r.bandId != null && _getBandAdminStatus(r.bandId, currentUserId) == BandAdminStatus.authorized),
               appliedIds: _appliedGigIds,
+              showSavedEventDetails: showSavedEventDetails,
             );
+            final location = showSavedEventDetails
+                ? group.location
+                : presentation.locationVenue;
 
             return ConstrainedBox(
               constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
@@ -780,7 +787,8 @@ class _FindGigsScreenState extends State<FindGigsScreen>
 
                       ...group.requests.expand((req) {
                         final reqId = req.subRequestId ?? req.id ?? '';
-                        final requestLocation = _requestLocation(req);
+                        final requestLocation =
+                            showSavedEventDetails ? _requestLocation(req) : null;
                         final isReqCreator = isCreatorOfSubRequest(req, currentUserId);
                         final bandAdminStatus = (req.bandId != null)
                             ? _getBandAdminStatus(req.bandId, currentUserId)
@@ -829,7 +837,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                                       ),
                                     ],
                                     if (requestLocation != null &&
-                                        requestLocation != group.location) ...[
+                                        requestLocation != location) ...[
                                       const SizedBox(height: 2),
                                       Text(
                                         requestLocation,
@@ -1002,7 +1010,10 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                               Text('Event name', style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 12)),
                               Text(req.eventTitle!.trim(), style: GoogleFonts.inter(color: Colors.white, fontSize: 14)),
                             ],
-                            if (formatFindGigsDateTime(req) case final String dateTime)
+                            if (formatFindGigsDateTime(
+                              req,
+                              showSavedEventDetails: showSavedEventDetails,
+                            ) case final String dateTime)
                               Text(dateTime, style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 12)),
                             const SizedBox(height: 8),
                           ],
@@ -1054,7 +1065,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       ],
 
                       // 6. Location / Venue (clean omission if missing)
-                      if (group.location case final String location) ...[
+                      if (location != null) ...[
                         Text(
                           'Location / Venue',
                           style: GoogleFonts.outfit(
@@ -1214,7 +1225,10 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         children: [
                           _buildGigsList(_substituteGigGroups),
                           _buildGigsList(_newMemberGigGroups),
-                          _buildGigsList(_appliedGigGroups),
+                          _buildGigsList(
+                            _appliedGigGroups,
+                            showSavedEventDetails: false,
+                          ),
                           _buildGigsList(
                             [..._substituteGigGroups, ..._newMemberGigGroups]
                                 .where((g) => _savedGigIds.contains(g.groupId))
@@ -1277,7 +1291,10 @@ class _FindGigsScreenState extends State<FindGigsScreen>
     });
   }
 
-  Widget _buildGigsList(List<GigGroup> groupList) {
+  Widget _buildGigsList(
+    List<GigGroup> groupList, {
+    bool showSavedEventDetails = true,
+  }) {
     final appState = Provider.of<AppState>(context, listen: false);
     final currentUserId = appState.currentUserId;
 
@@ -1357,10 +1374,18 @@ class _FindGigsScreenState extends State<FindGigsScreen>
             isBandAdminPending: isAuthPending,
             isBandAdminFailed: isAuthFailed,
             appliedIds: _appliedGigIds,
+            showSavedEventDetails: showSavedEventDetails,
+          );
+          final location = showSavedEventDetails
+              ? group.location
+              : presentation.locationVenue;
+          void openDetails() => _showGigDetailsBottomSheet(
+            group,
+            showSavedEventDetails: showSavedEventDetails,
           );
 
           return GestureDetector(
-            onTap: () => _showGigDetailsBottomSheet(group),
+            onTap: openDetails,
             child: Container(
               margin: const EdgeInsets.only(bottom: 16),
               padding: const EdgeInsets.all(16),
@@ -1451,7 +1476,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                   ],
 
                   // 5. Location / Venue
-                  if (group.location case final String location) ...[
+                  if (location != null) ...[
                     const SizedBox(height: 4),
                     Row(
                       children: [
@@ -1464,6 +1489,10 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                               fontSize: 12,
                               color: AppTheme.textSecondary,
                             ),
+                            maxLines: showSavedEventDetails ? null : 2,
+                            overflow: showSavedEventDetails
+                                ? null
+                                : TextOverflow.ellipsis,
                           ),
                         ),
                       ],
@@ -1485,7 +1514,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           ),
-                          onPressed: () => _openManageRequestGroup(group),
+                          onPressed: () => _openManageRequestGroup(group, openDetails),
                           child: Text(
                             'Manage Request',
                             style: GoogleFonts.inter(
@@ -1567,7 +1596,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                             if (group.requests.length == 1) {
                               _applyToSingleSubRequest(group.requests.first);
                             } else {
-                              _showGigDetailsBottomSheet(group);
+                              openDetails();
                             }
                           },
                           child: Text(
