@@ -167,28 +167,28 @@ void main() {
       expect(formatSubRequestDateTime(date: '  ', startTime: '18:00'), isNull);
     });
 
-    test('4a. formatAgreementPayment formats explicit SEK: Paid · 1,500 SEK', () {
+    test('4a. formatAgreementPayment formats explicit SEK: 1,500 SEK', () {
       final agr = Agreement(payAmount: 1500, currency: 'SEK');
-      expect(formatAgreementPayment(agr), equals('Paid · 1,500 SEK'));
+      expect(formatAgreementPayment(agr), equals('1,500 SEK'));
     });
 
-    test('4b. formatAgreementPayment formats explicit EUR: Paid · 1,500 EUR', () {
+    test('4b. formatAgreementPayment formats explicit EUR: 1,500 EUR', () {
       final agr = Agreement(payAmount: 1500, currency: 'EUR');
-      expect(formatAgreementPayment(agr), equals('Paid · 1,500 EUR'));
+      expect(formatAgreementPayment(agr), equals('1,500 EUR'));
     });
 
-    test('4c. formatAgreementPayment formats missing currency as Paid · 1,500 without inventing SEK', () {
-      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: null)), equals('Paid · 1,500'));
-      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: '')), equals('Paid · 1,500'));
-      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: '   ')), equals('Paid · 1,500'));
-      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: 'null')), equals('Paid · 1,500'));
+    test('4c. formatAgreementPayment formats missing currency as 1,500 without inventing SEK', () {
+      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: null)), equals('1,500'));
+      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: '')), equals('1,500'));
+      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: '   ')), equals('1,500'));
+      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: 'null')), equals('1,500'));
     });
 
-    test('4d. formatAgreementPayment formats malformed currency as Paid · 1,500 without invalid code', () {
-      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: '\$\$\$')), equals('Paid · 1,500'));
-      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: '123')), equals('Paid · 1,500'));
-      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: 'SEKK')), equals('Paid · 1,500'));
-      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: 'INVALID')), equals('Paid · 1,500'));
+    test('4d. formatAgreementPayment formats malformed currency as 1,500 without invalid code', () {
+      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: '\$\$\$')), equals('1,500'));
+      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: '123')), equals('1,500'));
+      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: 'SEKK')), equals('1,500'));
+      expect(formatAgreementPayment(Agreement(payAmount: 1500, currency: 'INVALID')), equals('1,500'));
     });
 
     test('5. formatAgreementPayment returns null when payAmount is missing, zero or negative', () {
@@ -200,7 +200,7 @@ void main() {
     test('5b. formatAgreementPayment does not modify stored Agreement data and has no empty separator', () {
       final agr = Agreement(payAmount: 1500, currency: 'SEK');
       final formatted = formatAgreementPayment(agr);
-      expect(formatted, equals('Paid · 1,500 SEK'));
+      expect(formatted, equals('1,500 SEK'));
       expect(agr.payAmount, equals(1500));
       expect(agr.currency, equals('SEK'));
       expect(formatted!.contains('null'), isFalse);
@@ -280,7 +280,7 @@ void main() {
       expect(find.text('Fasching Club, Stockholm'), findsOneWidget);
 
       // 6. Payment
-      expect(find.text('Paid · 1,500 SEK'), findsOneWidget);
+      expect(find.text('Payment: 1,500 SEK'), findsOneWidget);
 
       // 7. Action button
       expect(find.text('View Agreement'), findsOneWidget);
@@ -562,7 +562,7 @@ void main() {
       expect(find.text('Location:'), findsNothing);
     });
 
-    testWidgets('13. Confirmed Agreement details shows Compensation when payAmount > 0 and omits when absent', (tester) async {
+    testWidgets('13. Confirmed Agreement details shows Payment when payAmount > 0 and omits when absent', (tester) async {
       final paidAgreement = Agreement(
         bandName: 'String Quartet',
         voicePart: 'Cello',
@@ -578,8 +578,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.textContaining('Compensation'), findsOneWidget);
-      expect(find.textContaining('Paid · 2,500 EUR'), findsOneWidget);
+      expect(find.textContaining('Payment:'), findsOneWidget);
+      expect(find.textContaining('2,500 EUR'), findsOneWidget);
 
       // Now pump with unpaid/null amount
       final unpaidAgreement = Agreement(
@@ -596,7 +596,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.textContaining('Compensation'), findsNothing);
+      expect(find.textContaining('Payment:'), findsNothing);
       expect(find.textContaining('Paid ·'), findsNothing);
     });
 
@@ -624,7 +624,7 @@ void main() {
       expect(find.textContaining('Date & Time'), findsNothing);
       expect(find.textContaining('Location / Venue'), findsNothing);
       expect(find.textContaining('Description / Details'), findsNothing);
-      expect(find.textContaining('Compensation'), findsNothing);
+      expect(find.textContaining('Payment:'), findsNothing);
     });
 
     testWidgets('15. Description / Details appears at most once in confirmed details', (tester) async {

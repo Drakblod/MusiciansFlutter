@@ -473,12 +473,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                 ));
                               }
 
-                              // 8. Compensation
+                              // 8. Payment
                               final payment = formatAgreementPayment(agreement);
                               if (payment != null && payment.isNotEmpty) {
                                 rows.add(_buildAgreementRow(
                                   Icons.payments_rounded,
-                                  'Compensation',
+                                  'Payment',
                                   payment,
                                 ));
                               }
@@ -800,7 +800,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     }
     final pay = formatAgreementPayment(agreement);
     if (pay != null && pay.isNotEmpty) {
-      parts.add(pay);
+      parts.add('Payment: $pay');
     }
     return parts.join(' · ');
   }

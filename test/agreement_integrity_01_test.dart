@@ -310,7 +310,7 @@ void main() {
         currency: 'SEK',
       );
       final formatted = formatAgreementPayment(agreement);
-      expect(formatted, 'Paid · 1,500 SEK');
+      expect(formatted, '1,500 SEK');
     });
 
     test('3. Agreement payment formatting returns null for missing or zero pay', () {
@@ -897,8 +897,8 @@ void main() {
       expect(find.text('The Northern Lights Quintet'), findsOneWidget);
       // 3. Request Type · Role
       expect(find.text('Substitute · Clarinet'), findsOneWidget);
-      // 4. Event Type · Paid summary
-      expect(find.text('Concert · Paid · 1,800 SEK'), findsOneWidget);
+      // 4. Event Type · Payment summary
+      expect(find.text('Concert · Payment: 1,800 SEK'), findsOneWidget);
       // 5. Location
       expect(find.text('Uppsala Music Hall'), findsOneWidget);
       // 6. Action button
@@ -950,8 +950,8 @@ void main() {
       expect(find.textContaining('Full orchestral program.'), findsOneWidget);
       expect(find.textContaining('Additional Terms'), findsOneWidget);
       expect(find.textContaining('Arrive in concert black 60 min early.'), findsOneWidget);
-      expect(find.textContaining('Compensation'), findsOneWidget);
-      expect(find.textContaining('Paid · 3,000 SEK'), findsOneWidget);
+      expect(find.textContaining('Payment:'), findsOneWidget);
+      expect(find.textContaining('3,000 SEK'), findsOneWidget);
       expect(find.textContaining('Payment Details'), findsOneWidget);
       expect(find.textContaining('Paid via bank transfer within 14 days.'), findsOneWidget);
     });

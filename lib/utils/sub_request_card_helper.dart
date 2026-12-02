@@ -23,7 +23,7 @@ String? formatAgreementDateTime(Agreement agreement) => formatSubRequestDateTime
     );
 
 /// Formats agreement payment if present and positive (> 0).
-/// E.g. "Paid · 1,500 SEK" or "Paid · 1,500" if currency is absent or malformed.
+/// E.g. "1,500 SEK" or "1,500" if currency is absent or malformed.
 /// Returns null if payAmount is null or <= 0.
 String? formatAgreementPayment(Agreement agreement) {
   final amount = agreement.payAmount;
@@ -38,9 +38,9 @@ String? formatAgreementPayment(Agreement agreement) {
     }
   }
   if (curr != null) {
-    return 'Paid · $formattedAmount $curr';
+    return '$formattedAmount $curr';
   }
-  return 'Paid · $formattedAmount';
+  return formattedAmount;
 }
 
 /// Formats a time string (e.g. '18:00', '18.00', '18:00:00') to dot notation '18.00'.
@@ -156,6 +156,13 @@ bool hasAppliedToSubRequest(
 /// - 'Paid · 1,500.50 SEK' for amounts with cents
 String? formatSubRequestPaymentDisplay(SubRequest req) {
   if (!req.isPaid) return null;
+  final amount = formatSubRequestPaymentAmount(req);
+  return amount == null ? 'Paid' : 'Paid · $amount';
+}
+
+/// Formats just the value for a row that already has a Payment heading.
+String? formatSubRequestPaymentAmount(SubRequest req) {
+  if (!req.isPaid) return null;
 
   num? amount;
   if (req.payAmountMinor != null && req.payAmountMinor! > 0) {
@@ -171,7 +178,7 @@ String? formatSubRequestPaymentDisplay(SubRequest req) {
   }
 
   if (amount == null || amount <= 0) {
-    return 'Paid';
+    return null;
   }
 
   final String numStr;
@@ -191,9 +198,9 @@ String? formatSubRequestPaymentDisplay(SubRequest req) {
   }
 
   if (curr != null) {
-    return 'Paid · $numStr $curr';
+    return '$numStr $curr';
   } else {
-    return 'Paid · $numStr';
+    return numStr;
   }
 }
 

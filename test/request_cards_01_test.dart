@@ -494,8 +494,7 @@ void main() {
       expect(find.text('Jam Session'), findsOneWidget);
     });
 
-    // 13. Payment Details renders only when present
-    testWidgets('13. Payment Details renders only when present', (tester) async {
+    testWidgets('13. Gig details order Description, Payment, and Payment Details', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -507,6 +506,8 @@ void main() {
         voicePart: 'Cello',
         isPaid: true,
         payAmount: 1800,
+        currency: 'SEK',
+        description: 'Bring the printed score.',
         payDetails: 'Travel and hotel compensated',
       ));
 
@@ -520,7 +521,15 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.text('Payment Details'), findsOneWidget);
+      final description = find.text('Description / Details');
+      final payment = find.text('Payment');
+      final paymentDetails = find.text('Payment Details');
+      expect(description, findsOneWidget);
+      expect(payment, findsOneWidget);
+      expect(paymentDetails, findsOneWidget);
+      expect(find.text('1,800 SEK'), findsOneWidget);
+      expect(tester.getTopLeft(description).dy, lessThan(tester.getTopLeft(payment).dy));
+      expect(tester.getTopLeft(payment).dy, lessThan(tester.getTopLeft(paymentDetails).dy));
       expect(find.text('Travel and hotel compensated'), findsOneWidget);
     });
 

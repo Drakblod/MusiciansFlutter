@@ -318,7 +318,7 @@ void main() {
 
       // Default is Paid Gig = true with 1.500
       expect(find.text('Paid Gig'), findsOneWidget);
-      expect(find.text('Amount'), findsOneWidget);
+      expect(find.text('Payment'), findsOneWidget);
 
       final amountField = find.byWidgetPredicate((w) => w is TextField && w.decoration?.prefixText == 'SEK ');
       expect(amountField, findsOneWidget);

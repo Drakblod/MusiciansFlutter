@@ -576,7 +576,7 @@ void main() {
       expect(find.textContaining('Describe what the substitute will do...'), findsNothing);
     });
 
-    testWidgets('18. Paid Gig toggle shows Amount input field with SEK prefix', (tester) async {
+    testWidgets('18. Paid Gig toggle shows Payment input field with SEK prefix', (tester) async {
       await tester.pumpWidget(
         ChangeNotifierProvider<AppState>.value(
           value: appState,
@@ -591,7 +591,8 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(find.text('Paid Gig'), findsOneWidget);
-      expect(find.text('Amount'), findsOneWidget);
+      expect(find.text('Payment'), findsOneWidget);
+      expect(find.text('Amount'), findsNothing);
       expect(find.text('SEK '), findsOneWidget);
     });
 

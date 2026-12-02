@@ -2936,7 +2936,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
           if (_isPaid) ...[
             const SizedBox(height: 12),
             Text(
-              'Amount',
+              'Payment',
               style: GoogleFonts.inter(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,

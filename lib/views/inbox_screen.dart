@@ -235,7 +235,8 @@ class _InboxScreenState extends State<InboxScreen> {
     final resolvedCounterpartName = counterpart.name ?? otherUserName;
 
     final dateTimeText = formatAgreementDateTime(agreement);
-    final paymentText = formatAgreementPayment(agreement);
+    final payment = formatAgreementPayment(agreement);
+    final paymentText = payment == null ? null : 'Payment: $payment';
     final locationText = [agreement.venue, agreement.location]
         .whereType<String>()
         .map((value) => value.trim())
@@ -246,7 +247,7 @@ class _InboxScreenState extends State<InboxScreen> {
 
     final requestTypeAndRole = formatAgreementRequestAndRole(agreement);
 
-    // Row 4: Event Type · Paid summary
+    // Row 4: Event Type · Payment summary
     final evType = agreement.eventType?.trim();
     String? eventTypeAndPayment;
     if (evType != null && evType.isNotEmpty && paymentText != null && paymentText.isNotEmpty) {
@@ -400,7 +401,7 @@ class _InboxScreenState extends State<InboxScreen> {
                   const SizedBox(height: 4),
                 ],
 
-                // 4. Event Type · Paid summary
+                // 4. Event Type · Payment summary
                 if (eventTypeAndPayment != null && eventTypeAndPayment.isNotEmpty) ...[
                   Row(
                     children: [

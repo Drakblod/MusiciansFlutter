@@ -354,7 +354,7 @@ void main() {
       expect(find.text('Concert'), findsOneWidget);
       expect(find.text('Role / Instrument'), findsOneWidget);
       expect(find.text('Payment'), findsOneWidget);
-      expect(find.text('Paid · 1,500 SEK'), findsOneWidget);
+      expect(find.text('1,500 SEK'), findsOneWidget);
       expect(find.text('Date & Time'), findsOneWidget);
       expect(find.textContaining('18.00–21.30'), findsWidgets);
       expect(find.text('Location / Venue'), findsOneWidget);

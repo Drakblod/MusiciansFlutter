@@ -701,6 +701,37 @@ class _FindGigsScreenState extends State<FindGigsScreen>
             final location = venue.isNotEmpty || showSavedEventDetails
                 ? group.location
                 : presentation.locationVenue;
+            final paymentText = !showSavedEventDetails
+                ? presentation.formattedPayment
+                : presentation.isPaid
+                    ? formatSubRequestPaymentAmount(
+                          group.requests.firstWhere((request) => request.isPaid),
+                        ) ?? 'Amount not specified'
+                    : null;
+
+            Widget paymentSection(String value) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Payment',
+                  style: GoogleFonts.outfit(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.primaryAccent,
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            );
 
             return ConstrainedBox(
               constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
@@ -1032,26 +1063,9 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       }),
                       const SizedBox(height: 16),
 
-                      if (presentation.isPaid && presentation.formattedPayment != null) ...[
-                        Text(
-                          'Payment',
-                          style: GoogleFonts.outfit(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          presentation.formattedPayment!,
-                          style: GoogleFonts.inter(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.primaryAccent,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
+                      // Applied retains its existing payment order and summary.
+                      if (!showSavedEventDetails && paymentText != null)
+                        paymentSection(paymentText),
 
                       // 5. Date & Time (omit for New Band Member or if missing)
                       if (presentation.requestType != 'New Band Member' && presentation.formattedDateTime != null && presentation.formattedDateTime!.trim().isNotEmpty) ...[
@@ -1135,7 +1149,10 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         const SizedBox(height: 16),
                       ],
 
-                      // 8. Payment Details, when present
+                      if (showSavedEventDetails && paymentText != null)
+                        paymentSection(paymentText),
+
+                      // Payment Details, when present.
                       if (presentation.payDetails != null && presentation.payDetails!.trim().isNotEmpty) ...[
                         Text(
                           'Payment Details',

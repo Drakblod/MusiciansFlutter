@@ -388,7 +388,7 @@ void main() {
         expect(find.text(staleName), findsNothing);
         expect(find.text('Ordinary correspondent'), findsNothing);
         expect(find.text('Substitute · Tenor Sax'), findsOneWidget);
-        expect(find.text('Concert · Paid · 1,500 SEK'), findsOneWidget);
+        expect(find.text('Concert · Payment: 1,500 SEK'), findsOneWidget);
         expect(find.textContaining('18.30–21.15'), findsOneWidget);
         final address = find.text('$savedVenue · $savedAddress');
         expect(address, findsOneWidget);
@@ -418,7 +418,7 @@ void main() {
           'Location:  $savedAddress',
           'Venue:  $savedVenue',
           'Description / Details:  $savedDescription',
-          'Compensation:  Paid · 1,500 SEK',
+          'Payment:  1,500 SEK',
           'Payment Details:  Bank transfer after the show',
         ]) {
           expect(find.text(value, findRichText: true), findsOneWidget);
