@@ -830,6 +830,11 @@ class _EventResultsPageState extends State<EventResultsPage> {
                     ],
                   ),
                 ],
+                if (event.venue.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text('Venue: ${event.venue}',
+                      style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
+                ],
                 if (event.description.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text('Event Description', style: GoogleFonts.inter(

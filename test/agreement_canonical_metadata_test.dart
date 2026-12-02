@@ -19,6 +19,7 @@ import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/utils/conversation_thread_metadata.dart';
 import 'package:musicians_flutter/views/chat_detail_screen.dart';
 import 'package:musicians_flutter/views/inbox_screen.dart';
+import 'package:musicians_flutter/widgets/open_event_address_button.dart';
 
 import 'support/bounded_ui_pump.dart';
 
@@ -35,6 +36,7 @@ const conversationId = 'synthetic-agreement-a';
 const messageText = 'Synthetic rehearsal instructions for the North band.';
 const staleName = 'Stale Indexed Participant';
 const savedAddress = 'Strandvägen 12, Östermalm, Stockholm County, Sweden';
+const savedVenue = 'Main Stage';
 const savedDescription = 'Use the side entrance after soundcheck.';
 
 class _AgreementService extends FirebaseService {
@@ -221,6 +223,7 @@ class _AgreementDatabase {
     'EndTime': '21:15',
     'Location': ' ',
     'location': savedAddress,
+    'venue': savedVenue,
     'description': ' ',
     'Description': savedDescription,
     'PayAmount': 1500,
@@ -387,7 +390,7 @@ void main() {
         expect(find.text('Substitute · Tenor Sax'), findsOneWidget);
         expect(find.text('Concert · Paid · 1,500 SEK'), findsOneWidget);
         expect(find.textContaining('18.30–21.15'), findsOneWidget);
-        final address = find.text(savedAddress);
+        final address = find.text('$savedVenue · $savedAddress');
         expect(address, findsOneWidget);
         final addressParagraph = tester.renderObject<RenderParagraph>(
           find.descendant(of: address, matching: find.byType(RichText)),
@@ -412,13 +415,18 @@ void main() {
           'Event Type:  Concert',
           'Role / Instrument:  Tenor Sax',
           'Date & Time:  Sun, Jun 20 · 18.30–21.15',
-          'Location / Venue:  $savedAddress',
+          'Location:  $savedAddress',
+          'Venue:  $savedVenue',
           'Description / Details:  $savedDescription',
           'Compensation:  Paid · 1,500 SEK',
           'Payment Details:  Bank transfer after the show',
         ]) {
           expect(find.text(value, findRichText: true), findsOneWidget);
         }
+        expect(find.text('Open in Google Maps'), findsOneWidget);
+        expect(tester.widget<OpenEventAddressButton>(
+          find.byType(OpenEventAddressButton),
+        ).address, savedAddress);
         expect(find.textContaining('Stale indexed'), findsNothing);
         final identity = find
             .ancestor(of: find.text('AGREEMENT'), matching: find.byType(Column))

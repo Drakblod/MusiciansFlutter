@@ -2665,6 +2665,28 @@ describe('MAP-VIEW-FEED-01: Final Privacy, Path & New Member Classification Audi
       assert.strictEqual(resolved.LocationStatus, 'resolved');
     });
 
+    it('does not pin an explicitly unresolved gig address to a linked event', () => {
+      const location = 'Torggatan 14, Ljusdal';
+      const resolved = resolveSubRequestLocation({
+        Location: location,
+        City: 'Ljusdal',
+        LocationStatus: 'unresolved',
+        RequestType: 'Substitute',
+      }, {
+        Location: 'Another venue, Ljusdal',
+        Latitude: LJUSDAL_LAT,
+        Longitude: LJUSDAL_LNG,
+      });
+      assert.strictEqual(resolved.Location, location);
+      assert.strictEqual(resolved.LocationStatus, 'unresolved');
+      assert.strictEqual(resolved.Latitude, null);
+      assert.strictEqual(resolved.Longitude, null);
+      const feed = buildSanitizedFeedItem(resolved);
+      assert.strictEqual(feed.location, location);
+      assert.strictEqual(feed.latitude, null);
+      assert.strictEqual(feed.longitude, null);
+    });
+
     it('3. Missing request and Event coordinates remain unresolved with null coordinates', () => {
       const slot = {
         subRequestId: 'sub_unresolved_1',

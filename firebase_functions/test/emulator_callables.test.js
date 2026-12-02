@@ -217,6 +217,8 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
       SubRequestId: 'sub_200',
       VoicePart: 'Tenor',
       BandName: 'Gospel Choir',
+      Location: 'Strandvägen 12, Stockholm',
+      venue: 'Main Stage',
       Status: 'assigned',
       AssignedUserId: 'user_b',
       Responses: {
@@ -237,6 +239,8 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
     const res1 = await callableAgreementA({ subRequestId: 'sub_200', applicantId: 'user_b' });
     const convId1 = res1.data.conversationId;
     assert(convId1);
+    assert.strictEqual(res1.data.agreement.location, 'Strandvägen 12, Stockholm');
+    assert.strictEqual(res1.data.agreement.venue, 'Main Stage');
 
     // Repeated call by creator User A returns the exact same conversation ID
     const res2 = await callableAgreementA({ subRequestId: 'sub_200', applicantId: 'user_b' });
@@ -2519,6 +2523,56 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
         assert.strictEqual(canon.LocationStatus, 'unresolved');
       });
     });
+    describe('Text-only gig addresses', () => {
+      it('publishes the new address in the Find Gigs feed without borrowing event coordinates', async () => {
+        await adminDb.ref('Bands/band_text_gig').set({
+          Name: 'Address Test Band',
+          Members_band: {user_a: {Role: 'Leader', Status: 'active'}},
+          Events: {
+            ev_text_gig: {
+              title: 'Linked Event',
+              location: 'Original Venue, Ljusdal',
+              latitude: 61.8286,
+              longitude: 16.0958,
+              createdBy: 'user_a',
+            },
+          },
+        });
+        const address = 'Torggatan 14, Ljusdal';
+        const id = 'sub_text_gig';
+        const publish = httpsCallable(functionsUserA, 'publishSubRequestGroup');
+        await publish({
+          bandId: 'band_text_gig',
+          eventId: 'ev_text_gig',
+          requestGroupId: 'req_group_text_gig',
+          slots: [{
+            subRequestId: id,
+            slotId: id,
+            eventId: 'ev_text_gig',
+            RequestType: 'Substitute',
+            voicePart: 'Bass',
+            searchSource: 'search_all',
+            Location: address,
+            City: 'Ljusdal',
+            LocationStatus: 'unresolved',
+            venue: 'Kulturhus 32',
+          }],
+        });
+
+        const stored = (await adminDb.ref(`SubRequests/${id}`).get()).val();
+        const feed = (await adminDb.ref(`publicSubRequests/${id}`).get()).val();
+        assert.strictEqual(stored.Location, address);
+        assert.strictEqual(stored.venue, 'Kulturhus 32');
+        assert.strictEqual(stored.LocationStatus, 'unresolved');
+        assert.strictEqual(stored.Latitude ?? null, null);
+        assert.strictEqual(stored.Longitude ?? null, null);
+        assert.strictEqual(feed.location, address);
+        assert.strictEqual(feed.venue, 'Kulturhus 32');
+        assert.strictEqual(feed.latitude ?? null, null);
+        assert.strictEqual(feed.longitude ?? null, null);
+      });
+    });
+
     describe('SUBREQUEST-DATA-CONSISTENCY-01: End-to-End Field Value Preservation and Classification', () => {
       // Positive publication fixtures must have a real canonical active manager/event.
       beforeEach(async () => {
@@ -2905,7 +2959,8 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
             Date: '2026-11-25',
             StartTime: '19:00',
             EndTime: '22:00',
-            Location: 'Stockholm Konserthuset',
+            Location: 'Hötorget 8, Stockholm',
+            venue: 'Stockholm Konserthuset',
             Description: 'Brass section lead',
             PayDetails: 'Invoice 30 days',
             IsPaid: true,
@@ -2939,7 +2994,8 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
           assert.strictEqual(agr.date, '2026-11-25');
           assert.strictEqual(agr.startTime, '19:00');
           assert.strictEqual(agr.endTime, '22:00');
-          assert.strictEqual(agr.location, 'Stockholm Konserthuset');
+          assert.strictEqual(agr.location, 'Hötorget 8, Stockholm');
+          assert.strictEqual(agr.venue, 'Stockholm Konserthuset');
           assert.strictEqual(agr.description, 'Brass section lead');
           assert.strictEqual(agr.payDetails, 'Invoice 30 days');
           assert.strictEqual(agr.payAmount, 2500);

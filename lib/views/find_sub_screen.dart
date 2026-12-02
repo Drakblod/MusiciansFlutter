@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 
 import '../models/band.dart';
 import '../models/band_event.dart';
+import '../config/feature_toggles.dart';
 import '../data/skills_taxonomy.dart';
 import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
@@ -97,6 +98,7 @@ class EventStaffingSection {
   String? selectedEventType;
   final TextEditingController descriptionController;
   final TextEditingController locationController;
+  final TextEditingController venueController;
   CanonicalLocation? canonicalLocation;
   DateTime selectedDate;
   TimeOfDay startTime;
@@ -110,6 +112,7 @@ class EventStaffingSection {
     this.selectedEventType,
     required this.descriptionController,
     required this.locationController,
+    required this.venueController,
     this.canonicalLocation,
     required this.selectedDate,
     required this.startTime,
@@ -120,6 +123,7 @@ class EventStaffingSection {
     titleController.dispose();
     descriptionController.dispose();
     locationController.dispose();
+    venueController.dispose();
   }
 }
 
@@ -578,6 +582,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
               }
             }
 
+            final initialRequest = widget.initialRequest;
+            final matchingRequest = initialRequest != null &&
+                    !initialRequest.isNewMember &&
+                    initialRequest.eventId == evId
+                ? initialRequest
+                : null;
             sections.add(
               EventStaffingSection(
                 event: ev,
@@ -586,7 +596,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
                 titleController: TextEditingController(text: ev.title),
                 selectedEventType: ev.eventType.isNotEmpty ? ev.eventType : null,
                 descriptionController: TextEditingController(text: ev.description.isNotEmpty ? ev.description : ev.additionalNotes),
-                locationController: TextEditingController(text: ev.location),
+                locationController: TextEditingController(
+                  text: matchingRequest?.location ?? ev.location,
+                ),
+                venueController: TextEditingController(
+                  text: matchingRequest == null ? ev.venue : matchingRequest.venue,
+                ),
                 selectedDate: secDate,
                 startTime: secStartTime,
                 endTime: secEndTime,
@@ -633,6 +648,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
         isExpanded: true,
       );
 
+      final initialRequest = widget.initialRequest;
+      final gigRequest = initialRequest?.isNewMember == false ? initialRequest : null;
       _eventSections = [
         EventStaffingSection(
           event: dummyEvent,
@@ -641,7 +658,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
           titleController: TextEditingController(text: dummyEvent.title),
           selectedEventType: isStandalone ? null : (dummyEvent.eventType.isNotEmpty ? dummyEvent.eventType : null),
           descriptionController: TextEditingController(text: isStandalone ? '' : _messageController.text),
-          locationController: TextEditingController(text: dummyEvent.location),
+          locationController: TextEditingController(
+            text: gigRequest?.location ?? dummyEvent.location,
+          ),
+          venueController: TextEditingController(text: gigRequest?.venue),
           selectedDate: _selectedDate,
           startTime: _startTime,
           endTime: _endTime,
@@ -795,6 +815,44 @@ class _FindSubScreenState extends State<_FindSubForm> {
     }
   }
 
+  void _showMissingGigAddress() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Please enter the gig address in Location.'),
+        backgroundColor: AppTheme.danger,
+      ),
+    );
+  }
+
+  CanonicalLocation? _substituteLocation(EventStaffingSection section) {
+    final address = section.locationController.text.trim();
+    final selected = section.canonicalLocation;
+    if (!FeatureToggles.enableMapView) {
+      if (address.isEmpty) return null;
+      return CanonicalLocation.unresolved(address);
+    }
+
+    // Keep existing confirmation and linked-event behavior when Map View is on.
+    final isDefaultCity = address == 'Stockholm, Sweden' || address == 'Ljusdal, Sweden';
+    if (selected != null && selected.hasValidCoordinates) {
+      if (address.isEmpty || isDefaultCity) {
+        section.locationController.text = selected.locationLabel;
+      }
+      return selected;
+    }
+    final resolved = isDefaultCity ? null : LocationService.resolveKnownCity(address);
+    if (resolved != null && resolved.hasValidCoordinates) return resolved;
+    final event = section.event;
+    if (LocationService.isValidCoordinate(event.latitude, event.longitude)) {
+      return CanonicalLocation.exact(
+        latitude: event.latitude!,
+        longitude: event.longitude!,
+        locationLabel: event.location.isNotEmpty ? event.location : address,
+      );
+    }
+    return null;
+  }
+
   Future<void> _publishAllDraftRequests() async {
     final appState = Provider.of<AppState>(context, listen: false);
     final profile = appState.currentUserProfile;
@@ -896,35 +954,14 @@ class _FindSubScreenState extends State<_FindSubForm> {
         final startTimeStr = (section.startTime.hour.toString().padLeft(2, '0') + ':' + section.startTime.minute.toString().padLeft(2, '0'));
         final endTimeStr = (section.endTime.hour.toString().padLeft(2, '0') + ':' + section.endTime.minute.toString().padLeft(2, '0'));
 
-        CanonicalLocation? canonLoc = section.canonicalLocation;
         final rawInputLoc = section.locationController.text.trim();
-
-        // 1. If user confirmed valid coordinates on map/chip, prioritize canonLoc's coordinates and label
-        if (canonLoc != null && canonLoc.hasValidCoordinates) {
-          if (rawInputLoc.isEmpty || rawInputLoc == 'Stockholm, Sweden' || rawInputLoc == 'Ljusdal, Sweden') {
-            section.locationController.text = canonLoc.locationLabel;
-          }
-        } else if (rawInputLoc.isNotEmpty && rawInputLoc != 'Stockholm, Sweden' && rawInputLoc != 'Ljusdal, Sweden') {
-          canonLoc = LocationService.resolveKnownCity(rawInputLoc);
+        final canonLoc = _substituteLocation(section);
+        if (!FeatureToggles.enableMapView && canonLoc == null) {
+          _showMissingGigAddress();
+          return;
         }
-
-        // 2. Linked Event coordinates may be inherited ONLY when the SubRequest has NO valid confirmed coordinates of its own
-        if (canonLoc == null || !canonLoc.hasValidCoordinates) {
-          if (section.event.latitude != null && section.event.longitude != null &&
-              LocationService.isValidCoordinate(section.event.latitude, section.event.longitude)) {
-            canonLoc = CanonicalLocation(
-              latitude: section.event.latitude!,
-              longitude: section.event.longitude!,
-              locationLabel: section.event.location.isNotEmpty ? section.event.location : rawInputLoc,
-              precision: LocationPrecision.exact,
-              status: LocationResolutionStatus.resolved,
-            );
-          }
-        }
-
-        // 3. Fallbacks must NEVER replace valid coordinates or simulate false confirmation.
-        // Substitute strictly requires exact venue precision. City-level coarsened coordinates are rejected.
-        if (canonLoc == null || !canonLoc.hasValidCoordinates || canonLoc.precision == LocationPrecision.city) {
+        if (canonLoc == null || (FeatureToggles.enableMapView &&
+            (!canonLoc.hasValidCoordinates || canonLoc.precision == LocationPrecision.city))) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Please confirm a valid venue location with exact coordinates before publishing.'),
@@ -960,7 +997,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             city: LocationService.extractCityLabel(effectiveLocationLabel),
             latitude: canonLoc.latitude,
             longitude: canonLoc.longitude,
-            locationPrecision: canonLoc.precision,
+            locationPrecision: canonLoc.hasValidCoordinates ? canonLoc.precision : null,
             placeId: canonLoc.placeId,
             locationStatus: canonLoc.status,
             isPaid: _isPaid,
@@ -976,7 +1013,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
             eventSequence: section.sequence,
             eventTitle: evTitle,
             createdAt: now.millisecondsSinceEpoch,
-            extraFields: {'PublicationId': pubId, 'eventType': evType},
+            extraFields: {
+              'PublicationId': pubId,
+              'eventType': evType,
+              if (section.venueController.text.trim().isNotEmpty)
+                'venue': section.venueController.text.trim(),
+            },
           );
 
           requestsToSave.add(req);
@@ -1946,16 +1988,23 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   ),
                   const SizedBox(height: 14),
 
-                  // 4. Location / Venue
+                  // 4. Gig address (map confirmation only when Map View is enabled).
                   LocationPickerField(
                     wrapCitySuggestion: true,
                     key: ValueKey('location_picker_substitute_'),
                     controller: section.locationController,
                     initialLocation: section.canonicalLocation,
                     onLocationChanged: (loc) => section.canonicalLocation = loc,
-                    label: 'Location / Venue',
+                    label: 'Location',
+                    hint: 'e.g. Torggatan 14, Ljusdal',
+                    addressTextOnly: !FeatureToggles.enableMapView,
                   ),
                   EventAddressFieldLink(controller: section.locationController),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: section.venueController,
+                    decoration: const InputDecoration(labelText: 'Venue'),
+                  ),
                   const SizedBox(height: 14),
 
                   // 5. Description / Details
@@ -3427,18 +3476,25 @@ class _FindSubScreenState extends State<_FindSubForm> {
       final descStr = (sec != null && sec.descriptionController.text.trim().isNotEmpty)
           ? sec.descriptionController.text.trim()
           : _messageController.text.trim();
-      final locStr = (sec != null && sec.locationController.text.trim().isNotEmpty)
-          ? sec.locationController.text.trim()
+      final enteredLocation = sec?.locationController.text.trim() ?? '';
+      if (!FeatureToggles.enableMapView && enteredLocation.isEmpty) {
+        _showMissingGigAddress();
+        return;
+      }
+      final locStr = enteredLocation.isNotEmpty
+          ? enteredLocation
           : (_locationController.text.trim().isNotEmpty
               ? _locationController.text.trim()
               : (profile?.location ?? 'Stockholm, Sweden'));
-      final oCanon = sec?.canonicalLocation ?? _otherCanonicalLocation;
+      final oCanon = FeatureToggles.enableMapView
+          ? sec?.canonicalLocation ?? _otherCanonicalLocation
+          : CanonicalLocation.unresolved(locStr);
       double? oLat = oCanon?.latitude;
       double? oLng = oCanon?.longitude;
-      LocationPrecision? oPrec = oCanon?.precision;
+      LocationPrecision? oPrec = oCanon?.hasValidCoordinates == true ? oCanon?.precision : null;
       String? oPlaceId = oCanon?.placeId;
       LocationResolutionStatus? oStatus = oCanon?.status;
-      if (oLat == null && locStr.isNotEmpty) {
+      if (FeatureToggles.enableMapView && oLat == null && locStr.isNotEmpty) {
         final resolved = LocationService.resolveKnownCity(locStr);
         if (resolved != null) {
           oLat = resolved.latitude;
@@ -3448,12 +3504,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
           oStatus = resolved.status;
         }
       }
-      if (oLat == null && sec != null && sec.event.latitude != null && sec.event.longitude != null) {
+      if (FeatureToggles.enableMapView && oLat == null && sec != null && sec.event.latitude != null && sec.event.longitude != null) {
         oLat = sec.event.latitude;
         oLng = sec.event.longitude;
         oPrec = LocationPrecision.exact;
       }
-      if (oLat == null || oLng == null) {
+      if (FeatureToggles.enableMapView && (oLat == null || oLng == null)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Please confirm a valid location with coordinates before publishing.'),
@@ -3510,7 +3566,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
         status: 'published',
         requestGroupId: groupId,
         createdAt: now.millisecondsSinceEpoch,
-        extraFields: {'eventType': evType, 'PublicationId': pubId},
+        extraFields: {
+          'eventType': evType,
+          'PublicationId': pubId,
+          if (sec != null && sec.venueController.text.trim().isNotEmpty)
+            'venue': sec.venueController.text.trim(),
+        },
       );
 
       if (!mounted || await appState.resolveAuthorizedBand(widget.bandId, requireManager: true) == null || !mounted) return;

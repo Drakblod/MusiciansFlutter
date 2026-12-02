@@ -10,7 +10,7 @@ function fields(input,previous={}) {
   if(!record(input)||JSON.stringify(input).length>65536)
     throw new HttpsError('invalid-argument','Invalid Event data.');
   const out={};
-  for(const field of ['title','description','eventType','location','startDateTime',
+  for(const field of ['title','description','eventType','location','venue','startDateTime',
     'endDateTime','additionalNotes','parentEventId','city','placeId','locationPrecision',
     'locationStatus']){
     if(!Object.hasOwn(input,field))continue;
@@ -46,7 +46,7 @@ function fields(input,previous={}) {
     out.rehearsals=input.rehearsals.map((part,index)=>{
       if(!record(part))throw new HttpsError('invalid-argument','Invalid Event schedule item.');
       const safe={id:key(part.id)?part.id:String(index)};
-      for(const field of ['title','date','startTime','endTime','location','description',
+      for(const field of ['title','date','startTime','endTime','location','venue','description',
         'type','city','placeId','locationPrecision','locationStatus']){
         const value=text(part[field],4000);if(value)safe[field]=value;
       }

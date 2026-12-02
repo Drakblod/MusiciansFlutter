@@ -503,7 +503,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
             ),
             if (!widget.subRequest.isNewMember &&
                 widget.subRequest.locationPrecision != LocationPrecision.city)
-              OpenEventAddressButton.forLocation(address: presentation.locationVenue),
+              OpenEventAddressButton.forLocation(address: widget.subRequest.location),
           ],
 
           // 6. Description / Details

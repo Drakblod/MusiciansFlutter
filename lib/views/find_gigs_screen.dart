@@ -693,7 +693,12 @@ class _FindGigsScreenState extends State<FindGigsScreen>
               appliedIds: _appliedGigIds,
               showSavedEventDetails: showSavedEventDetails,
             );
-            final location = showSavedEventDetails
+            final firstRequest = group.requests.first;
+            final allowsStreet = group.requests.every((request) =>
+                !request.isNewMember &&
+                request.locationPrecision != LocationPrecision.city);
+            final venue = allowsStreet ? firstRequest.venue?.trim() ?? '' : '';
+            final location = venue.isNotEmpty || showSavedEventDetails
                 ? group.location
                 : presentation.locationVenue;
 
@@ -789,6 +794,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         final reqId = req.subRequestId ?? req.id ?? '';
                         final requestLocation =
                             showSavedEventDetails ? _requestLocation(req) : null;
+                        final requestVenue = allowsStreet ? req.venue?.trim() ?? '' : '';
                         final isReqCreator = isCreatorOfSubRequest(req, currentUserId);
                         final bandAdminStatus = (req.bandId != null)
                             ? _getBandAdminStatus(req.bandId, currentUserId)
@@ -847,6 +853,10 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                                         ),
                                       ),
                                     ],
+                                    if (requestVenue.isNotEmpty && requestVenue != venue)
+                                      Text('Venue: $requestVenue', style: GoogleFonts.inter(
+                                        fontSize: 12, color: AppTheme.textSecondary,
+                                      )),
                                   ],
                                 ),
                               ),
@@ -1067,7 +1077,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       // 6. Location / Venue (clean omission if missing)
                       if (location != null) ...[
                         Text(
-                          'Location / Venue',
+                          venue.isEmpty ? 'Location / Venue' : 'Location',
                           style: GoogleFonts.outfit(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -1087,9 +1097,19 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                             ),
                           ],
                         ),
-                        if (group.requests.isNotEmpty && group.requests.every((request) =>
-                            !request.isNewMember && request.locationPrecision != LocationPrecision.city))
-                          OpenEventAddressButton.forLocation(address: location),
+                        if (allowsStreet)
+                          OpenEventAddressButton.forLocation(address: firstRequest.location),
+                        const SizedBox(height: 16),
+                      ],
+                      if (venue.isNotEmpty) ...[
+                        Text('Venue', style: GoogleFonts.outfit(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        )),
+                        Text(venue, style: GoogleFonts.inter(
+                          color: AppTheme.textSecondary, fontSize: 14,
+                        )),
                         const SizedBox(height: 16),
                       ],
 

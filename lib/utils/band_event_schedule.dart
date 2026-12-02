@@ -37,6 +37,7 @@ EventRehearsal? bandEventScheduleSummary(
   final previous = firstScheduledBandEvent(original.rehearsals);
   if (previous == null ||
       original.location != previous.location ||
+      original.venue != previous.venue ||
       original.description != previous.description ||
       original.eventType != previous.type) {
     return null;

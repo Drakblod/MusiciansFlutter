@@ -9,8 +9,11 @@ import 'package:musicians_flutter/widgets/searchable_category_multi_select_sheet
 /// fallbacks or make external map/geocoding requests.
 void confirmRequestLocations(WidgetTester tester) {
   for (final field in tester.widgetList<LocationPickerField>(find.byType(LocationPickerField))) {
-    final label = field.controller.text.trim().isEmpty ? 'Stockholm' : field.controller.text.trim();
+    final label = field.controller.text.trim().isEmpty
+        ? (field.addressTextOnly ? 'Torggatan 14, Ljusdal' : 'Stockholm')
+        : field.controller.text.trim();
     field.controller.text = label;
+    if (field.addressTextOnly) continue;
     field.onLocationChanged?.call(CanonicalLocation(
       locationLabel: label, latitude: 59.3293, longitude: 18.0686,
       precision: field.effectiveCityOnly ? LocationPrecision.city : LocationPrecision.exact,
@@ -30,14 +33,14 @@ Future<void> pumpUiTransitions(WidgetTester tester) async {
 }
 
 /// Adds a schedule item through Create Event's supported entry point.
-Future<void> addBandEventScheduleItem(WidgetTester tester, String location) async {
+Future<void> addBandEventScheduleItem(WidgetTester tester, String venueName) async {
   final add = find.text('+ Add Event');
   await tester.ensureVisible(add);
   await tester.tap(add);
   await pumpUiTransitions(tester);
-  final venue = find.widgetWithText(TextFormField, 'Location / Venue');
+  final venue = find.widgetWithText(TextFormField, 'Venue');
   await tester.ensureVisible(venue);
-  await tester.enterText(venue, location);
+  await tester.enterText(venue, venueName);
   final confirm = find.widgetWithText(ElevatedButton, 'Add Event');
   await tester.ensureVisible(confirm);
   await tester.tap(confirm);

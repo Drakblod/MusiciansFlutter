@@ -380,6 +380,7 @@ void main() {
           'startTime': '18:30',
           'endTime': '21:15',
           'location': street,
+          'venue': 'Main Stage',
           'city': city,
           'description': 'Use the side entrance.',
         }, 'selected'),
@@ -418,6 +419,8 @@ void main() {
         'Role / Instrument',
       ]);
       expect(detailText(fullAddress), findsOneWidget);
+      expect(detailText('Venue'), findsOneWidget);
+      expect(detailText('Main Stage'), findsOneWidget);
       expect(detailText('Use the side entrance.'), findsOneWidget);
       expect(detailText('Trumpet'), findsOneWidget);
       expect(detailText('Festival'), findsNothing);

@@ -230,6 +230,10 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                             ),
                             if (!gig.isNewMember && gig.locationPrecision != LocationPrecision.city)
                               OpenEventAddressButton.forLocation(address: gig.location),
+                            if (!gig.isNewMember &&
+                                gig.locationPrecision != LocationPrecision.city &&
+                                (gig.venue?.trim().isNotEmpty ?? false))
+                              Text('Venue: ${gig.venue!.trim()}'),
                           ],
                         ),
                       ),

@@ -22,6 +22,7 @@ class LocationPickerField extends StatefulWidget {
   final bool cityOnly;
   final bool cityPrecisionOnly;
   final bool wrapCitySuggestion;
+  final bool addressTextOnly;
   final CanonicalLocation? initialLocation;
   final ValueChanged<CanonicalLocation>? onLocationChanged;
   final FormFieldValidator<String>? validator;
@@ -36,6 +37,7 @@ class LocationPickerField extends StatefulWidget {
     this.cityOnly = false,
     this.cityPrecisionOnly = false,
     this.wrapCitySuggestion = false,
+    this.addressTextOnly = false,
     this.initialLocation,
     this.onLocationChanged,
     this.validator,
@@ -283,7 +285,9 @@ class LocationPickerFieldState extends State<LocationPickerField> {
   @override
   Widget build(BuildContext context) {
     final hasCoords = _currentLocation != null && _currentLocation!.hasValidCoordinates;
-    final knownCity = widget.resolver.resolveKnownCity(widget.controller.text);
+    final knownCity = widget.addressTextOnly
+        ? null
+        : widget.resolver.resolveKnownCity(widget.controller.text);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -301,7 +305,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
               color: hasCoords ? AppTheme.success : AppTheme.primaryAccent,
               size: 20,
             ),
-            suffixIcon: IconButton(
+            suffixIcon: widget.addressTextOnly ? null : IconButton(
               icon: Icon(
                 hasCoords ? Icons.check_circle : Icons.map_outlined,
                 color: hasCoords ? AppTheme.success : AppTheme.primaryAccent,
@@ -332,10 +336,10 @@ class LocationPickerFieldState extends State<LocationPickerField> {
           validator: widget.validator,
         ),
 
-        const SizedBox(height: 6),
+        if (!widget.addressTextOnly) const SizedBox(height: 6),
 
         // Confirmation badge or action button
-        if (hasCoords) ...[
+        if (!widget.addressTextOnly && hasCoords) ...[
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -382,7 +386,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
               ),
             ],
           ),
-        ] else ...[
+        ] else if (!widget.addressTextOnly) ...[
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

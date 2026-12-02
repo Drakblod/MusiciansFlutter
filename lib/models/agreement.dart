@@ -6,6 +6,7 @@ class Agreement {
   final String? startTime;
   final String? endTime;
   final String? location;
+  final String? venue;
   final String? additionalTerms;
   final String? bandName;
   final String? subRequestId;
@@ -33,6 +34,7 @@ class Agreement {
     this.startTime,
     this.endTime,
     this.location,
+    this.venue,
     this.additionalTerms,
     this.bandName,
     this.subRequestId,
@@ -87,6 +89,7 @@ class Agreement {
       startTime: savedText(const ['StartTime', 'startTime']),
       endTime: savedText(const ['EndTime', 'endTime']),
       location: savedText(const ['Location', 'location']),
+      venue: savedText(const ['venue', 'Venue']),
       additionalTerms:
           json['AdditionalTerms']?.toString() ??
           json['additionalTerms']?.toString(),
@@ -142,6 +145,7 @@ class Agreement {
       'startTime': startTime,
       'endTime': endTime,
       'location': location,
+      if (venue != null) 'venue': venue,
       'additionalTerms': additionalTerms,
       'bandName': bandName,
       if (subRequestId != null) 'subRequestId': subRequestId,

@@ -418,17 +418,25 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
 
                               // 6. Location / Venue
                               final loc = agreement.location?.trim();
+                              final venue = agreement.venue?.trim() ?? '';
                               if (loc != null &&
                                   loc.isNotEmpty &&
                                   loc.toLowerCase() != 'null') {
                                 rows.add(_buildAgreementRow(
                                   Icons.location_on_rounded,
-                                  'Location / Venue',
+                                  venue.isEmpty ? 'Location / Venue' : 'Location',
                                   loc,
                                 ));
                                 if (agreement.requestType?.trim().toLowerCase() == 'substitute') {
                                   rows.add(OpenEventAddressButton.forLocation(address: loc));
                                 }
+                              }
+                              if (venue.isNotEmpty) {
+                                rows.add(_buildAgreementRow(
+                                  Icons.place_outlined,
+                                  'Venue',
+                                  venue,
+                                ));
                               }
 
                               // 7. Description / Details

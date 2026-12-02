@@ -16,6 +16,7 @@ import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/find_sub_screen.dart';
 import 'package:musicians_flutter/views/find_gigs_screen.dart';
 import 'package:musicians_flutter/widgets/location_picker_field.dart';
+import 'package:musicians_flutter/widgets/open_event_address_button.dart';
 import 'package:musicians_flutter/utils/map_view_unified_feed_helper.dart';
 
 class _MockFindMusicianService extends Fake implements FirebaseService {
@@ -332,16 +333,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      // Confirm location so validation passes
-      final locationState = tester.state<LocationPickerFieldState>(find.byType(LocationPickerField));
-      locationState.confirmLocationForTesting(
-        const CanonicalLocation(
-          latitude: 62.3908,
-          longitude: 17.3069,
-          locationLabel: 'Sundsvall, Sweden',
-          precision: LocationPrecision.exact,
-          status: LocationResolutionStatus.resolved,
-        ),
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Location'),
+        'Torggatan 14, Ljusdal',
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -374,15 +368,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      final locationState = tester.state<LocationPickerFieldState>(find.byType(LocationPickerField));
-      locationState.confirmLocationForTesting(
-        const CanonicalLocation(
-          latitude: 62.3908,
-          longitude: 17.3069,
-          locationLabel: 'Sundsvall, Sweden',
-          precision: LocationPrecision.exact,
-          status: LocationResolutionStatus.resolved,
-        ),
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Location'),
+        'Torggatan 14, Ljusdal',
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -394,10 +382,11 @@ void main() {
       expect(appState.mockService.savedBatchRequests.first.payDetails, equals('Hotel and train covered'));
     });
 
-    testWidgets('12. Exactly one Location / Venue field is rendered', (tester) async {
+    testWidgets('12. Gigs use Location and recruitment retains its city field', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 
-      expect(find.text('Location / Venue'), findsOneWidget);
+      expect(find.text('Location'), findsOneWidget);
+      expect(find.text('Location / Venue'), findsNothing);
 
       // Switch to New Band Member
       await tester.tap(find.text('Substitute').first);
@@ -410,10 +399,13 @@ void main() {
       expect(find.text('Location / Venue'), findsOneWidget);
     });
 
-    testWidgets('13. Location / Venue still uses the canonical location picker', (tester) async {
+    testWidgets('13. Location hides embedded map confirmation when Map View is off', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 
-      expect(find.byType(LocationPickerField), findsOneWidget);
+      final picker = tester.widget<LocationPickerField>(find.byType(LocationPickerField));
+      expect(picker.addressTextOnly, isTrue);
+      expect(find.text('Set on Map'), findsNothing);
+      expect(find.byTooltip('Confirm on Map'), findsNothing);
     });
 
     testWidgets('14. New Band Member retains city-level privacy', (tester) async {
@@ -572,9 +564,10 @@ void main() {
       final published = appState.mockService.savedBatchRequests.first;
       expect(published.role, equals('New Member'));
       expect(published.requestType, equals('New Member'));
+      expect(published.venue, isNull);
     });
 
-    testWidgets('19. Publishing Substitute succeeds', (tester) async {
+    testWidgets('19. Publishing Substitute uses the entered address without pin confirmation', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 
       final eventTypeFinder = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
@@ -585,19 +578,20 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      final locationState = tester.state<LocationPickerFieldState>(find.byType(LocationPickerField));
-      locationState.confirmLocationForTesting(
-        const CanonicalLocation(
-          latitude: 62.3908,
-          longitude: 17.3069,
-          locationLabel: 'Sundsvall, Sweden',
-          precision: LocationPrecision.exact,
-          status: LocationResolutionStatus.resolved,
-        ),
+      final location = find.widgetWithText(TextFormField, 'Location');
+      await tester.enterText(
+        location,
+        ' Torggatan 14, Ljusdal ',
       );
+      await tester.enterText(find.widgetWithText(TextField, 'Venue'), ' Kulturhus 32 ');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
+      expect(find.text('Open in Google Maps'), findsOneWidget);
+      expect(tester.widget<OpenEventAddressButton>(
+        find.byType(OpenEventAddressButton),
+      ).address?.trim(), 'Torggatan 14, Ljusdal');
+      expect(find.text('Set on Map'), findsNothing);
       await tester.tap(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -606,6 +600,15 @@ void main() {
       final published = appState.mockService.savedBatchRequests.first;
       expect(published.role, equals('Substitute'));
       expect(published.requestType, equals('Substitute'));
+      expect(published.location, 'Torggatan 14, Ljusdal');
+      final reloaded = SubRequest.fromJson(published.toJson(), 'saved');
+      expect(reloaded.location, 'Torggatan 14, Ljusdal');
+      expect(reloaded.venue, 'Kulturhus 32');
+      expect(published.city, 'Ljusdal');
+      expect(published.latitude, isNull);
+      expect(published.longitude, isNull);
+      expect(published.placeId, isNull);
+      expect(published.locationStatus, LocationResolutionStatus.unresolved);
     });
 
     test('20. Automatic Map View projection behavior remains intact', () {
@@ -723,7 +726,7 @@ void main() {
       expect(find.text('Please confirm a valid city or location before publishing.'), findsOneWidget);
     });
 
-    testWidgets('24. Switching New Band Member -> Substitute invalidates city coordinates and blocks publication without exact venue', (tester) async {
+    testWidgets('24. Switching from New Band Member clears city coordinates and requires address text', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 
       // Switch to New Band Member
@@ -771,13 +774,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      // Attempting to publish Substitute without confirming an exact venue is blocked
+      // The city confirmation must not make an empty gig address publishable.
       await tester.tap(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(appState.mockService.publishCalls, equals(0));
-      expect(find.text('Please confirm a valid venue location with exact coordinates before publishing.'), findsOneWidget);
+      expect(find.text('Please enter the gig address in Location.'), findsOneWidget);
     });
 
     testWidgets('25. Publishing Other request succeeds with canonical requestType Other and role Other', (tester) async {
@@ -800,23 +803,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      // Enter and confirm venue location
+      // Enter the address without using an embedded map.
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Location / Venue'),
+        find.widgetWithText(TextFormField, 'Location'),
         'Konserthuset, Stockholm',
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-
-      final locationState = tester.state<LocationPickerFieldState>(find.byType(LocationPickerField));
-      locationState.confirmLocationForTesting(
-        const CanonicalLocation(
-          latitude: 59.3326,
-          longitude: 18.0649,
-          locationLabel: 'Konserthuset, Stockholm',
-          precision: LocationPrecision.exact,
-          status: LocationResolutionStatus.resolved,
-        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -840,6 +830,8 @@ void main() {
       expect(published.role, equals('Other'));
       expect(published.description, equals('Need sound engineer for concert'));
       expect(published.location, equals('Konserthuset, Stockholm'));
+      expect(published.latitude, isNull);
+      expect(published.longitude, isNull);
     });
   });
 }

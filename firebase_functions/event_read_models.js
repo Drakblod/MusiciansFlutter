@@ -26,7 +26,7 @@ function parts(source) {
   return entries.slice(0,100).flatMap(([id,value])=>{
     if(!record(value))return [];
     const item={id:string(value.id,128)||id,
-      ...selected(value,['title','date','startTime','endTime','location','description','type'])};
+      ...selected(value,['title','date','startTime','endTime','location','venue','description','type'])};
     return [item];
   });
 }
@@ -36,7 +36,7 @@ function memberEvent(bandId,eventId,bandName,source,confirmed=[]) {
   if(!string(source.title,200)||!string(source.startDateTime,100))return null;
   const out={bandId,eventId};
   const name=string(bandName,200);if(name)out.bandName=name;
-  Object.assign(out,selected(source,['title','description','eventType','location',
+  Object.assign(out,selected(source,['title','description','eventType','location','venue',
     'startDateTime','endDateTime','additionalNotes','createdBy','parentEventId'],4000));
   for(const field of ['updatedAt','subEventSequence']) {
     const value=integer(source[field]);if(value!==undefined)out[field]=value;

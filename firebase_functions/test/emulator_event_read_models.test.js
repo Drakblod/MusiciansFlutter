@@ -117,10 +117,27 @@ describe(`SANITIZED-EVENT-READ-MODEL-01 real rules and trigger: ${ruleFile}`,fun
       event:{title:'Forged'}}),error=>error.code==='permission-denied');
     await assert.rejects(mutate(db,`former_${suffix}`,{action:'lock',bandId,eventId}),
       error=>error.code==='permission-denied');
+    const address='Strandvägen 12, Stockholm';
+    const venue='Main Stage';
     await mutate(db,`leader_${suffix}`,{action:'save',bandId,eventId,
-      event:{title:'Manager Updated Concert'}});
-    await waitFor(`bandMemberEvents/${bandId}/${eventId}`,
+      event:{title:'Manager Updated Concert',location:address,venue,rehearsals:[
+        {id:'gig',location:address,venue},
+        {id:'solo',venue:'Studio A'},
+        {id:'legacy',location:'Sound Stage 1'},
+      ]}});
+    const projection=await waitFor(`bandMemberEvents/${bandId}/${eventId}`,
       value=>value?.title==='Manager Updated Concert');
+    const source=(await db.ref(eventPath).get()).val();
+    for (const data of [source,projection]) {
+      assert.equal(data.location,address);
+      assert.equal(data.venue,venue);
+      assert.equal(data.rehearsals[0].location,address);
+      assert.equal(data.rehearsals[0].venue,venue);
+      assert.equal(data.rehearsals[1].location,undefined);
+      assert.equal(data.rehearsals[1].venue,'Studio A');
+      assert.equal(data.rehearsals[2].location,'Sound Stage 1');
+      assert.equal(data.rehearsals[2].venue,undefined);
+    }
     await mutate(db,`admin_${suffix}`,{action:'addInvitees',bandId,eventId,
       userIds:[`new_invite_${suffix}`]});
     await mutate(db,`invite_${suffix}`,{action:'inviteResponse',bandId,eventId,

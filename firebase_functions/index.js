@@ -815,11 +815,18 @@ function resolveKnownCityCentroid(label) {
 /**
  * Builds a sanitized, leak-free feed item containing only displayable fields.
  */
+function staffingVenue(request) {
+  if (isNewMemberRequest(request)) return '';
+  const venue = request.venue ?? request.Venue ?? request.venueName;
+  return typeof venue === 'string' ? venue.trim() : '';
+}
+
 function buildSanitizedFeedItem(subRequest) {
   if (!subRequest) return null;
 
   const isNewMember = isNewMemberRequest(subRequest);
   const isCityPrecision = (subRequest.LocationPrecision || subRequest.locationPrecision) === 'city' || isNewMember;
+  const venue = isCityPrecision ? '' : staffingVenue(subRequest);
 
   let lat = subRequest.Latitude ?? subRequest.latitude ?? null;
   let lng = subRequest.Longitude ?? subRequest.longitude ?? null;
@@ -894,6 +901,7 @@ function buildSanitizedFeedItem(subRequest) {
     startTime: startTime,
     endTime: endTime,
     location: locationLabel,
+    ...(venue ? { venue } : {}),
     city: cityLabel || (isNewMember ? locationLabel : ''),
     latitude: lat,
     longitude: lng,
@@ -930,12 +938,11 @@ function isValidSubRequestCoord(lat, lng) {
  * Centralized location precedence for SubRequest:
  * 1. If the SubRequest has its own explicitly confirmed valid coordinates,
  *    those coordinates and its confirmed location label MUST be used.
- * 2. Linked Event coordinates may be inherited ONLY when the SubRequest has
- *    no valid confirmed coordinates of its own.
+ * 2. Linked Event coordinates may be inherited when the SubRequest has no
+ *    confirmed coordinates, unless the address was explicitly left unresolved.
  * 3. Band city, creator profile city, Ljusdal, Stockholm, or any other default
  *    must NEVER replace valid request coordinates.
- * 4. If neither the request nor its linked Event has valid coordinates, the
- *    request remains unresolved (latitude: null, longitude: null).
+ * 4. Otherwise, the request remains unresolved (latitude: null, longitude: null).
  */
 function resolveSubRequestLocation(slot, linkedEvent = null) {
   if (!slot) return slot;
@@ -964,7 +971,11 @@ function resolveSubRequestLocation(slot, linkedEvent = null) {
     };
   }
 
-  if (linkedEvent) {
+  // A text-only address explicitly sent as unresolved must not get a pin
+  // borrowed from the linked event. Older slots can still inherit as before.
+  const isTextOnlyAddress = rawLoc &&
+    (slot.LocationStatus || slot.locationStatus) === 'unresolved';
+  if (linkedEvent && !isTextOnlyAddress) {
     const evLat = linkedEvent.Latitude ?? linkedEvent.latitude ?? null;
     const evLng = linkedEvent.Longitude ?? linkedEvent.longitude ?? null;
     const evLoc = (linkedEvent.Location || linkedEvent.location || '').toString().trim();
@@ -1155,6 +1166,9 @@ exports.publishSubRequestGroup = onCall({ region: 'europe-west1' }, async (reque
       delete canonicalItem.eventTitle;
       delete canonicalItem.PlaceId;
       delete canonicalItem.placeId;
+      delete canonicalItem.venue;
+      delete canonicalItem.Venue;
+      delete canonicalItem.venueName;
 
       const rawLoc = canonicalItem.City || canonicalItem.city || canonicalItem.Location || canonicalItem.location || '';
       const knownCentroid = resolveKnownCityCentroid(rawLoc);
@@ -1788,6 +1802,7 @@ exports.assignSubstitute = onCall({ region: 'europe-west1' }, async (request) =>
     startTime: agreementStartTime,
     endTime: agreementEndTime,
     location: agreementLocation,
+    venue: staffingVenue(subReqData) || null,
     description: agreementDesc,
     payDetails: agreementPayDetails,
     additionalTerms: agreementTerms,
@@ -2505,6 +2520,7 @@ exports.createAgreementConversation = onCall({ region: 'europe-west1' }, async (
     startTime: agreementStartTime,
     endTime: agreementEndTime,
     location: agreementLocation,
+    venue: staffingVenue(subReqData) || null,
     description: agreementDesc,
     payDetails: agreementPayDetails,
     additionalTerms: agreementTerms,

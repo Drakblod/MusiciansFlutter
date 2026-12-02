@@ -28,6 +28,8 @@ class _EventScheduleItemModel {
   final String dateStr;
   final String timeStr;
   final String location;
+  final String venue;
+  final String address;
   final String? status;
   final String? comment;
 
@@ -41,6 +43,8 @@ class _EventScheduleItemModel {
     required this.dateStr,
     required this.timeStr,
     required this.location,
+    required this.venue,
+    required this.address,
     this.status,
     this.comment,
   });
@@ -309,7 +313,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         final timeFormatted = '${rehearsal.startTime} - ${rehearsal.endTime}';
         final titleFormatted = rehearsal.title.isNotEmpty ? rehearsal.title : event.title;
         final typeFormatted = rehearsal.type.isNotEmpty ? rehearsal.type : 'Rehearsal';
-        final locationFormatted = rehearsal.location.isNotEmpty ? rehearsal.location : event.location;
+        final locationFormatted = rehearsal.location.isNotEmpty ||
+                rehearsal.venue.isNotEmpty
+            ? rehearsal.location
+            : event.location;
 
         String? schedStatus;
         String? schedComment;
@@ -329,6 +336,9 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
           dateStr: dateFormatted,
           timeStr: timeFormatted,
           location: locationFormatted,
+          venue: rehearsal.venue,
+          address: rehearsal.locationPrecision?.trim().toLowerCase() == 'city'
+              ? '' : rehearsal.location,
           status: schedStatus,
           comment: schedComment,
         ));
@@ -364,6 +374,9 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       dateStr: mainDateStr,
       timeStr: mainTimeStr,
       location: event.location,
+      venue: event.venue,
+      address: event.locationPrecision.trim().toLowerCase() == 'city'
+          ? '' : event.location,
       status: mainStatus,
       comment: mainComment,
     ));
@@ -736,6 +749,11 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                     ),
                     if (event.locationPrecision.trim().toLowerCase() != 'city')
                       OpenEventAddressButton.forLocation(address: event.location),
+                  ],
+                  if (event.venue.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text('Venue: ${event.venue}',
+                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
                   ],
                   if (event.description.isNotEmpty) ...[
                     const SizedBox(height: 14),
@@ -1190,9 +1208,14 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                             color: AppTheme.textSecondary,
                                           ),
                                         ),
-                                        if (isExpanded)
-                                          OpenEventAddressButton.forLocation(address: item.location),
                                       ],
+                                      if (item.venue.isNotEmpty)
+                                        Text('Venue: ${item.venue}', style: GoogleFonts.inter(
+                                          fontSize: 11,
+                                          color: AppTheme.textSecondary,
+                                        )),
+                                      if (isExpanded && item.address.isNotEmpty)
+                                        OpenEventAddressButton.forLocation(address: item.address),
                                     ],
                                   ),
                                 ),

@@ -1131,7 +1131,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       // Edit Location
-      await tester.enterText(find.widgetWithText(TextFormField, 'Location / Venue'), 'Altered Location For Sub');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Location'), 'Altered Location For Sub');
       await pumpUiTransitions(tester);
 
       // Original event in mockService must NOT be modified

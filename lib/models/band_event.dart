@@ -204,6 +204,7 @@ class EventRehearsal {
   final String startTime; // 'HH:mm'
   final String endTime; // 'HH:mm'
   final String location;
+  final String venue;
   final String description;
   final String type; // e.g. 'Rehearsal', 'Club gig', 'Show', 'Tour', etc.
   final double? latitude;
@@ -220,6 +221,7 @@ class EventRehearsal {
     required this.startTime,
     required this.endTime,
     this.location = '',
+    this.venue = '',
     this.description = '',
     this.type = 'Rehearsal',
     this.latitude,
@@ -238,6 +240,7 @@ class EventRehearsal {
       startTime: json['startTime']?.toString() ?? '',
       endTime: json['endTime']?.toString() ?? '',
       location: json['location']?.toString() ?? '',
+      venue: json['venue'] is String ? json['venue'] as String : '',
       description: json['description']?.toString() ?? '',
       type: json['type']?.toString() ?? 'Rehearsal',
       latitude: (json['latitude'] ?? json['Latitude']) is num ? ((json['latitude'] ?? json['Latitude']) as num).toDouble() : double.tryParse((json['latitude'] ?? json['Latitude'])?.toString() ?? ''),
@@ -258,6 +261,7 @@ class EventRehearsal {
       'endTime': endTime,
       'type': type,
       if (location.isNotEmpty) 'location': location,
+      if (venue.isNotEmpty) 'venue': venue,
       if (description.isNotEmpty) 'description': description,
       if (latitude != null) 'latitude': latitude,
       if (longitude != null) 'longitude': longitude,
@@ -275,6 +279,7 @@ class EventRehearsal {
     String? startTime,
     String? endTime,
     String? location,
+    String? venue,
     String? description,
     String? type,
     double? latitude,
@@ -291,6 +296,7 @@ class EventRehearsal {
       startTime: startTime ?? this.startTime,
       endTime: endTime ?? this.endTime,
       location: location ?? this.location,
+      venue: venue ?? this.venue,
       description: description ?? this.description,
       type: type ?? this.type,
       latitude: latitude ?? this.latitude,
@@ -326,6 +332,7 @@ class BandEvent {
   /// Legacy values: 'Recording Session', 'Meeting', 'Gig', 'Event'.
   final String eventType;
   final String location;
+  final String venue;
   final String startDateTime; // ISO 8601 string
   final String endDateTime; // ISO 8601 string
   final String additionalNotes;
@@ -365,6 +372,7 @@ class BandEvent {
     required this.description,
     this.eventType = 'Event',
     required this.location,
+    this.venue = '',
     required this.startDateTime,
     required this.endDateTime,
     required this.additionalNotes,
@@ -513,6 +521,7 @@ class BandEvent {
       description: json['description']?.toString() ?? '',
       eventType: json['eventType']?.toString() ?? 'Event',
       location: json['location']?.toString() ?? '',
+      venue: json['venue'] is String ? json['venue'] as String : '',
       startDateTime: json['startDateTime']?.toString() ?? '',
       endDateTime: json['endDateTime']?.toString() ?? '',
       additionalNotes: json['additionalNotes']?.toString() ?? '',
@@ -595,6 +604,7 @@ class BandEvent {
       'description': description,
       'eventType': eventType,
       'location': location,
+      if (venue.isNotEmpty) 'venue': venue,
       'startDateTime': startDateTime,
       'endDateTime': endDateTime,
       'additionalNotes': additionalNotes,

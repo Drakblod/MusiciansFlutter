@@ -455,9 +455,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
       text: isEditing ? rehearsalToEdit!.title : '',
     );
     final draftLocationController = TextEditingController(
-      text: isEditing
-          ? rehearsalToEdit!.location
-          : _locationController.text.trim(),
+      text: rehearsalToEdit?.location ?? '',
+    );
+    final draftVenueController = TextEditingController(
+      text: rehearsalToEdit?.venue ?? '',
     );
     final draftDescriptionController = TextEditingController(
       text: isEditing ? rehearsalToEdit!.description : '',
@@ -642,12 +643,18 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       controller: draftLocationController,
                       style: GoogleFonts.inter(color: Colors.white),
                       decoration: const InputDecoration(
-                        labelText: 'Location / Venue',
-                        hintText: 'Venue name or street address',
+                        labelText: 'Location',
+                        hintText: 'Street address',
                         prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
                       ),
                     ),
                     EventAddressFieldLink(controller: draftLocationController),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: draftVenueController,
+                      style: GoogleFonts.inter(color: Colors.white),
+                      decoration: const InputDecoration(labelText: 'Venue'),
+                    ),
                     const SizedBox(height: 12),
                     // Description
                     TextFormField(
@@ -697,6 +704,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             startTime: startStr,
                             endTime: endStr,
                             location: location,
+                            venue: draftVenueController.text.trim(),
                             description: description,
                             type: draftType,
                             latitude: previousLocation?.latitude,
@@ -1265,6 +1273,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
       );
       final scheduleSummary = bandEventScheduleSummary(original, firstScheduled);
       final parentLocation = scheduleSummary?.location ?? _locationController.text.trim();
+      final parentVenue = scheduleSummary?.venue ?? original?.venue ?? '';
       final parentDescription = scheduleSummary?.description ?? _descriptionController.text.trim();
       final parentType = scheduleSummary?.type ?? _eventType;
       final requestDate = scheduleSummary == null
@@ -1334,6 +1343,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
             createdAt: nowMs,
             extraFields: {
               'eventType': parentType,
+              if (parentVenue.isNotEmpty) 'venue': parentVenue,
             },
           );
           newSubRequests.add(subReq);
@@ -1355,6 +1365,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         description: parentDescription,
         eventType: parentType,
         location: parentLocation,
+        venue: parentVenue,
         startDateTime: firstScheduled == null && original != null
             ? original.startDateTime
             : start.toIso8601String(),
@@ -1747,10 +1758,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                               ),
                                             ),
                                           ],
-                                          if (rehearsal.location.isNotEmpty) ...[
+                                          if (rehearsal.venue.isNotEmpty || rehearsal.location.isNotEmpty) ...[
                                             const SizedBox(height: 2),
                                             Text(
-                                              '@ ${rehearsal.location}',
+                                              '@ ${[rehearsal.venue, rehearsal.location].where((value) => value.isNotEmpty).join(' · ')}',
                                               style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                                             ),
                                           ],

@@ -236,7 +236,11 @@ class _InboxScreenState extends State<InboxScreen> {
 
     final dateTimeText = formatAgreementDateTime(agreement);
     final paymentText = formatAgreementPayment(agreement);
-    final locationText = agreement.location?.trim();
+    final locationText = [agreement.venue, agreement.location]
+        .whereType<String>()
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .join(' · ');
 
     final bandTitle = agreementBandName(agreement);
 
@@ -450,7 +454,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 ],
 
                 // 6. Location / Venue
-                if (locationText != null && locationText.isNotEmpty) ...[
+                if (locationText.isNotEmpty) ...[
                   Row(
                     children: [
                       const Icon(
