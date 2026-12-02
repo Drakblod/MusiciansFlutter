@@ -818,7 +818,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   void _showMissingGigAddress() {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Please enter the gig address in Location.'),
+        content: Text('Please enter the gig address.'),
         backgroundColor: AppTheme.danger,
       ),
     );
@@ -1988,23 +1988,27 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   ),
                   const SizedBox(height: 14),
 
-                  // 4. Gig address (map confirmation only when Map View is enabled).
+                  // 4. Venue and gig address.
+                  TextField(
+                    controller: section.venueController,
+                    decoration: const InputDecoration(
+                      labelText: 'Venue',
+                      helperText: 'Name of Venue',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   LocationPickerField(
                     wrapCitySuggestion: true,
                     key: ValueKey('location_picker_substitute_'),
                     controller: section.locationController,
                     initialLocation: section.canonicalLocation,
                     onLocationChanged: (loc) => section.canonicalLocation = loc,
-                    label: 'Location',
+                    label: 'Address',
                     hint: 'e.g. Torggatan 14, Ljusdal',
+                    helperText: 'Street No. Required',
                     addressTextOnly: !FeatureToggles.enableMapView,
                   ),
                   EventAddressFieldLink(controller: section.locationController),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: section.venueController,
-                    decoration: const InputDecoration(labelText: 'Venue'),
-                  ),
                   const SizedBox(height: 14),
 
                   // 5. Description / Details

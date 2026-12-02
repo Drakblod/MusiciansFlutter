@@ -1088,10 +1088,21 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         const SizedBox(height: 16),
                       ],
 
-                      // 6. Location / Venue (clean omission if missing)
+                      // 6. Venue and address (clean omission if missing)
+                      if (venue.isNotEmpty) ...[
+                        Text('Venue', style: GoogleFonts.outfit(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        )),
+                        Text(venue, style: GoogleFonts.inter(
+                          color: AppTheme.textSecondary, fontSize: 14,
+                        )),
+                        const SizedBox(height: 16),
+                      ],
                       if (location != null) ...[
                         Text(
-                          venue.isEmpty ? 'Location / Venue' : 'Location',
+                          venue.isEmpty ? 'Location / Venue' : 'Address',
                           style: GoogleFonts.outfit(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -1113,17 +1124,6 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         ),
                         if (allowsStreet)
                           OpenEventAddressButton.forLocation(address: firstRequest.location),
-                        const SizedBox(height: 16),
-                      ],
-                      if (venue.isNotEmpty) ...[
-                        Text('Venue', style: GoogleFonts.outfit(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        )),
-                        Text(venue, style: GoogleFonts.inter(
-                          color: AppTheme.textSecondary, fontSize: 14,
-                        )),
                         const SizedBox(height: 16),
                       ],
 

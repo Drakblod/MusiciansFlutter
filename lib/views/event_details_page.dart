@@ -733,6 +733,11 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                       ),
                     ],
                   ),
+                  if (event.venue.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text('Venue: ${event.venue}',
+                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
+                  ],
                   if (event.location.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Row(
@@ -741,7 +746,9 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            event.location,
+                            event.venue.isEmpty
+                                ? event.location
+                                : 'Address: ${event.location}',
                             style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
                           ),
                         ),
@@ -749,11 +756,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                     ),
                     if (event.locationPrecision.trim().toLowerCase() != 'city')
                       OpenEventAddressButton.forLocation(address: event.location),
-                  ],
-                  if (event.venue.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text('Venue: ${event.venue}',
-                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
                   ],
                   if (event.description.isNotEmpty) ...[
                     const SizedBox(height: 14),
@@ -1199,21 +1201,23 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                           color: AppTheme.textSecondary,
                                         ),
                                       ),
+                                      if (item.venue.isNotEmpty)
+                                        Text('Venue: ${item.venue}', style: GoogleFonts.inter(
+                                          fontSize: 11,
+                                          color: AppTheme.textSecondary,
+                                        )),
                                       if (item.location.isNotEmpty) ...[
                                         const SizedBox(height: 2),
                                         Text(
-                                          item.location,
+                                          item.venue.isEmpty
+                                              ? item.location
+                                              : 'Address: ${item.location}',
                                           style: GoogleFonts.inter(
                                             fontSize: 11,
                                             color: AppTheme.textSecondary,
                                           ),
                                         ),
                                       ],
-                                      if (item.venue.isNotEmpty)
-                                        Text('Venue: ${item.venue}', style: GoogleFonts.inter(
-                                          fontSize: 11,
-                                          color: AppTheme.textSecondary,
-                                        )),
                                       if (isExpanded && item.address.isNotEmpty)
                                         OpenEventAddressButton.forLocation(address: item.address),
                                     ],

@@ -638,23 +638,25 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    // Location
+                    TextFormField(
+                      controller: draftVenueController,
+                      style: GoogleFonts.inter(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Venue',
+                        helperText: 'Name of Venue',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     TextFormField(
                       controller: draftLocationController,
                       style: GoogleFonts.inter(color: Colors.white),
                       decoration: const InputDecoration(
-                        labelText: 'Location',
-                        hintText: 'Street address',
+                        labelText: 'Address',
+                        helperText: 'Include street number',
                         prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
                       ),
                     ),
                     EventAddressFieldLink(controller: draftLocationController),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: draftVenueController,
-                      style: GoogleFonts.inter(color: Colors.white),
-                      decoration: const InputDecoration(labelText: 'Venue'),
-                    ),
                     const SizedBox(height: 12),
                     // Description
                     TextFormField(

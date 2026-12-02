@@ -814,7 +814,12 @@ class _EventResultsPageState extends State<EventResultsPage> {
                   ],
                 ),
 
-                // Remaining metadata (Location)
+                // Venue and address
+                if (event.venue.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text('Venue: ${event.venue}',
+                      style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
+                ],
                 if (event.location.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Row(
@@ -823,17 +828,14 @@ class _EventResultsPageState extends State<EventResultsPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          event.location,
+                          event.venue.isEmpty
+                              ? event.location
+                              : 'Address: ${event.location}',
                           style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
                         ),
                       ),
                     ],
                   ),
-                ],
-                if (event.venue.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text('Venue: ${event.venue}',
-                      style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
                 ],
                 if (event.description.isNotEmpty) ...[
                   const SizedBox(height: 12),

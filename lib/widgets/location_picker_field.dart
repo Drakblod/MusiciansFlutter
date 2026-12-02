@@ -19,6 +19,7 @@ class LocationPickerField extends StatefulWidget {
   final String label;
   final String hint;
   final String? hintText;
+  final String? helperText;
   final bool cityOnly;
   final bool cityPrecisionOnly;
   final bool wrapCitySuggestion;
@@ -34,6 +35,7 @@ class LocationPickerField extends StatefulWidget {
     this.label = 'Location / Venue',
     this.hint = 'e.g. Fasching, Kungsgatan 63, Stockholm',
     this.hintText,
+    this.helperText,
     this.cityOnly = false,
     this.cityPrecisionOnly = false,
     this.wrapCitySuggestion = false,
@@ -298,6 +300,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
           decoration: InputDecoration(
             labelText: widget.label,
             hintText: widget.hintText ?? widget.hint,
+            helperText: widget.helperText,
             labelStyle: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 13),
             hintStyle: GoogleFonts.inter(color: AppTheme.textMuted.withValues(alpha: 0.7), fontSize: 13),
             prefixIcon: Icon(

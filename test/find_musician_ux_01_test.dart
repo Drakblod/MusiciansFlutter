@@ -334,7 +334,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Location'),
+        find.widgetWithText(TextFormField, 'Address'),
         'Torggatan 14, Ljusdal',
       );
       await tester.pump();
@@ -369,7 +369,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Location'),
+        find.widgetWithText(TextFormField, 'Address'),
         'Torggatan 14, Ljusdal',
       );
       await tester.pump();
@@ -382,10 +382,16 @@ void main() {
       expect(appState.mockService.savedBatchRequests.first.payDetails, equals('Hotel and train covered'));
     });
 
-    testWidgets('12. Gigs use Location and recruitment retains its city field', (tester) async {
+    testWidgets('12. Gigs show Venue then Address and recruitment retains its city field', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 
-      expect(find.text('Location'), findsOneWidget);
+      final venue = find.text('Venue');
+      final address = find.text('Address');
+      expect(venue, findsOneWidget);
+      expect(address, findsOneWidget);
+      expect(tester.getTopLeft(venue).dy, lessThan(tester.getTopLeft(address).dy));
+      expect(find.text('Name of Venue'), findsOneWidget);
+      expect(find.text('Street No. Required'), findsOneWidget);
       expect(find.text('Location / Venue'), findsNothing);
 
       // Switch to New Band Member
@@ -397,6 +403,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('Location / Venue'), findsOneWidget);
+      expect(find.text('Street No. Required'), findsNothing);
     });
 
     testWidgets('13. Location hides embedded map confirmation when Map View is off', (tester) async {
@@ -578,7 +585,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      final location = find.widgetWithText(TextFormField, 'Location');
+      final location = find.widgetWithText(TextFormField, 'Address');
       await tester.enterText(
         location,
         ' Torggatan 14, Ljusdal ',
@@ -774,13 +781,16 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      // The city confirmation must not make an empty gig address publishable.
+      // The city confirmation and a venue name do not replace the required address.
+      await tester.enterText(find.widgetWithText(TextField, 'Venue'), 'Studio 21');
+      await tester.pump();
+      expect(find.text('Open in Google Maps'), findsNothing);
       await tester.tap(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(appState.mockService.publishCalls, equals(0));
-      expect(find.text('Please enter the gig address in Location.'), findsOneWidget);
+      expect(find.text('Please enter the gig address.'), findsOneWidget);
     });
 
     testWidgets('25. Publishing Other request succeeds with canonical requestType Other and role Other', (tester) async {
@@ -805,7 +815,7 @@ void main() {
 
       // Enter the address without using an embedded map.
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Location'),
+        find.widgetWithText(TextFormField, 'Address'),
         'Konserthuset, Stockholm',
       );
       await tester.pump();

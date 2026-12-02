@@ -963,8 +963,14 @@ void main() {
       await tester.tap(find.text('+ Add Event'));
       await pumpUiTransitions(tester);
       const address = 'Strandvägen 12, Stockholm';
-      await tester.enterText(find.widgetWithText(TextFormField, 'Location'), address);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Venue'), 'Studio A');
+      final venueField = find.widgetWithText(TextFormField, 'Venue');
+      final addressField = find.widgetWithText(TextFormField, 'Address');
+      expect(tester.getTopLeft(venueField).dy, lessThan(tester.getTopLeft(addressField).dy));
+      expect(find.text('Name of Venue'), findsOneWidget);
+      expect(find.text('Include street number'), findsOneWidget);
+      expect(find.text('Street No. Required'), findsNothing);
+      await tester.enterText(venueField, 'Studio A');
+      await tester.enterText(addressField, address);
       await tester.pump();
       expect(find.text('Open in Google Maps'), findsOneWidget);
       expect(tester.widget<OpenEventAddressButton>(
@@ -977,7 +983,8 @@ void main() {
       // Add Session 2
       await tester.tap(find.text('+ Add Event'));
       await pumpUiTransitions(tester);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Venue'), 'Studio B');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue'), 'Studio 21');
+      await tester.pump();
       expect(find.text('Open in Google Maps'), findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Dress rehearsal');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
@@ -1003,7 +1010,7 @@ void main() {
       expect(reloaded.rehearsals[0].venue, 'Studio A');
       expect(savedEvent.rehearsals[0].description, equals('Sectional rehearsal'));
       expect(reloaded.rehearsals[1].location, isEmpty);
-      expect(reloaded.rehearsals[1].venue, 'Studio B');
+      expect(reloaded.rehearsals[1].venue, 'Studio 21');
       expect(savedEvent.rehearsals[1].description, equals('Dress rehearsal'));
     });
 

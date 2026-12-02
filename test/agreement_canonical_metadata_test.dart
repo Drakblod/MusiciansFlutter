@@ -415,14 +415,17 @@ void main() {
           'Event Type:  Concert',
           'Role / Instrument:  Tenor Sax',
           'Date & Time:  Sun, Jun 20 · 18.30–21.15',
-          'Location:  $savedAddress',
           'Venue:  $savedVenue',
+          'Address:  $savedAddress',
           'Description / Details:  $savedDescription',
           'Payment:  1,500 SEK',
           'Payment Details:  Bank transfer after the show',
         ]) {
           expect(find.text(value, findRichText: true), findsOneWidget);
         }
+        final venueRow = find.text('Venue:  $savedVenue', findRichText: true);
+        final addressRow = find.text('Address:  $savedAddress', findRichText: true);
+        expect(tester.getTopLeft(venueRow).dy, lessThan(tester.getTopLeft(addressRow).dy));
         expect(find.text('Open in Google Maps'), findsOneWidget);
         expect(tester.widget<OpenEventAddressButton>(
           find.byType(OpenEventAddressButton),

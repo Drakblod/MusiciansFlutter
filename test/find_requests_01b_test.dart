@@ -225,7 +225,7 @@ void main() {
 
       final eventTypeFinder = find.text('Event Type');
       final reqTypeFinder = find.text('Request Type');
-      final locationFinder = find.text('Location');
+      final locationFinder = find.text('Address');
       final dateTimeFinder = find.text('Date & Time');
       final descFinder = find.text('Description / Details');
       final roleFinder = find.text('Role / Instrument');
@@ -514,7 +514,7 @@ void main() {
       expect(find.text('Original Event Name'), findsNothing);
 
       // Edit location locally
-      await tester.enterText(find.widgetWithText(TextFormField, 'Location'), 'Gothenburg');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Address'), 'Gothenburg');
       await pumpUiTransitions(tester);
 
       // Original event in mockService must NOT be mutated

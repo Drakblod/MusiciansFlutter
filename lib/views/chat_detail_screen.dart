@@ -416,27 +416,27 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                 ));
                               }
 
-                              // 6. Location / Venue
+                              // 6. Venue and address
                               final loc = agreement.location?.trim();
                               final venue = agreement.venue?.trim() ?? '';
-                              if (loc != null &&
-                                  loc.isNotEmpty &&
-                                  loc.toLowerCase() != 'null') {
-                                rows.add(_buildAgreementRow(
-                                  Icons.location_on_rounded,
-                                  venue.isEmpty ? 'Location / Venue' : 'Location',
-                                  loc,
-                                ));
-                                if (agreement.requestType?.trim().toLowerCase() == 'substitute') {
-                                  rows.add(OpenEventAddressButton.forLocation(address: loc));
-                                }
-                              }
                               if (venue.isNotEmpty) {
                                 rows.add(_buildAgreementRow(
                                   Icons.place_outlined,
                                   'Venue',
                                   venue,
                                 ));
+                              }
+                              if (loc != null &&
+                                  loc.isNotEmpty &&
+                                  loc.toLowerCase() != 'null') {
+                                rows.add(_buildAgreementRow(
+                                  Icons.location_on_rounded,
+                                  venue.isEmpty ? 'Location / Venue' : 'Address',
+                                  loc,
+                                ));
+                                if (agreement.requestType?.trim().toLowerCase() == 'substitute') {
+                                  rows.add(OpenEventAddressButton.forLocation(address: loc));
+                                }
                               }
 
                               // 7. Description / Details

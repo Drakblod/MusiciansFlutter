@@ -46,6 +46,9 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
     final appState = Provider.of<AppState>(context);
     final currentUserId = appState.currentUserId;
     final gig = widget.subRequest;
+    final allowsStreet = !gig.isNewMember &&
+        gig.locationPrecision != LocationPrecision.city;
+    final venue = allowsStreet ? gig.venue?.trim() ?? '' : '';
     final isCreator = currentUserId != null &&
         (gig.creatorUserId == currentUserId || gig.userId == currentUserId);
     final hasApplied =
@@ -198,7 +201,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
               ),
               child: Column(
                 children: [
-                  // Location row
+                  // Venue and address
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -212,8 +215,12 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (venue.isNotEmpty) ...[
+                              Text('Venue: $venue'),
+                              const SizedBox(height: 10),
+                            ],
                             Text(
-                              'Location',
+                              venue.isEmpty ? 'Location' : 'Address',
                               style: GoogleFonts.inter(
                                 fontSize: 12,
                                 color: AppTheme.textSecondary,
@@ -228,12 +235,8 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
-                            if (!gig.isNewMember && gig.locationPrecision != LocationPrecision.city)
+                            if (allowsStreet)
                               OpenEventAddressButton.forLocation(address: gig.location),
-                            if (!gig.isNewMember &&
-                                gig.locationPrecision != LocationPrecision.city &&
-                                (gig.venue?.trim().isNotEmpty ?? false))
-                              Text('Venue: ${gig.venue!.trim()}'),
                           ],
                         ),
                       ),

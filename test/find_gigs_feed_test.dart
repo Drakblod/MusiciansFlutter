@@ -16,6 +16,7 @@ import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
 import 'package:musicians_flutter/views/find_gigs_screen.dart';
+import 'package:musicians_flutter/widgets/open_event_address_button.dart';
 
 class MockFindGigsFirebaseService extends FirebaseService {
   List<SubRequest> storedRequests = [];
@@ -420,6 +421,16 @@ void main() {
       ]);
       expect(detailText(fullAddress), findsOneWidget);
       expect(detailText('Venue'), findsOneWidget);
+      expect(detailText('Address'), findsOneWidget);
+      expect(
+        tester.getTopLeft(detailText('Venue')).dy,
+        lessThan(tester.getTopLeft(detailText('Address')).dy),
+      );
+      final mapLink = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(OpenEventAddressButton),
+      );
+      expect(tester.widget<OpenEventAddressButton>(mapLink).address, street);
       expect(detailText('Main Stage'), findsOneWidget);
       expect(detailText('Use the side entrance.'), findsOneWidget);
       expect(detailText('Trumpet'), findsOneWidget);

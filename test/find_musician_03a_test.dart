@@ -308,7 +308,7 @@ void main() {
       expect(find.textContaining('EVENT 1'), findsNothing);
       expect(find.text('Event Type'), findsOneWidget);
       expect(find.text('Request Type'), findsOneWidget);
-      expect(find.text('Location'), findsOneWidget);
+      expect(find.text('Address'), findsOneWidget);
       expect(find.text('Date & Time'), findsOneWidget);
       expect(find.text('Description / Details'), findsOneWidget);
     });
@@ -354,7 +354,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(find.text('Description / Details'), findsOneWidget);
-      expect(find.text('Location'), findsOneWidget);
+      expect(find.text('Address'), findsOneWidget);
       expect(find.text('Date & Time'), findsOneWidget);
 
       final descField = find.widgetWithText(TextField, '');
