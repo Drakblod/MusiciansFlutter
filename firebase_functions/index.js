@@ -18,7 +18,12 @@ const eventReadModels = require('./event_read_models');
 const eventMutations = require('./event_mutations');
 exports.storageMedia = onRequest({region:'europe-west1', cors:true, timeoutSeconds:540},
   require('./storage_media').handler(admin));
-exports.mutateBandEvent = onCall({region:'europe-west1'},async request=>{
+exports.mutateBandEvent = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async request => {
   if(!request.auth)throw new HttpsError('unauthenticated','Sign in first.');
   return eventMutations.mutate(admin.database(),request.auth.uid,request.data);
 });
@@ -301,7 +306,12 @@ const notificationOptions = {
 
 exports.listNotificationFeed = onCall({ region: 'europe-west1' }, request =>
   notificationAccess.list(admin.database(), notificationUid(request), notificationOptions));
-exports.resolveNotification = onCall({ region: 'europe-west1' }, request =>
+exports.resolveNotification = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, request =>
   notificationAccess.resolve(admin.database(), notificationUid(request), request.data?.notificationId,
     request.data?.slotId, notificationOptions, request.data?.preview === true));
 
@@ -1027,7 +1037,12 @@ exports.resolveSubRequestLocation = resolveSubRequestLocation;
  * Authorized for Band Leader/Admin or event creator.
  * Atomically writes SubRequests, publication manifest, audience index, and user feeds.
  */
-exports.publishSubRequestGroup = onCall({ region: 'europe-west1' }, async (request) => {
+exports.publishSubRequestGroup = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
@@ -1520,7 +1535,12 @@ exports.deleteSubRequest = onCall({ region: 'europe-west1' }, async (request) =>
   return { success: true };
 });
 
-exports.assignSubstitute = onCall({ region: 'europe-west1' }, async (request) => {
+exports.assignSubstitute = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const callerId = request.auth?.uid;
   if (!callerId) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
@@ -1905,7 +1925,12 @@ exports.assignSubstitute = onCall({ region: 'europe-west1' }, async (request) =>
 /**
  * Secure server-owned Cloud Function callable to revoke a substitute assignment.
  */
-exports.revokeSubstituteAssignment = onCall({ region: 'europe-west1' }, async (request) => {
+exports.revokeSubstituteAssignment = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const callerId = request.auth?.uid;
   if (!callerId) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
@@ -2379,7 +2404,12 @@ exports.getOrCreateDirectConversation = onCall({ region: 'europe-west1' }, async
 /**
  * 2. createAgreementConversation
  */
-exports.createAgreementConversation = onCall({ region: 'europe-west1' }, async (request) => {
+exports.createAgreementConversation = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const callerUid = request.auth?.uid;
   if (!callerUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
