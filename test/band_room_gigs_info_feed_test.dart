@@ -524,7 +524,18 @@ void main() {
       if (itemCount > 0) {
         final band = find.text('Rock Band');
         expect(band, findsOneWidget);
-        expect(find.text(expected), findsNothing);
+        final topCard = find.ancestor(
+          of: find.text('”Winter programme”'),
+          matching: find.byType(Container),
+        ).first;
+        expect(find.descendant(
+          of: topCard,
+          matching: find.text(expected),
+        ), findsOneWidget);
+        expect(find.descendant(
+          of: topCard,
+          matching: find.textContaining(RegExp(r'\b\d{2}:\d{2}\b')),
+        ), itemCount == 1 ? findsOneWidget : findsNothing);
         expect(find.text('FULL EVENT DESCRIPTION'), findsNothing);
         expect(find.text('Saved main event description'), findsNothing);
         expect(find.text('Main venue address'), findsNothing);

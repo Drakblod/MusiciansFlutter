@@ -595,6 +595,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final scheduleItems = _buildScheduleItems(event, currentUserId);
     final hasSchedule = event.rehearsals.isNotEmpty;
     final legacyDetails = hasSchedule ? null : scheduleItems.single;
+    final overviewDate = legacyDetails?.dateTime ?? formatBandEventRsvpDate(event);
     final canReplyToSchedule = event.requireResponse && !isRsvpDisabled;
 
     final allEventsAnswered = scheduleItems.every(
@@ -730,7 +731,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                     Text('Event Type: ${legacyDetails.type}',
                         style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
                   ],
-                  if (legacyDetails != null && legacyDetails.dateTime.isNotEmpty) ...[
+                  if (overviewDate.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Row(
                       children: [
@@ -738,7 +739,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Date & Time: ${legacyDetails.dateTime}',
+                            hasSchedule ? overviewDate : 'Date & Time: $overviewDate',
                             style: GoogleFonts.inter(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
                           ),
                         ),
