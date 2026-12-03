@@ -667,7 +667,13 @@ class _EventResultsPageState extends State<EventResultsPage> {
     }
 
     final scheduleItems = _buildResultScheduleItems(event);
-    final hasMultipleEvents = event.rehearsals.isNotEmpty;
+    final hasSchedule = event.rehearsals.isNotEmpty;
+    final showOverviewMetadata = event.rehearsals.length <= 1;
+    final eventType = event.eventType.trim();
+    final showEventType = showOverviewMetadata &&
+        eventType.isNotEmpty &&
+        eventType.toLowerCase() != 'event' &&
+        !_isGenericGigLabel(eventType);
 
     return SafeArea(
       child: ListView(
@@ -722,6 +728,15 @@ class _EventResultsPageState extends State<EventResultsPage> {
               ),
             ),
 
+          if (event.isLocked && !showOverviewMetadata)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _buildFinalizedBadge(),
+              ),
+            ),
+
           // Event Title & Overview Header
           Container(
             padding: const EdgeInsets.all(16),
@@ -758,10 +773,10 @@ class _EventResultsPageState extends State<EventResultsPage> {
                               color: Colors.white70,
                             ),
                           ),
-                          if (event.eventType.isNotEmpty && event.eventType.toLowerCase() != 'event') ...[
+                          if (showEventType) ...[
                             const SizedBox(height: 4),
                             Text(
-                              event.eventType,
+                              eventType,
                               style: GoogleFonts.inter(
                                 fontSize: 13,
                                 color: AppTheme.primaryAccent,
@@ -772,42 +787,20 @@ class _EventResultsPageState extends State<EventResultsPage> {
                         ],
                       ),
                     ),
-                    if (event.isLocked)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppTheme.success.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppTheme.success.withOpacity(0.5)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.lock_outline_rounded, size: 12, color: AppTheme.success),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Finalized',
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.success,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    if (event.isLocked && showOverviewMetadata)
+                      _buildFinalizedBadge(),
                   ],
                 ),
                 const SizedBox(height: 12),
 
-                // Main Event date range
+                // Date and time for one performance, date range for a schedule
                 Row(
                   children: [
                     const Icon(Icons.calendar_today_outlined, size: 14, color: AppTheme.textSecondary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        formatBandEventDateRange(event),
+                        formatBandEventRsvpDate(event),
                         style: GoogleFonts.inter(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -815,12 +808,12 @@ class _EventResultsPageState extends State<EventResultsPage> {
                 ),
 
                 // Venue and address
-                if (event.venue.isNotEmpty) ...[
+                if (showOverviewMetadata && event.venue.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text('Venue: ${event.venue}',
                       style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
                 ],
-                if (event.location.isNotEmpty) ...[
+                if (showOverviewMetadata && event.location.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Row(
                     children: [
@@ -837,7 +830,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
                     ],
                   ),
                 ],
-                if (event.description.isNotEmpty) ...[
+                if (!hasSchedule && event.description.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text('Event Description', style: GoogleFonts.inter(
                     fontSize: 12, fontWeight: FontWeight.w600,
@@ -855,8 +848,11 @@ class _EventResultsPageState extends State<EventResultsPage> {
           // Render Results for Schedule Items (Single Event or Multi-Schedule)
           ...List.generate(scheduleItems.length, (itemIndex) {
             final item = scheduleItems[itemIndex];
-            final itemHeader = hasMultipleEvents
-                ? 'EVENT ${item.index} · ${item.type.toUpperCase()} · "${item.title}"'
+            final itemType = _isGenericGigLabel(item.type)
+                ? ''
+                : ' · ${item.type.toUpperCase()}';
+            final itemHeader = hasSchedule
+                ? 'EVENT ${item.index}$itemType · "${item.title}"'
                 : 'ATTENDANCE RESPONSES';
 
             final yesKey = '${itemIndex}_YES';
@@ -891,7 +887,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
                       letterSpacing: 0.5,
                     ),
                   ),
-                  if (hasMultipleEvents) ...[
+                  if (hasSchedule) ...[
                     const SizedBox(height: 2),
                     Text(
                       item.timeStr.isNotEmpty
@@ -985,6 +981,38 @@ class _EventResultsPageState extends State<EventResultsPage> {
               ),
             );
           }),
+        ],
+      ),
+    );
+  }
+
+  bool _isGenericGigLabel(String type) => type.trim().toLowerCase() == 'gig';
+
+  Widget _buildFinalizedBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppTheme.success.withOpacity(0.2),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.success.withOpacity(0.5)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.lock_outline_rounded,
+            size: 12,
+            color: AppTheme.success,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            'Finalized',
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.success,
+            ),
+          ),
         ],
       ),
     );

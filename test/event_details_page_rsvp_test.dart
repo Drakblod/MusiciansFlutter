@@ -19,6 +19,12 @@ class MockEventDetailsFirebaseService extends FirebaseService {
   Band? mockBand;
   List<BandMember> mockMembers = [];
   Map<String, UserProfile> mockProfiles = {};
+  final lockedEvents = <(String, String)>[];
+
+  @override
+  Future<void> lockBandEventAsync(String bandId, String eventId) async {
+    lockedEvents.add((bandId, eventId));
+  }
 
   @override
   Stream<BandEvent?> subscribeToBandEvent(String bandId, String eventId) {
@@ -335,7 +341,7 @@ void main() {
       expect(find.text('Find Substitute(s)'), findsNothing);
     });
 
-    testWidgets('8. Current Leader sees manager actions and View RSVP Results navigates to RSVP Results', (tester) async {
+    testWidgets('8. Current Leader can open RSVP Results and still finalize the exact event', (tester) async {
       final mockFb = MockEventDetailsFirebaseService();
       final event = createTestBandEvent(
         title: 'Festival Headliner',
@@ -372,6 +378,23 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      Navigator.of(tester.element(find.byType(EventResultsPage))).pop();
+      await tester.pumpAndSettle();
+      final finalize = find.text('Finalize Event & Lock RSVPs');
+      await tester.ensureVisible(finalize);
+      await tester.tap(finalize);
+      await tester.pumpAndSettle();
+      expect(find.text('Finalize Event?'), findsOneWidget);
+      expect(mockFb.lockedEvents, isEmpty);
+
+      await tester.tap(find.text('Finalize Event'));
+      await tester.pumpAndSettle();
+      expect(mockFb.lockedEvents, [('band_1', 'evt_1')]);
+      expect(find.text('Create Event Chat?'), findsOneWidget);
+      await tester.tap(find.text('No thanks'));
+      await tester.pumpAndSettle();
+      expect(find.text('Event finalized successfully! All subs/members confirmed.'), findsOneWidget);
     });
 
     testWidgets('9. 320 px screen width renders without overflow', (tester) async {

@@ -705,7 +705,123 @@ void main() {
       expect(formatMainEventDateRange(diffYearsStart, diffYearsEnd).contains(RegExp(r'(Mon|Tue|Wed|Thu|Fri|Sat|Sun|:\d\d)')), isFalse);
     });
 
-    testWidgets('16. EventResultsPage standalone Event Description card directly below Main Event Name, and safely omits empty descriptions', (tester) async {
+    for (final (label, count, secondDate, summaryDate) in [
+      ('one performance', 1, '2026-12-08', 'December 8, 2026, 19:00–21:00'),
+      ('same day', 2, '2026-12-08', 'December 8, 2026'),
+      ('different days', 2, '2026-12-10', 'December 8–10, 2026'),
+    ]) {
+      testWidgets('RSVP Results shows the schedule and keeps responses grouped: $label',
+          (tester) async {
+        tester.view.physicalSize = const Size(430, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final responseTime = DateTime(2026, 12, 1);
+        final event = BandEvent(
+          id: 'manager-results',
+          title: 'Winter programme',
+          eventType: 'Gig',
+          venue: 'Winter venue',
+          location: 'Winter address',
+          description: 'First set description',
+          startDateTime: '2026-12-07T00:00:00',
+          endDateTime: '2026-12-11T23:59:59',
+          additionalNotes: '',
+          createdBy: 'creator_user_1',
+          createdAt: responseTime.millisecondsSinceEpoch,
+          updatedAt: responseTime.millisecondsSinceEpoch,
+          requireResponse: true,
+          isLocked: count > 1,
+          rehearsals: [
+            EventRehearsal(
+              id: 'first',
+              title: 'Evening set',
+              type: 'Gig',
+              date: '2026-12-08',
+              startTime: '19:00',
+              endTime: '21:00',
+              description: 'First set description',
+            ),
+            if (count > 1)
+              EventRehearsal(
+                id: 'second',
+                title: 'Second set',
+                type: 'Concert',
+                date: secondDate,
+                startTime: '17:00',
+                endTime: '18:30',
+                description: 'Second set description',
+              ),
+          ],
+          scheduleResponses: {
+            'first': {'elli': EventResponse(status: 'Yes', timestamp: responseTime)},
+          },
+        );
+        final service = MockRsvpDesignFirebaseService()
+          ..mockEvent = event
+          ..mockMembers = [
+            BandMember(userId: 'elli', role: 'Member', nickname: 'Elli Demo'),
+            BandMember(userId: 'nora', role: 'Leader', nickname: 'Nora Demo'),
+          ]
+          ..mockProfiles = {
+            'elli': UserProfile(userId: 'elli', displayName: 'Elli Demo'),
+            'nora': UserProfile(userId: 'nora', displayName: 'Nora Demo'),
+          };
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppState>(
+            create: (_) => MockRsvpDesignAppState(service),
+            child: MaterialApp(
+              home: EventResultsPage(
+                bandId: 'band_1',
+                eventId: 'manager-results',
+                initialEvent: event,
+              ),
+            ),
+          ),
+        );
+        await pumpUiTransitions(tester);
+
+        final title = find.text('”Winter programme”');
+        final summary = find.ancestor(of: title, matching: find.byType(Container)).first;
+        Finder summaryText(String text) =>
+            find.descendant(of: summary, matching: find.text(text));
+        expect(summaryText('Test Band'), findsOneWidget);
+        expect(summaryText(summaryDate), findsOneWidget);
+        expect(find.text('Gig'), findsNothing);
+        expect(find.text('EVENT 1 · "Evening set"'), findsOneWidget);
+        expect(find.text('Tuesday, December 8, 2026 • 19:00 - 21:00'), findsOneWidget);
+        expect(find.text('Event Description'), findsNothing);
+        expect(find.text('First set description'), findsNothing);
+        expect(find.text('Second set description'), findsNothing);
+        if (count > 1) {
+          expect(find.descendant(of: summary, matching: find.byType(Text)), findsNWidgets(3));
+          expect(find.text('Finalized'), findsOneWidget);
+          expect(find.text('EVENT 2 · CONCERT · "Second set"'), findsOneWidget);
+          expect(find.text(
+            secondDate == '2026-12-08'
+                ? 'Tuesday, December 8, 2026 • 17:00 - 18:30'
+                : 'Thursday, December 10, 2026 • 17:00 - 18:30',
+          ), findsOneWidget);
+        } else {
+          expect(summaryText('Venue: Winter venue'), findsOneWidget);
+        }
+
+        await tester.tap(find.text('YES (1)'));
+        await pumpUiTransitions(tester);
+        expect(find.text('YES Respondents (1)'), findsOneWidget);
+        expect(find.text('Elli Demo'), findsOneWidget);
+        expect(find.text('Nora Demo'), findsNothing);
+        final noAnswer = find.text('NO ANSWER (1)');
+        await tester.ensureVisible(noAnswer);
+        await tester.tap(noAnswer);
+        await pumpUiTransitions(tester);
+        expect(find.text('Nora Demo'), findsOneWidget);
+        expect(find.text('Elli Demo'), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('16. EventResultsPage displays legacy event descriptions and omits empty descriptions', (tester) async {
       tester.view.physicalSize = const Size(1200, 3000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
