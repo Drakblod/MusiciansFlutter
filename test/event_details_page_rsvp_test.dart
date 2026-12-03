@@ -127,6 +127,7 @@ void main() {
     required String title,
     String createdBy = 'leader_1',
     String location = 'Main Stage',
+    String venue = '',
     String description = 'Event description',
     Map<String, EventResponse> responses = const {},
   }) {
@@ -136,6 +137,7 @@ void main() {
       description: description,
       eventType: 'Concert',
       location: location,
+      venue: venue,
       startDateTime: '2027-09-16T19:00:00Z',
       endDateTime: '2027-09-16T21:00:00Z',
       additionalNotes: '',
@@ -252,38 +254,39 @@ void main() {
       expect(find.text('Trigger Final Reminder'), findsNothing);
     });
 
-    testWidgets('4. Header displays exact hierarchy: Band name, quoted Event title, Date/Time, Location, Description', (tester) async {
+    testWidgets('4. Legacy event displays the full details in order', (tester) async {
       final mockFb = MockEventDetailsFirebaseService();
       mockFb.mockBand = Band(id: 'band_1', name: 'The Rolling Beats');
       final event = createTestBandEvent(
         title: 'Summer Tour Kickoff',
-        location: 'Central Arena',
+        location: 'Arena Road 12',
+        venue: 'Central Arena',
         description: 'Important rehearsal before summer gig.',
       );
 
       await tester.pumpWidget(createTestWidget(event: event, mockFirebase: mockFb));
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('The Rolling Beats'), findsOneWidget);
-      expect(find.text('”Summer Tour Kickoff”'), findsOneWidget);
-      expect(find.text('Central Arena'), findsOneWidget);
-      expect(find.text('Important rehearsal before summer gig.'), findsOneWidget);
-
-      // Event type 'Concert' is NOT rendered in the overview header
-      expect(find.text('Concert'), findsNothing);
       expect(find.textContaining('EVENT SCHEDULE ('), findsNothing);
-
-      // Verify vertical positioning: Band name above quoted title, quoted title above Date/Time
-      final bandPos = tester.getTopLeft(find.text('The Rolling Beats')).dy;
-      final titlePos = tester.getTopLeft(find.text('”Summer Tour Kickoff”')).dy;
-      final datePos = tester.getTopLeft(find.byIcon(Icons.calendar_today_outlined)).dy;
-      final locationPos = tester.getTopLeft(find.text('Central Arena')).dy;
-      final descPos = tester.getTopLeft(find.text('Important rehearsal before summer gig.')).dy;
-
-      expect(bandPos < titlePos, isTrue);
-      expect(titlePos < datePos, isTrue);
-      expect(datePos < locationPos, isTrue);
-      expect(locationPos < descPos, isTrue);
+      expect(find.textContaining('for ALL parts'), findsNothing);
+      expect(find.text('Open in Google Maps'), findsOneWidget);
+      final fields = [
+        find.text('The Rolling Beats'),
+        find.text('”Summer Tour Kickoff”'),
+        find.text('Event Type: Concert'),
+        find.textContaining('Date & Time:'),
+        find.text('Venue: Central Arena'),
+        find.text('Address: Arena Road 12'),
+        find.text('Description / Details'),
+        find.text('Important rehearsal before summer gig.'),
+      ];
+      for (final field in fields) {
+        expect(field, findsOneWidget);
+      }
+      for (var index = 1; index < fields.length; index++) {
+        expect(tester.getTopLeft(fields[index]).dy,
+            greaterThan(tester.getTopLeft(fields[index - 1]).dy));
+      }
     });
 
     testWidgets('5. Header falls back to "Band" if band name is missing or empty', (tester) async {

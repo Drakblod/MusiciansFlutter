@@ -22,6 +22,7 @@ import 'package:musicians_flutter/views/band_room_chat_screen.dart';
 import 'package:musicians_flutter/views/event_details_page.dart';
 import 'package:musicians_flutter/views/event_results_page.dart';
 import 'package:musicians_flutter/views/manage_events_screen.dart';
+import 'package:musicians_flutter/widgets/open_event_address_button.dart';
 import 'package:musicians_flutter/widgets/rsvp_reminder_dialog.dart';
 
 class MockGigsInfoFirebaseService extends FirebaseService {
@@ -470,6 +471,9 @@ void main() {
               date: iso.format(day),
               startTime: '19:00',
               endTime: '21:00',
+              type: 'Show',
+              venue: 'Cedar Hall',
+              location: 'Cedar Road 12',
               description: 'First set description',
             ),
           if (itemCount > 1)
@@ -479,6 +483,9 @@ void main() {
               date: iso.format(secondDay),
               startTime: '17:00',
               endTime: '18:30',
+              type: 'Rehearsal',
+              venue: 'Second Studio',
+              location: 'Park Road 34',
               description: 'Second set description',
             ),
         ],
@@ -514,17 +521,44 @@ void main() {
       }
 
       await _tapBandRoom(tester, find.text('Event Details'));
-      expect(find.text(expected), findsOneWidget);
       if (itemCount > 0) {
+        final band = find.text('Rock Band');
+        expect(band, findsOneWidget);
+        expect(find.text(expected), findsNothing);
         expect(find.text('FULL EVENT DESCRIPTION'), findsNothing);
         expect(find.text('Saved main event description'), findsNothing);
-        expect(find.text('First set description'), findsOneWidget);
-        expect(find.text('${DateFormat('EEEE, MMMM d, yyyy').format(day)} • 19:00 - 21:00'), findsOneWidget);
-        if (itemCount > 1) {
-          expect(find.text('Second set description'), findsOneWidget);
-          expect(find.text('${DateFormat('EEEE, MMMM d, yyyy').format(secondDay)} • 17:00 - 18:30'), findsOneWidget);
+        expect(find.text('Main venue address'), findsNothing);
+        expect(find.text('Event Type: Concert'), findsNothing);
+        for (final (item, date) in [
+          (fixture.rehearsals.first, day),
+          if (itemCount > 1) (fixture.rehearsals.last, secondDay),
+        ]) {
+          final card = find.ancestor(
+            of: find.text(item.title),
+            matching: find.byType(InkWell),
+          ).first;
+          final dateLabel = DateFormat('EEEE, MMMM d, yyyy').format(date);
+          var previous = tester.getTopLeft(band).dy;
+          for (final label in [
+            'Event Type: ${item.type}',
+            'Date & Time: $dateLabel • ${item.startTime} - ${item.endTime}',
+            'Venue: ${item.venue}',
+            'Address: ${item.location}',
+            'Description / Details',
+            item.description,
+          ]) {
+            final field = find.descendant(of: card, matching: find.text(label));
+            expect(field, findsOneWidget);
+            final position = tester.getTopLeft(field).dy;
+            expect(position, greaterThan(previous));
+            previous = position;
+          }
         }
+        expect(tester.widget<OpenEventAddressButton>(
+          find.byType(OpenEventAddressButton),
+        ).address, 'Cedar Road 12');
       } else {
+        expect(find.text('Date & Time: $expected'), findsOneWidget);
         expect(find.text('Saved main event description'), findsOneWidget);
       }
 
@@ -569,7 +603,6 @@ void main() {
   testWidgets('Event Details shows performances without RSVP controls when no response is required',
       (tester) async {
     final now = DateTime.now();
-    final day = now.add(const Duration(days: 2));
     const description = 'Soundcheck at the venue.\nUse the stage entrance.\nMeet the sound engineer at the desk.';
     final service = MockGigsInfoFirebaseService()
       ..userId = 'member_1'
@@ -580,11 +613,12 @@ void main() {
         'Soundcheck programme',
         2,
         requireResponse: false,
+        location: 'Parent Road 10',
         rehearsals: [
           EventRehearsal(
             id: 'check',
             title: 'Soundcheck',
-            date: DateFormat('yyyy-MM-dd').format(day),
+            date: '',
             startTime: '16:00',
             endTime: '17:00',
             description: description,
@@ -598,7 +632,10 @@ void main() {
     await _tapBandRoom(tester, find.text('Event Details'));
 
     expect(find.text('FULL EVENT DESCRIPTION'), findsNothing);
-    expect(find.textContaining('16:00 - 17:00'), findsOneWidget);
+    expect(find.text('Date & Time: 16:00 - 17:00'), findsOneWidget);
+    expect(find.textContaining('Parent Road 10'), findsNothing);
+    expect(find.textContaining('Venue:'), findsNothing);
+    expect(find.textContaining('Address:'), findsNothing);
     expect(tester.widget<Text>(find.text(description)).maxLines, isNull);
     expect(find.text('Unanswered'), findsNothing);
     expect(find.text('Save RSVP'), findsNothing);
@@ -760,6 +797,7 @@ BandEvent _event(
   String title,
   int days, {
   bool requireResponse = true,
+  String location = 'Main Stage',
   List<EventRehearsal> rehearsals = const [],
   Map<String, EventResponse> responses = const {},
   int? rsvpDeadline,
@@ -770,7 +808,7 @@ BandEvent _event(
     title: title,
     description: 'Gig details description',
     eventType: 'Concert',
-    location: 'Main Stage',
+    location: location,
     startDateTime: start.toIso8601String(),
     endDateTime: start.add(const Duration(hours: 3)).toIso8601String(),
     additionalNotes: 'Backline provided',

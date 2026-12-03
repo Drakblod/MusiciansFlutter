@@ -17,6 +17,7 @@ import 'event_room_chat_screen.dart';
 import 'create_event_page.dart';
 import 'event_results_page.dart';
 import '../utils/date_parser.dart';
+import '../utils/event_address_map.dart';
 
 class _EventScheduleItemModel {
   final int sequenceIndex; // 0 for main, 1..N for attached
@@ -25,8 +26,7 @@ class _EventScheduleItemModel {
   final String type;
   final String title;
   final String description;
-  final String dateStr;
-  final String timeStr;
+  final String dateTime;
   final String location;
   final String venue;
   final String address;
@@ -40,8 +40,7 @@ class _EventScheduleItemModel {
     required this.type,
     required this.title,
     required this.description,
-    required this.dateStr,
-    required this.timeStr,
+    required this.dateTime,
     required this.location,
     required this.venue,
     required this.address,
@@ -310,13 +309,13 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         final dateFormatted = parsedDate != null
             ? DateFormat('EEEE, MMMM d, yyyy').format(parsedDate)
             : rehearsal.date;
-        final timeFormatted = '${rehearsal.startTime} - ${rehearsal.endTime}';
+        final start = rehearsal.startTime.trim();
+        final end = rehearsal.endTime.trim();
+        final times = [start, end].where((value) => value.isNotEmpty).join(' - ');
+        final dateTime = [dateFormatted.trim(), times]
+            .where((value) => value.isNotEmpty)
+            .join(' • ');
         final titleFormatted = rehearsal.title.isNotEmpty ? rehearsal.title : event.title;
-        final typeFormatted = rehearsal.type.isNotEmpty ? rehearsal.type : 'Rehearsal';
-        final locationFormatted = rehearsal.location.isNotEmpty ||
-                rehearsal.venue.isNotEmpty
-            ? rehearsal.location
-            : event.location;
 
         String? schedStatus;
         String? schedComment;
@@ -330,12 +329,11 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
           sequenceIndex: i + 1,
           isMain: false,
           scheduleItemId: rehearsal.id,
-          type: typeFormatted,
+          type: rehearsal.type.trim(),
           title: titleFormatted,
           description: rehearsal.description,
-          dateStr: dateFormatted,
-          timeStr: timeFormatted,
-          location: locationFormatted,
+          dateTime: dateTime,
+          location: rehearsal.location,
           venue: rehearsal.venue,
           address: rehearsal.locationPrecision?.trim().toLowerCase() == 'city'
               ? '' : rehearsal.location,
@@ -345,12 +343,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       }
       return list;
     }
-
-    // 1. Single Main Event (Item 0)
-    final startLocal = DateTime.tryParse(event.startDateTime)?.toLocal() ?? DateTime.now();
-    final endLocal = DateTime.tryParse(event.endDateTime)?.toLocal() ?? DateTime.now();
-    final mainDateStr = DateFormat('EEEE, MMMM d, yyyy').format(startLocal);
-    final mainTimeStr = '${DateFormat('HH:mm').format(startLocal)} - ${DateFormat('HH:mm').format(endLocal)}';
 
     String? mainStatus;
     String? mainComment;
@@ -368,11 +360,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       sequenceIndex: 0,
       isMain: true,
       scheduleItemId: null,
-      type: event.eventType.isNotEmpty && event.eventType.toLowerCase() != 'event' ? event.eventType : 'Main Event',
+      type: event.eventType.trim(),
       title: event.title,
       description: event.description,
-      dateStr: mainDateStr,
-      timeStr: mainTimeStr,
+      dateTime: formatBandEventRsvpDate(event),
       location: event.location,
       venue: event.venue,
       address: event.locationPrecision.trim().toLowerCase() == 'city'
@@ -382,6 +373,16 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     ));
 
     return list;
+  }
+
+  String _locationLine(_EventScheduleItemModel item) {
+    final location = item.location.trim();
+    // Older events without a schedule can have a free-form place name.
+    final hasAddress = item.address.trim().isNotEmpty &&
+        (!item.isMain ||
+            item.venue.trim().isNotEmpty ||
+            eventLocationMapUri(item.address) != null);
+    return hasAddress ? 'Address: $location' : location;
   }
 
   Future<void> _saveRsvpForIndex(int itemIndex, _EventScheduleItemModel item) async {
@@ -593,6 +594,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
     final scheduleItems = _buildScheduleItems(event, currentUserId);
     final hasSchedule = event.rehearsals.isNotEmpty;
+    final legacyDetails = hasSchedule ? null : scheduleItems.single;
     final canReplyToSchedule = event.requireResponse && !isRsvpDisabled;
 
     final allEventsAnswered = scheduleItems.every(
@@ -721,25 +723,34 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                       color: Colors.white70,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Icon(Icons.calendar_today_outlined, size: 14, color: AppTheme.textSecondary),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          formatBandEventRsvpDate(event),
-                          style: GoogleFonts.inter(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (event.venue.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text('Venue: ${event.venue}',
+                  if (legacyDetails != null &&
+                      legacyDetails.type.isNotEmpty &&
+                      legacyDetails.type.toLowerCase() != 'event') ...[
+                    const SizedBox(height: 12),
+                    Text('Event Type: ${legacyDetails.type}',
                         style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
                   ],
-                  if (event.location.isNotEmpty) ...[
+                  if (legacyDetails != null && legacyDetails.dateTime.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(Icons.calendar_today_outlined, size: 14, color: AppTheme.textSecondary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Date & Time: ${legacyDetails.dateTime}',
+                            style: GoogleFonts.inter(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (legacyDetails != null && legacyDetails.venue.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text('Venue: ${legacyDetails.venue}',
+                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
+                  ],
+                  if (legacyDetails != null && legacyDetails.location.trim().isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Row(
                       children: [
@@ -747,44 +758,27 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            event.venue.isEmpty
-                                ? event.location
-                                : 'Address: ${event.location}',
+                            _locationLine(legacyDetails),
                             style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
                           ),
                         ),
                       ],
                     ),
-                    if (event.locationPrecision.trim().toLowerCase() != 'city')
-                      OpenEventAddressButton.forLocation(address: event.location),
+                    if (legacyDetails.address.isNotEmpty)
+                      OpenEventAddressButton.forLocation(address: legacyDetails.address),
                   ],
-                  if (!hasSchedule && event.description.isNotEmpty) ...[
+                  if (legacyDetails != null && legacyDetails.description.trim().isNotEmpty) ...[
                     const SizedBox(height: 14),
                     const Divider(height: 1, color: Color(0xFF2E2A4E)),
                     const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 2,
-                      children: [
-                        Text(
-                          'FULL EVENT DESCRIPTION',
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.primaryAccent,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                        Text(
-                            '(for ALL parts of Main Event)',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: AppTheme.textSecondary,
-                              fontStyle: FontStyle.italic,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                    Text(
+                      'Description / Details',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryAccent,
+                        letterSpacing: 0.8,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     InkWell(
@@ -798,7 +792,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            event.description,
+                            legacyDetails.description,
                             style: GoogleFonts.inter(
                               fontSize: 13,
                               color: Colors.white.withOpacity(0.85),
@@ -807,7 +801,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                             maxLines: _isDescriptionExpanded ? null : 2,
                             overflow: _isDescriptionExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
                           ),
-                          if (event.description.length > 80) ...[
+                          if (legacyDetails.description.length > 80) ...[
                             const SizedBox(height: 6),
                             Row(
                               mainAxisSize: MainAxisSize.min,
@@ -1163,14 +1157,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                               ),
                                             ),
                                           ),
-                                          Text(
-                                            item.type,
-                                            style: GoogleFonts.inter(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: AppTheme.textSecondary,
-                                            ),
-                                          ),
                                         ],
                                       ),
                                       const SizedBox(height: 4),
@@ -1182,35 +1168,36 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                           color: Colors.white,
                                         ),
                                       ),
-                                      if (item.description.isNotEmpty) ...[
-                                        const SizedBox(height: 2),
+                                      if (item.type.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
                                         Text(
-                                          item.description,
+                                          'Event Type: ${item.type}',
                                           style: GoogleFonts.inter(
                                             fontSize: 11.5,
-                                            color: Colors.white70,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.textSecondary,
                                           ),
                                         ),
                                       ],
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${item.dateStr} • ${item.timeStr}',
-                                        style: GoogleFonts.inter(
-                                          fontSize: 11,
-                                          color: AppTheme.textSecondary,
+                                      if (item.dateTime.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Date & Time: ${item.dateTime}',
+                                          style: GoogleFonts.inter(
+                                            fontSize: 11,
+                                            color: AppTheme.textSecondary,
+                                          ),
                                         ),
-                                      ),
-                                      if (item.venue.isNotEmpty)
+                                      ],
+                                      if (item.venue.trim().isNotEmpty)
                                         Text('Venue: ${item.venue}', style: GoogleFonts.inter(
                                           fontSize: 11,
                                           color: AppTheme.textSecondary,
                                         )),
-                                      if (item.location.isNotEmpty) ...[
+                                      if (item.location.trim().isNotEmpty) ...[
                                         const SizedBox(height: 2),
                                         Text(
-                                          item.venue.isEmpty
-                                              ? item.location
-                                              : 'Address: ${item.location}',
+                                          _locationLine(item),
                                           style: GoogleFonts.inter(
                                             fontSize: 11,
                                             color: AppTheme.textSecondary,
@@ -1219,6 +1206,24 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                       ],
                                       if (isExpanded && item.address.isNotEmpty)
                                         OpenEventAddressButton.forLocation(address: item.address),
+                                      if (item.description.trim().isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Description / Details',
+                                          style: GoogleFonts.inter(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                        Text(
+                                          item.description,
+                                          style: GoogleFonts.inter(
+                                            fontSize: 11.5,
+                                            color: Colors.white70,
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
