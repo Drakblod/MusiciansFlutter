@@ -85,7 +85,8 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
     if (_hasPromptedRsvpReminder || !mounted) return;
     final appState = Provider.of<AppState>(context, listen: false);
     final userId = appState.currentUserProfile?.userId ?? appState.firebaseService.currentUser?.uid;
-    if (userId == null) return;
+    final bandId = _activeBand?.id;
+    if (userId == null || bandId == null) return;
 
     final now = widget.clock();
     for (final event in _bandEvents) {
@@ -105,8 +106,23 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
           _hasPromptedRsvpReminder = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
+            final currentUserId = appState.currentUserProfile?.userId ??
+                appState.firebaseService.currentUser?.uid;
+            final currentEvent = _bandEvents
+                .where((candidate) => candidate.id == event.id)
+                .firstOrNull;
+            if (_loadedBandId != bandId ||
+                currentUserId != userId ||
+                currentEvent == null ||
+                currentEvent.responses.containsKey(userId) ||
+                !currentEvent.requireResponse ||
+                currentEvent.isLocked ||
+                currentEvent.excludedMemberIds.contains(userId)) {
+              _hasPromptedRsvpReminder = false;
+              return;
+            }
             if (RsvpDeadlineUtils.hasRsvpDeadlinePassed(
-              event,
+              currentEvent,
               nowMs: widget.clock().millisecondsSinceEpoch,
             )) {
               _hasPromptedRsvpReminder = false;
@@ -114,8 +130,8 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
             }
             RsvpReminderDialog.show(
               context: context,
-              event: event,
-              bandId: _activeBand?.id ?? '',
+              event: currentEvent,
+              bandId: bandId,
               bandName: _activeBand?.name,
               currentUserId: userId,
               clock: widget.clock,

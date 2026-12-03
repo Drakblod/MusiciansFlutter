@@ -205,17 +205,38 @@ void main() {
         mockFirebase: MockRsvpFirebaseService(),
         clock: () => now,
       ));
-      expect(find.textContaining('(1)h', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Less than 1 min', findRichText: true), findsOneWidget);
       expect(find.text('Response deadline passed'), findsNothing);
 
       now = deadline;
       await tester.pump(const Duration(milliseconds: 1));
       expect(find.text('Response deadline passed'), findsOneWidget);
-      expect(find.textContaining('(0)h', findRichText: true), findsNothing);
+      expect(find.textContaining('Time left', findRichText: true), findsNothing);
 
       now = deadline.add(const Duration(milliseconds: 1));
       await tester.pump(const Duration(milliseconds: 1));
       expect(find.text('Response deadline passed'), findsOneWidget);
+    });
+
+    testWidgets('Countdown displays the remaining hours and minutes and refreshes',
+        (tester) async {
+      final deadline = DateTime.utc(2026, 9, 18, 12);
+      var now = deadline.subtract(const Duration(hours: 1, minutes: 32));
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(rsvpDeadline: deadline.millisecondsSinceEpoch),
+        mockFirebase: MockRsvpFirebaseService(),
+        clock: () => now,
+      ));
+      final countdown = find.text(
+        'Time left for your answer: 1h 32m',
+        findRichText: true,
+      );
+      expect(countdown, findsOneWidget);
+      expect(find.textContaining('REMINDER(24h)', findRichText: true), findsNothing);
+      now = now.add(const Duration(minutes: 1));
+      await tester.pump(const Duration(minutes: 1));
+      expect(countdown, findsNothing);
+      expect(find.textContaining('1h 31m', findRichText: true), findsOneWidget);
     });
 
     testWidgets('1. Renders initial prompt with title, options, and MUSICIANS header', (tester) async {
@@ -230,6 +251,7 @@ void main() {
       expect(find.text('YES'), findsOneWidget);
       expect(find.text('NO'), findsOneWidget);
       expect(find.text('UNCERTAIN'), findsOneWidget);
+      expect(find.text('(0)'), findsNothing);
       expect(find.text('RSVP RECEIPT'), findsNothing);
     });
 

@@ -604,6 +604,73 @@ void main() {
     expect(find.text('Save RSVP'), findsNothing);
   });
 
+  testWidgets('A saved main RSVP stays dismissed on reload and each performance can be answered separately',
+      (tester) async {
+    final now = DateTime.now();
+    final day = DateFormat('yyyy-MM-dd').format(now.add(const Duration(days: 3)));
+    final updates = StreamController<List<BandEvent>>.broadcast();
+    addTearDown(updates.close);
+    final service = MockGigsInfoFirebaseService()
+      ..userId = 'member_1'
+      ..role = 'Member'
+      ..eventUpdates = updates
+      ..testEventsList = [
+        _event(now, 'two-shows', 'Winter programme', 3, rehearsals: [
+          EventRehearsal(
+            id: 'first',
+            title: 'First performance',
+            date: day,
+            startTime: '19:00',
+            endTime: '21:00',
+          ),
+          EventRehearsal(
+            id: 'second',
+            title: 'Second performance',
+            date: day,
+            startTime: '15:30',
+            endTime: '17:00',
+          ),
+        ]),
+      ];
+
+    Future<void> reopenDetails() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _mountBandRoom(tester, service);
+      expect(find.byType(RsvpReminderDialog), findsNothing);
+      await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+      await _tapBandRoom(tester, find.text('Event Details'));
+    }
+
+    await _mountBandRoom(tester, service);
+    expect(find.byType(RsvpReminderDialog), findsOneWidget);
+    await _tapBandRoom(tester, find.text('YES'));
+    expect(find.text('ATTENDING (YES)'), findsOneWidget);
+    await _tapBandRoom(tester, find.text('DONE'));
+    expect(service.testEventsList.single.responses['member_1']?.status, 'Yes');
+    expect(service.testEventsList.single.scheduleResponses, isEmpty);
+
+    await reopenDetails();
+    expect(find.text('Unanswered'), findsNWidgets(2));
+    await _tapBandRoom(tester, find.text('YES'));
+    await _tapBandRoom(tester, find.text('Save RSVP'));
+    await reopenDetails();
+
+    final firstHeader = find.ancestor(
+      of: find.text('First performance'),
+      matching: find.byType(InkWell),
+    ).first;
+    expect(find.descendant(of: firstHeader, matching: find.text('YES')), findsOneWidget);
+    expect(find.text('Unanswered'), findsOneWidget);
+    expect(service.testEventsList.single.scheduleResponses['second'], isNull);
+    await _tapBandRoom(tester, find.text('NO'));
+    await _tapBandRoom(tester, find.text('Save RSVP'));
+    final saved = service.testEventsList.single;
+    expect(saved.responses['member_1']?.status, 'Yes');
+    expect(saved.scheduleResponses['first']?['member_1']?.status, 'Yes');
+    expect(saved.scheduleResponses['second']?['member_1']?.status, 'No');
+    expect(service.updatedResponses, hasLength(1));
+  });
+
   testWidgets('Events keeps unanswered and answered RSVPs after save, failure and reload', (tester) async {
     final now = DateTime.now();
     final updates = StreamController<List<BandEvent>>.broadcast();

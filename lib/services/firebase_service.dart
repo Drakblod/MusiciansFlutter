@@ -2926,9 +2926,14 @@ class FirebaseService {
     StreamSubscription<User?>? authSub;
     Object? base,own;
     bool activeMember=false;
+    var baseReady = false;
+    var ownReady = false;
     void emit(){
       if(controller.isClosed)return;
       if(currentUserId!=uid || !activeMember){controller.add([]);return;}
+      // The shared rows omit RSVPs. Wait for the private snapshot, including
+      // a confirmed empty snapshot, before interpreting a missing response.
+      if (!baseReady || !ownReady) return;
       final result=<BandEvent>[];
       final ownMap=own is Map ? own as Map : const {};
       if (base is Map) {
@@ -2951,11 +2956,27 @@ class FirebaseService {
         if(!controller.isClosed){controller.add([]);controller.addError(error);}
       });
       memberSub=_dbRef('bandMemberEvents/$bandId').onValue.listen((event){
-        base=event.snapshot.value;emit();
-      },onError:(Object error){controller.add([]);controller.addError(error);});
+        base = event.snapshot.value;
+        baseReady = true;
+        emit();
+      }, onError: (Object error) {
+        baseReady = false;
+        if (!controller.isClosed) {
+          controller.add([]);
+          controller.addError(error);
+        }
+      });
       userSub=_dbRef('userEventReadModels/$uid/$bandId').onValue.listen((event){
-        own=event.snapshot.value;emit();
-      },onError:(Object error){controller.add([]);controller.addError(error);});
+        own = event.snapshot.value;
+        ownReady = true;
+        emit();
+      }, onError: (Object error) {
+        ownReady = false;
+        if (!controller.isClosed) {
+          controller.add([]);
+          controller.addError(error);
+        }
+      });
       authSub=_auth.authStateChanges().listen((user){
         if(user?.uid!=uid && !controller.isClosed)controller.add([]);
       });

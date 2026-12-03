@@ -84,6 +84,11 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
 
   int get _nowMs => (widget.clock ?? DateTime.now)().millisecondsSinceEpoch;
 
+  int? get _remainingMs {
+    final deadline = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(widget.event);
+    return deadline == null ? null : deadline - _nowMs;
+  }
+
   // Receipt state
   bool _isReceiptState = false;
   String? _submittedStatus;
@@ -117,12 +122,10 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
 
   void _scheduleDeadlineRefresh() {
     _deadlineTimer?.cancel();
-    final deadlineMs = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(widget.event);
-    if (deadlineMs == null) return;
-    final remainingMs = deadlineMs - _nowMs;
-    if (remainingMs <= 0) return;
+    final remainingMs = _remainingMs;
+    if (remainingMs == null || remainingMs <= 0) return;
     final delay = Duration(milliseconds: remainingMs);
-    const maxDelay = Duration(days: 1);
+    const maxDelay = Duration(minutes: 1);
     _deadlineTimer = Timer(delay > maxDelay ? maxDelay : delay, _refreshDeadline);
   }
 
@@ -199,20 +202,14 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     }
   }
 
-  int _getCount(String targetStatus) {
-    int count = 0;
-    widget.event.responses.forEach((key, resp) {
-      if (resp.status.toLowerCase() == targetStatus.toLowerCase()) {
-        count++;
-      }
-    });
-    // Dynamically adjust count if user selects in real time locally
-    final initialResp = widget.event.responses[widget.currentUserId]?.status;
-    if (_selectedStatus != null && _selectedStatus != initialResp) {
-      if (initialResp?.toLowerCase() == targetStatus.toLowerCase()) count--;
-      if (_selectedStatus?.toLowerCase() == targetStatus.toLowerCase()) count++;
-    }
-    return count < 0 ? 0 : count;
+  String _formatRemainingTime(int remainingMs) {
+    final remaining = Duration(milliseconds: remainingMs);
+    if (remaining.inMinutes == 0) return 'Less than 1 min';
+    final hours = remaining.inHours;
+    final minutes = remaining.inMinutes.remainder(60);
+    if (hours == 0) return '${minutes}m';
+    if (minutes == 0) return '${hours}h';
+    return '${hours}h ${minutes}m';
   }
 
   String? get _overviewBandName =>
@@ -334,14 +331,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   }
 
   Widget _buildPromptContent() {
-    final yesCount = _getCount('Yes');
-    final noCount = _getCount('No');
-    final uncertainCount = _getCount('Uncertain');
-
-    final timeLeftHours = RsvpDeadlineUtils.calculateRemainingRsvpHours(
-      widget.event,
-      nowMs: _nowMs,
-    );
+    final remainingMs = _remainingMs;
     final dateFormatted = _formatEventDate();
     final bandName = _overviewBandName;
 
@@ -363,7 +353,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Reminder header text
-          timeLeftHours != null && timeLeftHours > 0
+          remainingMs != null && remainingMs > 0
               ? RichText(
                   textAlign: TextAlign.center,
                   text: TextSpan(
@@ -373,9 +363,9 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                       fontWeight: FontWeight.w600,
                     ),
                     children: [
-                      const TextSpan(text: 'REMINDER(24h) Time left for your answer: '),
+                      const TextSpan(text: 'Time left for your answer: '),
                       TextSpan(
-                        text: '($timeLeftHours)h',
+                        text: _formatRemainingTime(remainingMs),
                         style: GoogleFonts.inter(
                           fontSize: 14,
                           color: const Color(0xFFE53935),
@@ -386,7 +376,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                   ),
                 )
               : Text(
-                  timeLeftHours == 0
+                  remainingMs != null
                       ? 'Response deadline passed'
                       : 'Response requested — no automatic deadline.',
                   textAlign: TextAlign.center,
@@ -458,9 +448,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                 // YES Button
                 _buildRsvpButton(
                   label: 'YES',
-                  count: yesCount,
                   bgColor: const Color(0xFF2ECC71),
-                  statusKey: 'Yes',
                   isSelected: _selectedStatus?.toLowerCase() == 'yes',
                   onTap: () {
                     setState(() => _showUncertainInput = false);
@@ -472,9 +460,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                 // NO Button
                 _buildRsvpButton(
                   label: 'NO',
-                  count: noCount,
                   bgColor: const Color(0xFFE74C3C),
-                  statusKey: 'No',
                   isSelected: _selectedStatus?.toLowerCase() == 'no',
                   onTap: () {
                     setState(() => _showUncertainInput = false);
@@ -486,9 +472,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                 // UNCERTAIN Button
                 _buildRsvpButton(
                   label: 'UNCERTAIN',
-                  count: uncertainCount,
                   bgColor: const Color(0xFF7F8C8D),
-                  statusKey: 'Uncertain',
                   isSelected: _showUncertainInput ||
                       _selectedStatus?.toLowerCase() == 'uncertain' ||
                       _selectedStatus?.toLowerCase() == 'maybe',
@@ -980,9 +964,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
 
   Widget _buildRsvpButton({
     required String label,
-    required int count,
     required Color bgColor,
-    required String statusKey,
     required bool isSelected,
     required VoidCallback onTap,
   }) {
@@ -1010,27 +992,13 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
             fit: BoxFit.scaleDown,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    label,
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    '($count)',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white70,
-                    ),
-                  ),
-                ],
+              child: Text(
+                label,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
               ),
             ),
           ),
