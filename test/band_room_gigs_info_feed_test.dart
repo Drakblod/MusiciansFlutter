@@ -5,6 +5,7 @@ import 'support/bounded_ui_pump.dart';
 import 'package:musicians_flutter/utils/band_membership_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:provider/provider.dart';
@@ -44,7 +45,7 @@ class MockGigsInfoFirebaseService extends FirebaseService {
   @override
   bool get isLoggedIn => true;
   @override
-  String? get currentUserId => 'leader_1';
+  String get currentUserId => userId;
   @override
   Future<void> initializePushNotifications() async {}
 
@@ -52,8 +53,10 @@ class MockGigsInfoFirebaseService extends FirebaseService {
   Future<Map<String, String>> getUserBandsAsync(String userId) async => {'band_feed_test': 'Rock Band'};
 
   @override
-  Future<String?> getUserBandRoleAsync(String bandId, String userId) async => 'Leader';
+  Future<String?> getUserBandRoleAsync(String bandId, String userId) async => role;
 
+  String userId = 'leader_1';
+  String role = 'Leader';
   BandEvent? testEvent;
   List<BandEvent> testEventsList = [];
   List<BandMember> testMembers = [];
@@ -118,6 +121,40 @@ class MockGigsInfoFirebaseService extends FirebaseService {
   }
 
   @override
+  Future<void> updateScheduleItemResponseAsync(
+    String bandId,
+    String eventId,
+    String scheduleItemId,
+    String userId,
+    String status, {
+    String? uncertainReason,
+  }) async {
+    testEventsList = [
+      for (final event in testEventsList)
+        if (event.id == eventId && bandId == 'band_feed_test')
+          BandEvent.fromJson({
+            ...event.toJson(),
+            'ScheduleResponses': {
+              ...?event.toJson()['ScheduleResponses'] as Map?,
+              scheduleItemId: {
+                for (final entry in
+                    (event.scheduleResponses[scheduleItemId] ?? {}).entries)
+                  entry.key: entry.value.toJson(),
+                userId: EventResponse(
+                  status: status,
+                  timestamp: DateTime.now(),
+                  uncertainReason: uncertainReason,
+                ).toJson(),
+              },
+            },
+          }, eventId)
+        else
+          event,
+    ];
+    eventUpdates?.add(testEventsList);
+  }
+
+  @override
   Stream<List<EventRoom>> subscribeToBandEventRooms(String bandId) {
     return Stream.value([]);
   }
@@ -142,7 +179,7 @@ class MockGigsInfoFirebaseService extends FirebaseService {
     return Band(
       id: bandId,
       name: 'Rock Band',
-      membersBand: {'leader_1': BandMember(userId: 'leader_1', role: 'Leader')},
+      membersBand: {userId: BandMember(userId: userId, role: role)},
       description: 'Test Band',
     );
   }
@@ -191,11 +228,11 @@ class MockGigsInfoAppState extends AppState {
   String? get activeBandName => 'Rock Band';
 
   @override
-  String? get currentUserId => 'leader_1';
+  String? get currentUserId => mockFirebase.currentUserId;
 
   @override
   UserProfile? get currentUserProfile => UserProfile(
-        userId: 'leader_1',
+        userId: mockFirebase.currentUserId,
         displayName: 'Leader Musician',
       );
 }
@@ -388,6 +425,185 @@ void main() {
     expect(find.text('Other'), findsNothing);
   });
 
+  for (final (scenario, itemCount, differentDays) in [
+    ('one performance', 1, false),
+    ('two performances on the same day', 2, false),
+    ('two performances on different days', 2, true),
+    ('legacy event with no schedule', 0, false),
+  ]) {
+    testWidgets('Member Events summary, details and saved RSVP: $scenario',
+        (tester) async {
+      final now = DateTime.now();
+      final day = DateTime(now.year, now.month + 1, 8);
+      final nextDay = DateTime(day.year, day.month, day.day + 2);
+      final secondDay = differentDays ? nextDay : day;
+      final mainStart = itemCount == 0 ? day : day.subtract(const Duration(days: 1));
+      final mainEnd = itemCount == 0 ? day : nextDay;
+      final iso = DateFormat('yyyy-MM-dd');
+      final date = DateFormat('MMMM d, yyyy').format(day);
+      final expected = switch (itemCount) {
+        0 => '$date, 00:00–02:00',
+        1 => '$date, 19:00–21:00',
+        _ when differentDays =>
+          '${DateFormat('MMMM d').format(day)}–${nextDay.day}, ${day.year}',
+        _ => date,
+      };
+      final fixture = BandEvent(
+        id: 'recipient-event',
+        title: 'Winter programme',
+        eventType: 'Concert',
+        description: 'Saved main event description',
+        location: 'Main venue address',
+        startDateTime: '${iso.format(mainStart)}T00:00:00',
+        endDateTime: '${iso.format(mainEnd)}T02:00:00',
+        additionalNotes: '',
+        createdBy: 'leader_1',
+        createdAt: now.millisecondsSinceEpoch,
+        updatedAt: now.millisecondsSinceEpoch,
+        requireResponse: true,
+        rsvpDeadline: now.add(const Duration(days: 1)).millisecondsSinceEpoch,
+        rehearsals: [
+          if (itemCount > 0)
+            EventRehearsal(
+              id: 'first-set',
+              title: 'Evening set',
+              date: iso.format(day),
+              startTime: '19:00',
+              endTime: '21:00',
+              description: 'First set description',
+            ),
+          if (itemCount > 1)
+            EventRehearsal(
+              id: 'second-set',
+              title: 'Second set',
+              date: iso.format(secondDay),
+              startTime: '17:00',
+              endTime: '18:30',
+              description: 'Second set description',
+            ),
+        ],
+      );
+      final updates = StreamController<List<BandEvent>>.broadcast();
+      addTearDown(updates.close);
+      final service = MockGigsInfoFirebaseService()
+        ..userId = 'member_1'
+        ..role = 'Member'
+        ..eventUpdates = updates
+        ..testEventsList = [fixture];
+      await _mountBandRoom(tester, service, size: const Size(430, 1120));
+      if (itemCount > 1) {
+        expect(find.descendant(
+          of: find.byType(RsvpReminderDialog),
+          matching: find.text('Rock Band'),
+        ), findsOneWidget);
+      }
+      await _dismissReminder(tester);
+      await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+
+      final title = find.text('”Winter programme”');
+      expect(find.text(expected), findsOneWidget);
+      expect(title, findsOneWidget);
+      expect(find.text('Saved main event description'), findsNothing);
+      expect(find.text('First set description'), findsNothing);
+      expect(find.text('Second set description'), findsNothing);
+      if (itemCount > 1) {
+        expect(find.text('Rock Band'), findsWidgets);
+        expect(find.text('Concert'), findsNothing);
+        expect(find.text('Main venue address'), findsNothing);
+        expect(find.textContaining(RegExp(r'00:00|19:00|17:00')), findsNothing);
+      }
+
+      await _tapBandRoom(tester, find.text('Event Details'));
+      expect(find.text(expected), findsOneWidget);
+      if (itemCount > 0) {
+        expect(find.text('FULL EVENT DESCRIPTION'), findsNothing);
+        expect(find.text('Saved main event description'), findsNothing);
+        expect(find.text('First set description'), findsOneWidget);
+        expect(find.text('${DateFormat('EEEE, MMMM d, yyyy').format(day)} • 19:00 - 21:00'), findsOneWidget);
+        if (itemCount > 1) {
+          expect(find.text('Second set description'), findsOneWidget);
+          expect(find.text('${DateFormat('EEEE, MMMM d, yyyy').format(secondDay)} • 17:00 - 18:30'), findsOneWidget);
+        }
+      } else {
+        expect(find.text('Saved main event description'), findsOneWidget);
+      }
+
+      await _tapBandRoom(tester, find.text('YES'));
+      await _tapBandRoom(tester, find.text('Save RSVP'));
+      expect(find.text('RSVP saved: Yes'), findsOneWidget);
+      final saved = service.testEventsList.single;
+      expect(saved.description, fixture.description);
+      expect(
+        saved.rehearsals.map((item) => item.description),
+        fixture.rehearsals.map((item) => item.description),
+      );
+      if (itemCount == 0) {
+        expect(saved.responses['member_1']?.status, 'Yes');
+      } else {
+        expect(saved.scheduleResponses['first-set']?['member_1']?.status, 'Yes');
+        expect(saved.scheduleResponses['second-set'], isNull);
+        expect(saved.responses['member_1'], isNull);
+      }
+
+      Navigator.of(tester.element(find.byType(EventDetailsPage))).pop();
+      await pumpUiTransitions(tester);
+      await _tapBandRoom(tester, find.text('Event Details'));
+      final reopened = tester.widget<EventDetailsPage>(find.byType(EventDetailsPage));
+      expect(reopened.eventId, 'recipient-event');
+      if (itemCount > 0) {
+        final item = find.ancestor(
+          of: find.text('Evening set'),
+          matching: find.byType(InkWell),
+        ).first;
+        expect(find.descendant(of: item, matching: find.text('YES')), findsOneWidget);
+      } else {
+        final saveButton = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Save RSVP'),
+        );
+        expect(saveButton.onPressed, isNotNull);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Event Details shows performances without RSVP controls when no response is required',
+      (tester) async {
+    final now = DateTime.now();
+    final day = now.add(const Duration(days: 2));
+    const description = 'Soundcheck at the venue.\nUse the stage entrance.\nMeet the sound engineer at the desk.';
+    final service = MockGigsInfoFirebaseService()
+      ..userId = 'member_1'
+      ..role = 'Member'
+      ..testEvent = _event(
+        now,
+        'read-only-event',
+        'Soundcheck programme',
+        2,
+        requireResponse: false,
+        rehearsals: [
+          EventRehearsal(
+            id: 'check',
+            title: 'Soundcheck',
+            date: DateFormat('yyyy-MM-dd').format(day),
+            startTime: '16:00',
+            endTime: '17:00',
+            description: description,
+          ),
+        ],
+      );
+    await _mountBandRoom(tester, service, size: const Size(430, 1120));
+    expect(find.byType(RsvpReminderDialog), findsNothing);
+    await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+    await _tapBandRoom(tester, find.text('UPCOMING (Finalized)'));
+    await _tapBandRoom(tester, find.text('Event Details'));
+
+    expect(find.text('FULL EVENT DESCRIPTION'), findsNothing);
+    expect(find.textContaining('16:00 - 17:00'), findsOneWidget);
+    expect(tester.widget<Text>(find.text(description)).maxLines, isNull);
+    expect(find.text('Unanswered'), findsNothing);
+    expect(find.text('Save RSVP'), findsNothing);
+  });
+
   testWidgets('Events keeps unanswered and answered RSVPs after save, failure and reload', (tester) async {
     final now = DateTime.now();
     final updates = StreamController<List<BandEvent>>.broadcast();
@@ -477,6 +693,7 @@ BandEvent _event(
   String title,
   int days, {
   bool requireResponse = true,
+  List<EventRehearsal> rehearsals = const [],
   Map<String, EventResponse> responses = const {},
   int? rsvpDeadline,
 }) {
@@ -494,6 +711,7 @@ BandEvent _event(
     createdAt: now.millisecondsSinceEpoch,
     updatedAt: now.millisecondsSinceEpoch,
     requireResponse: requireResponse,
+    rehearsals: rehearsals,
     rsvpDeadline: rsvpDeadline,
     responses: responses,
   );
@@ -503,8 +721,9 @@ Future<void> _mountBandRoom(
   WidgetTester tester,
   MockGigsInfoFirebaseService service, {
   DateTime Function()? clock,
+  Size size = const Size(1200, 2400),
 }) async {
-  tester.view.physicalSize = const Size(1200, 2400);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);

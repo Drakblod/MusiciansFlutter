@@ -68,14 +68,16 @@ void main() {
     String id = 'evt_100',
     String title = 'Summer Festival Gig',
     String location = 'Stockholm Stage',
+    String description = 'Main festival stage performance',
     String startDateTime = '2026-09-20T19:00:00Z',
+    List<EventRehearsal> rehearsals = const [],
     Map<String, EventResponse> responses = const {},
     int? rsvpDeadline,
   }) {
     return BandEvent(
       id: id,
       title: title,
-      description: 'Main festival stage performance',
+      description: description,
       eventType: 'Concert',
       location: location,
       startDateTime: startDateTime,
@@ -86,6 +88,7 @@ void main() {
       updatedAt: DateTime.now().millisecondsSinceEpoch,
       requireResponse: true,
       rsvpDeadline: rsvpDeadline,
+      rehearsals: rehearsals,
       responses: responses,
     );
   }
@@ -105,6 +108,7 @@ void main() {
           body: RsvpReminderDialog(
             event: event,
             bandId: bandId,
+            bandName: 'Demo Band',
             currentUserId: currentUserId,
             onResponded: onResponded,
             clock: clock,
@@ -115,6 +119,84 @@ void main() {
   }
 
   group('RsvpReminderDialog Tests', () {
+    final gig = EventRehearsal(
+      id: 'gig',
+      date: '2026-12-08',
+      startTime: '19:00',
+      endTime: '21:00',
+    );
+    final soundcheck = EventRehearsal(
+      id: 'soundcheck',
+      date: '2026-12-08',
+      startTime: '17:30',
+      endTime: '18:30',
+    );
+    final encore = EventRehearsal(
+      id: 'encore',
+      date: '2026-12-10',
+      startTime: '17:30',
+      endTime: '20:00',
+    );
+
+    for (final (scenario, schedule, expected) in [
+      ('one item', [gig], 'December 8, 2026, 19:00–21:00'),
+      ('two items on the same day', [gig, soundcheck], 'December 8, 2026'),
+      ('two items on different days', [encore, gig], 'December 8–10, 2026'),
+      ('legacy midnight', <EventRehearsal>[], 'Tuesday 8 December, 00:00'),
+    ]) {
+      testWidgets('Date and time in prompt and receipt: $scenario', (tester) async {
+        final firebase = MockRsvpFirebaseService();
+        await tester.pumpWidget(createTestWidget(
+          event: createTestEvent(
+            startDateTime: '2026-12-08T00:00:00',
+            rehearsals: schedule,
+            rsvpDeadline: DateTime(2026, 12, 7).millisecondsSinceEpoch,
+          ),
+          mockFirebase: firebase,
+          clock: () => DateTime(2026, 12, 6),
+        ));
+        await tester.pumpAndSettle();
+
+        void expectOverview() {
+          expect(find.text(expected), findsOneWidget);
+          expect(find.text('Summer Festival Gig'), findsOneWidget);
+          expect(find.text('Main festival stage performance'), findsNothing);
+          if (schedule.length > 1) {
+            expect(find.text('Demo Band'), findsOneWidget);
+            expect(find.text('Stockholm Stage'), findsNothing);
+            expect(find.byWidgetPredicate((widget) {
+              if (widget is! Text || widget.data == null) return false;
+              final label = widget.data!;
+              return !label.startsWith('Recorded:') &&
+                  RegExp(r'00:00|19:00|17:30').hasMatch(label);
+            }), findsNothing);
+          }
+        }
+
+        expectOverview();
+        expect(find.text('RSVP RECEIPT'), findsNothing);
+        await tester.tap(find.text('YES'));
+        await tester.pumpAndSettle();
+
+        expect(firebase.lastStatus, 'Yes');
+        expect(firebase.lastEventId, 'evt_100');
+        expect(firebase.lastUserId, 'user_me');
+        expect(find.text('RSVP RECEIPT'), findsOneWidget);
+        expectOverview();
+      });
+    }
+
+    testWidgets('A single performance keeps its available location fallback',
+        (tester) async {
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(description: '', rehearsals: [gig]),
+        mockFirebase: MockRsvpFirebaseService(),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Stockholm Stage'), findsOneWidget);
+      expect(find.text('December 8, 2026, 19:00–21:00'), findsOneWidget);
+    });
+
     testWidgets('An open reminder switches to the expired label at its deadline', (tester) async {
       final deadline = DateTime.utc(2026, 9, 18, 12);
       var now = deadline.subtract(const Duration(milliseconds: 1));

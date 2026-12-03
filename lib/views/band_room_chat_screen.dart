@@ -116,6 +116,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
               context: context,
               event: event,
               bandId: _activeBand?.id ?? '',
+              bandName: _activeBand?.name,
               currentUserId: userId,
               clock: widget.clock,
             );

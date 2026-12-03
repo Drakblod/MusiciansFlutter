@@ -795,7 +795,7 @@ void main() {
       expect(find.text('ATTENDANCE RESPONSES'), findsOneWidget);
     });
 
-    testWidgets('17. ManageEventsScreen displays upper Part Event badge and restricts edit action to current Leader/Admin authority', (tester) async {
+    testWidgets('17. ManageEventsScreen shows a compact member summary and restricts edit action to current Leader/Admin authority', (tester) async {
       tester.view.physicalSize = const Size(1200, 3000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -848,9 +848,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
 
-      // 3 Part Event badge removed per OCT-SPRINT-01, eventType shown
+      expect(find.text('Test Band'), findsOneWidget);
+      expect(find.text('”Three Part Gig”'), findsOneWidget);
+      expect(find.text(formatMainEventDateRange(futureDate, futureDate)), findsOneWidget);
       expect(find.text('3 Part Event'), findsNothing);
-      expect(find.text('Concert'), findsOneWidget);
+      expect(find.text('Concert'), findsNothing);
+      expect(find.text('Arena'), findsNothing);
+      expect(find.text('Multi-part event'), findsNothing);
       expect(find.textContaining('Sessions attached'), findsNothing);
 
       // Popup menu for non-creator should NOT have 'Edit Event'
@@ -875,6 +879,9 @@ void main() {
 
       final popupBtnCreator = find.byIcon(Icons.more_vert);
       expect(popupBtnCreator, findsOneWidget);
+      expect(find.text('Concert'), findsOneWidget);
+      expect(find.text('Arena'), findsOneWidget);
+      expect(find.text('Multi-part event'), findsOneWidget);
       await tester.tap(popupBtnCreator);
       await pumpUiTransitions(tester);
       expect(find.text('Edit Event'), findsOneWidget);

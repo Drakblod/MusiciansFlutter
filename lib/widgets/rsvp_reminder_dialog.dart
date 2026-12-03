@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../models/band_event.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/date_parser.dart';
 import '../utils/rsvp_deadline_utils.dart';
 import 'animated_tap_detector.dart';
 
@@ -14,6 +15,7 @@ import 'animated_tap_detector.dart';
 class RsvpReminderDialog extends StatefulWidget {
   final BandEvent event;
   final String bandId;
+  final String? bandName;
   final String currentUserId;
   final VoidCallback? onResponded;
   final DateTime Function()? clock;
@@ -23,6 +25,7 @@ class RsvpReminderDialog extends StatefulWidget {
     required this.event,
     required this.bandId,
     required this.currentUserId,
+    this.bandName,
     this.onResponded,
     this.clock,
   });
@@ -32,6 +35,7 @@ class RsvpReminderDialog extends StatefulWidget {
     required BandEvent event,
     required String bandId,
     required String currentUserId,
+    String? bandName,
     VoidCallback? onResponded,
     DateTime Function()? clock,
   }) {
@@ -45,6 +49,7 @@ class RsvpReminderDialog extends StatefulWidget {
         return RsvpReminderDialog(
           event: event,
           bandId: bandId,
+          bandName: bandName,
           currentUserId: currentUserId,
           onResponded: onResponded,
           clock: clock,
@@ -210,7 +215,15 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     return count < 0 ? 0 : count;
   }
 
-  String _formatEventDate(String dateIso) {
+  String? get _overviewBandName =>
+      widget.event.rehearsals.length > 1 ? widget.bandName : null;
+
+  String _formatEventDate() {
+    if (widget.event.rehearsals.isNotEmpty) {
+      return formatBandEventRsvpDate(widget.event);
+    }
+
+    final dateIso = widget.event.startDateTime;
     final dt = DateTime.tryParse(dateIso)?.toLocal();
     if (dt == null) return dateIso;
     try {
@@ -329,7 +342,8 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
       widget.event,
       nowMs: _nowMs,
     );
-    final dateFormatted = _formatEventDate(widget.event.startDateTime);
+    final dateFormatted = _formatEventDate();
+    final bandName = _overviewBandName;
 
     return Container(
       width: double.infinity,
@@ -384,6 +398,13 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                 ),
           const SizedBox(height: 14),
 
+          if (bandName != null && bandName.isNotEmpty)
+            Text(
+              bandName,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(fontSize: 13, color: Colors.black87),
+            ),
+
           // Event Title
           Text(
             widget.event.title,
@@ -406,21 +427,18 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
               fontWeight: FontWeight.w500,
             ),
           ),
-          const SizedBox(height: 4),
-
-          // Subtitle / Location / Info
-          Text(
-            widget.event.description.isNotEmpty
-                ? widget.event.description
-                : (widget.event.location.isNotEmpty ? widget.event.location : 'info..'),
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              color: Colors.black54,
+          if (widget.event.rehearsals.length <= 1 &&
+              widget.event.description.isEmpty &&
+              widget.event.location.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              widget.event.location,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(fontSize: 13, color: Colors.black54),
             ),
-          ),
+          ],
           const SizedBox(height: 20),
 
           if (_isSubmitting)
@@ -647,7 +665,8 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
             ? 'Your decline has been recorded.'
             : 'Your tentative status has been noted.');
 
-    final dateFormatted = _formatEventDate(widget.event.startDateTime);
+    final dateFormatted = _formatEventDate();
+    final bandName = _overviewBandName;
     final recordedTimeStr = _submittedAt != null
         ? DateFormat('yyyy-MM-dd HH:mm').format(_submittedAt!)
         : DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
@@ -828,6 +847,11 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (bandName != null && bandName.isNotEmpty)
+                  Text(
+                    bandName,
+                    style: GoogleFonts.inter(fontSize: 12, color: Colors.black87),
+                  ),
                 Text(
                   widget.event.title,
                   style: GoogleFonts.outfit(
@@ -857,7 +881,8 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                     ),
                   ],
                 ),
-                if (widget.event.location.isNotEmpty) ...[
+                if (widget.event.rehearsals.length <= 1 &&
+                    widget.event.location.isNotEmpty) ...[
                   const SizedBox(height: 3),
                   Row(
                     children: [

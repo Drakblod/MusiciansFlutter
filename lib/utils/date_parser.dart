@@ -104,3 +104,40 @@ String formatBandEventDateRange(BandEvent event) {
 
   return formatMainEventDateRange(start, end);
 }
+
+/// Formats the schedule's dates and, for one item, its saved time range.
+/// Legacy events use their own stored date and time.
+String formatBandEventRsvpDate(BandEvent event) {
+  final schedule = event.rehearsals;
+  if (schedule.isEmpty) {
+    final start = DateTime.tryParse(event.startDateTime)?.toLocal();
+    final end = DateTime.tryParse(event.endDateTime)?.toLocal();
+    if (start == null) return formatMainEventDateRange(null, end);
+
+    final dateTime = DateFormat('MMMM d, yyyy, HH:mm');
+    final startLabel = dateTime.format(start);
+    if (end == null) return startLabel;
+    if (start.year == end.year &&
+        start.month == end.month &&
+        start.day == end.day) {
+      return '$startLabel–${DateFormat.Hm().format(end)}';
+    }
+    return '$startLabel – ${dateTime.format(end)}';
+  }
+
+  final dates = schedule
+      .map((item) => DateTime.tryParse(item.date))
+      .whereType<DateTime>()
+      .toList()
+    ..sort();
+  final date = dates.isEmpty
+      ? formatBandEventDateRange(event)
+      : formatMainEventDateRange(dates.first, dates.last);
+  if (schedule.length != 1) return date;
+
+  final start = schedule.single.startTime.trim();
+  final end = schedule.single.endTime.trim();
+  if (start.isEmpty || end.isEmpty) return date;
+  final times = '$start–$end';
+  return date.isEmpty ? times : '$date, $times';
+}

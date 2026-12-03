@@ -617,10 +617,18 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
     required bool isAuthorized,
     required EventTabType tabType,
   }) {
-    final String timeOrDateStr = formatBandEventDateRange(event);
+    final isRecipientRsvpOverview =
+        !isAuthorized && tabType == EventTabType.newEvents;
+    final timeOrDateStr = isRecipientRsvpOverview
+        ? formatBandEventRsvpDate(event)
+        : formatBandEventDateRange(event);
+    final showEventMetadata =
+        !isRecipientRsvpOverview || event.rehearsals.length <= 1;
 
     final sessionType = event.eventType.isNotEmpty ? event.eventType : 'Event';
-    final iconData = _getEventTypeIcon(sessionType);
+    final iconData = showEventMetadata
+        ? _getEventTypeIcon(sessionType)
+        : Icons.event;
 
     final appState = Provider.of<AppState>(context, listen: false);
     final canEdit = isAuthorized;
@@ -708,7 +716,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (sessionType.isNotEmpty && sessionType.toLowerCase() != 'event') ...[
+                          if (showEventMetadata && sessionType.toLowerCase() != 'event') ...[
                             const SizedBox(height: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -808,7 +816,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                         ),
                       ],
                     ),
-                    if (event.location.isNotEmpty) ...[
+                    if (showEventMetadata && event.location.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Row(
                         children: [
@@ -827,7 +835,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                         ],
                       ),
                     ],
-                    if (event.description.isNotEmpty) ...[
+                    if (!isRecipientRsvpOverview && event.description.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,

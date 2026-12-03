@@ -592,7 +592,8 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final currentUserId = appState.currentUserId;
 
     final scheduleItems = _buildScheduleItems(event, currentUserId);
-    final hasMultipleEvents = event.rehearsals.isNotEmpty;
+    final hasSchedule = event.rehearsals.isNotEmpty;
+    final canReplyToSchedule = event.requireResponse && !isRsvpDisabled;
 
     final allEventsAnswered = scheduleItems.every(
       (item) => classifyEventResponse(item.status) != EventResponseStatus.noAnswer,
@@ -727,7 +728,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          formatBandEventDateRange(event),
+                          formatBandEventRsvpDate(event),
                           style: GoogleFonts.inter(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -757,7 +758,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                     if (event.locationPrecision.trim().toLowerCase() != 'city')
                       OpenEventAddressButton.forLocation(address: event.location),
                   ],
-                  if (event.description.isNotEmpty) ...[
+                  if (!hasSchedule && event.description.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     const Divider(height: 1, color: Color(0xFF2E2A4E)),
                     const SizedBox(height: 12),
@@ -838,9 +839,9 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
               ),
             ),
 
-            // RSVP Section (If requireResponse is true)
-            if (event.requireResponse) ...[
-              if (!hasMultipleEvents) ...[
+            // Schedule and RSVP
+            if (hasSchedule || event.requireResponse) ...[
+              if (!hasSchedule) ...[
                 // Single-Event Direct RSVP Controls
                 Builder(builder: (context) {
                   final item = scheduleItems[0];
@@ -1062,7 +1063,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 }),
               ] else ...[
                 // Warning banner if RSVP response is needed
-                if (!allEventsAnswered && !isEventPast && !event.isLocked) ...[
+                if (!allEventsAnswered && canReplyToSchedule) ...[
                   Container(
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1093,7 +1094,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 // Sequential RSVP Cards for Each Event in Schedule
                 ...List.generate(scheduleItems.length, (index) {
                   final item = scheduleItems[index];
-                  final isExpanded = _expandedEventIndex == index;
+                  final isExpanded = event.requireResponse && _expandedEventIndex == index;
                   final isSaving = _savingIndices.contains(index);
 
                   final savedStatusEnum = classifyEventResponse(item.status);
@@ -1128,7 +1129,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                         // Card Header (Always visible, tap to toggle when unlocked)
                         InkWell(
                           borderRadius: BorderRadius.circular(14),
-                          onTap: isRsvpDisabled
+                          onTap: !canReplyToSchedule
                               ? null
                               : () {
                                   setState(() {
@@ -1189,8 +1190,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                             fontSize: 11.5,
                                             color: Colors.white70,
                                           ),
-                                          maxLines: isExpanded ? null : 2,
-                                          overflow: isExpanded ? null : TextOverflow.ellipsis,
                                         ),
                                       ],
                                       const SizedBox(height: 4),
@@ -1223,30 +1222,30 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                     ],
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-
-                                // Saved Status Badge / Toggle Indicator
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    _buildSavedStatusBadge(savedStatusEnum),
-                                    if (!isRsvpDisabled) ...[
-                                      const SizedBox(height: 6),
-                                      Icon(
-                                        isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                                        size: 18,
-                                        color: AppTheme.textSecondary,
-                                      ),
+                                if (event.requireResponse) ...[
+                                  const SizedBox(width: 8),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      _buildSavedStatusBadge(savedStatusEnum),
+                                      if (canReplyToSchedule) ...[
+                                        const SizedBox(height: 6),
+                                        Icon(
+                                          isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                                          size: 18,
+                                          color: AppTheme.textSecondary,
+                                        ),
+                                      ],
                                     ],
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
                         ),
 
                         // Expanded RSVP Controls Area
-                        if (isExpanded && !isRsvpDisabled) ...[
+                        if (isExpanded && canReplyToSchedule) ...[
                           const Divider(height: 1, color: Color(0xFF2E2A4E)),
                           Padding(
                             padding: const EdgeInsets.all(14),
