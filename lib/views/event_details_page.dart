@@ -33,6 +33,8 @@ class _EventScheduleItemModel {
   final String? status;
   final String? comment;
 
+  String get displayType => type.toLowerCase() == 'gig' ? 'Event' : type;
+
   _EventScheduleItemModel({
     required this.sequenceIndex,
     required this.isMain,
@@ -728,7 +730,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                       legacyDetails.type.isNotEmpty &&
                       legacyDetails.type.toLowerCase() != 'event') ...[
                     const SizedBox(height: 12),
-                    Text('Event Type: ${legacyDetails.type}',
+                    Text('Event Type: ${legacyDetails.displayType}',
                         style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
                   ],
                   if (overviewDate.isNotEmpty) ...[
@@ -1172,7 +1174,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                       if (item.type.isNotEmpty) ...[
                                         const SizedBox(height: 4),
                                         Text(
-                                          'Event Type: ${item.type}',
+                                          'Event Type: ${item.displayType}',
                                           style: GoogleFonts.inter(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w600,

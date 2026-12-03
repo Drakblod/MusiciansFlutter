@@ -452,7 +452,7 @@ void main() {
       final fixture = BandEvent(
         id: 'recipient-event',
         title: 'Winter programme',
-        eventType: 'Concert',
+        eventType: itemCount == 0 ? 'Gig' : 'Festival',
         description: 'Saved main event description',
         location: 'Main venue address',
         startDateTime: '${iso.format(mainStart)}T00:00:00',
@@ -471,7 +471,7 @@ void main() {
               date: iso.format(day),
               startTime: '19:00',
               endTime: '21:00',
-              type: 'Show',
+              type: 'Gig',
               venue: 'Cedar Hall',
               location: 'Cedar Road 12',
               description: 'First set description',
@@ -483,7 +483,7 @@ void main() {
               date: iso.format(secondDay),
               startTime: '17:00',
               endTime: '18:30',
-              type: 'Rehearsal',
+              type: 'Concert',
               venue: 'Second Studio',
               location: 'Park Road 34',
               description: 'Second set description',
@@ -539,10 +539,11 @@ void main() {
         expect(find.text('FULL EVENT DESCRIPTION'), findsNothing);
         expect(find.text('Saved main event description'), findsNothing);
         expect(find.text('Main venue address'), findsNothing);
-        expect(find.text('Event Type: Concert'), findsNothing);
-        for (final (item, date) in [
-          (fixture.rehearsals.first, day),
-          if (itemCount > 1) (fixture.rehearsals.last, secondDay),
+        expect(find.text('Event Type: Festival'), findsNothing);
+        expect(find.text('Event Type: Gig'), findsNothing);
+        for (final (item, date, typeLabel) in [
+          (fixture.rehearsals.first, day, 'Event'),
+          if (itemCount > 1) (fixture.rehearsals.last, secondDay, 'Concert'),
         ]) {
           final card = find.ancestor(
             of: find.text(item.title),
@@ -551,7 +552,7 @@ void main() {
           final dateLabel = DateFormat('EEEE, MMMM d, yyyy').format(date);
           var previous = tester.getTopLeft(band).dy;
           for (final label in [
-            'Event Type: ${item.type}',
+            'Event Type: $typeLabel',
             'Date & Time: $dateLabel • ${item.startTime} - ${item.endTime}',
             'Venue: ${item.venue}',
             'Address: ${item.location}',
@@ -569,6 +570,7 @@ void main() {
           find.byType(OpenEventAddressButton),
         ).address, 'Cedar Road 12');
       } else {
+        expect(find.text('Event Type: Event'), findsOneWidget);
         expect(find.text('Date & Time: $expected'), findsOneWidget);
         expect(find.text('Saved main event description'), findsOneWidget);
       }
@@ -577,10 +579,15 @@ void main() {
       await _tapBandRoom(tester, find.text('Save RSVP'));
       expect(find.text('RSVP saved: Yes'), findsOneWidget);
       final saved = service.testEventsList.single;
+      expect(saved.eventType, fixture.eventType);
       expect(saved.description, fixture.description);
       expect(
         saved.rehearsals.map((item) => item.description),
         fixture.rehearsals.map((item) => item.description),
+      );
+      expect(
+        saved.rehearsals.map((item) => item.type),
+        fixture.rehearsals.map((item) => item.type),
       );
       if (itemCount == 0) {
         expect(saved.responses['member_1']?.status, 'Yes');
@@ -601,6 +608,10 @@ void main() {
           matching: find.byType(InkWell),
         ).first;
         expect(find.descendant(of: item, matching: find.text('YES')), findsOneWidget);
+        expect(find.descendant(
+          of: item,
+          matching: find.text('Event Type: Event'),
+        ), findsOneWidget);
       } else {
         final saveButton = tester.widget<ElevatedButton>(
           find.widgetWithText(ElevatedButton, 'Save RSVP'),
