@@ -383,7 +383,7 @@ void main() {
     });
 
     testWidgets('12. Gigs show Venue then Address and recruitment retains its city field', (tester) async {
-      await _pumpFindSubScreen(tester, appState);
+      await _pumpFindSubScreen(tester, appState, size: const Size(430, 2400));
 
       final venue = find.text('Venue');
       final address = find.text('Address');
@@ -393,6 +393,21 @@ void main() {
       expect(find.text('Name of Venue'), findsOneWidget);
       expect(find.text('Street No. Required'), findsOneWidget);
       expect(find.text('Location / Venue'), findsNothing);
+      final venueDecoration = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'Venue'),
+      ).decoration!;
+      final addressDecoration = tester.widget<TextField>(
+        find.descendant(
+          of: find.byType(LocationPickerField),
+          matching: find.byType(TextField),
+        ),
+      ).decoration!;
+      expect(venueDecoration.hintText, 'Name of Venue');
+      expect(addressDecoration.hintText, 'Street No. Required');
+      expect(venueDecoration.helperText, isNull);
+      expect(addressDecoration.helperText, isNull);
+      expect(venueDecoration.floatingLabelBehavior, FloatingLabelBehavior.always);
+      expect(addressDecoration.floatingLabelBehavior, FloatingLabelBehavior.always);
 
       // Switch to New Band Member
       await tester.tap(find.text('Substitute').first);
@@ -402,8 +417,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Location / Venue'), findsOneWidget);
+      expect(find.text('City / Country'), findsOneWidget);
+      expect(find.textContaining('Enter location'), findsNothing);
+      expect(find.text('Set on Map'), findsNothing);
+      expect(find.byTooltip('Confirm on Map'), findsNothing);
       expect(find.text('Street No. Required'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('13. Location hides embedded map confirmation when Map View is off', (tester) async {
@@ -430,18 +449,15 @@ void main() {
       final locPicker = tester.widget<LocationPickerField>(find.byType(LocationPickerField));
       expect(locPicker.effectiveCityOnly, isTrue);
 
-      final locationState = tester.state<LocationPickerFieldState>(find.byType(LocationPickerField));
-      locationState.confirmLocationForTesting(
-        const CanonicalLocation(
-          latitude: 59.329384,
-          longitude: 18.068612,
-          locationLabel: 'Stockholm, Sweden',
-          precision: LocationPrecision.city,
-          status: LocationResolutionStatus.resolved,
-        ),
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'City / Country'),
+        'Stockholm, Sweden',
       );
       await tester.pump();
+      await tester.tap(find.textContaining('Use approximate Stockholm centroid'));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Change on Map'), findsNothing);
 
       await tester.tap(find.text('PUBLISH NEW BAND MEMBER SEARCH'));
       await tester.pump();

@@ -20,10 +20,12 @@ class LocationPickerField extends StatefulWidget {
   final String hint;
   final String? hintText;
   final String? helperText;
+  final FloatingLabelBehavior floatingLabelBehavior;
   final bool cityOnly;
   final bool cityPrecisionOnly;
   final bool wrapCitySuggestion;
   final bool addressTextOnly;
+  final bool showMapConfirmation;
   final CanonicalLocation? initialLocation;
   final ValueChanged<CanonicalLocation>? onLocationChanged;
   final FormFieldValidator<String>? validator;
@@ -36,10 +38,12 @@ class LocationPickerField extends StatefulWidget {
     this.hint = 'e.g. Fasching, Kungsgatan 63, Stockholm',
     this.hintText,
     this.helperText,
+    this.floatingLabelBehavior = FloatingLabelBehavior.auto,
     this.cityOnly = false,
     this.cityPrecisionOnly = false,
     this.wrapCitySuggestion = false,
     this.addressTextOnly = false,
+    this.showMapConfirmation = true,
     this.initialLocation,
     this.onLocationChanged,
     this.validator,
@@ -107,6 +111,8 @@ class LocationPickerFieldState extends State<LocationPickerField> {
         _currentLocation = CanonicalLocation.unresolved(currentText);
       });
       widget.onLocationChanged?.call(_currentLocation!);
+    } else if (widget.effectiveCityOnly && !widget.showMapConfirmation) {
+      setState(() {});
     }
   }
 
@@ -287,6 +293,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
   @override
   Widget build(BuildContext context) {
     final hasCoords = _currentLocation != null && _currentLocation!.hasValidCoordinates;
+    final canUseMap = !widget.addressTextOnly && widget.showMapConfirmation;
     final knownCity = widget.addressTextOnly
         ? null
         : widget.resolver.resolveKnownCity(widget.controller.text);
@@ -299,6 +306,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
           style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
           decoration: InputDecoration(
             labelText: widget.label,
+            floatingLabelBehavior: widget.floatingLabelBehavior,
             hintText: widget.hintText ?? widget.hint,
             helperText: widget.helperText,
             labelStyle: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 13),
@@ -308,7 +316,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
               color: hasCoords ? AppTheme.success : AppTheme.primaryAccent,
               size: 20,
             ),
-            suffixIcon: widget.addressTextOnly ? null : IconButton(
+            suffixIcon: !canUseMap ? null : IconButton(
               icon: Icon(
                 hasCoords ? Icons.check_circle : Icons.map_outlined,
                 color: hasCoords ? AppTheme.success : AppTheme.primaryAccent,
@@ -371,7 +379,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
                   ],
                 ),
               ),
-              InkWell(
+              if (canUseMap) InkWell(
                 onTap: () => _openMapLocationPicker(context),
                 borderRadius: BorderRadius.circular(4),
                 child: Padding(
@@ -389,7 +397,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
               ),
             ],
           ),
-        ] else if (!widget.addressTextOnly) ...[
+        ] else if (canUseMap) ...[
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -423,29 +431,29 @@ class LocationPickerFieldState extends State<LocationPickerField> {
               ),
             ],
           ),
-          if (knownCity != null) ...[
-            const SizedBox(height: 4),
-            InkWell(
-              onTap: () => _useKnownCityCentroid(knownCity),
-              child: Row(
-                children: [
-                  const Icon(Icons.check_circle_outline, size: 12, color: AppTheme.secondaryAccent),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    flex: widget.wrapCitySuggestion ? 1 : 0,
-                    child: Text(
+        ],
+        if (!hasCoords && knownCity != null) ...[
+          const SizedBox(height: 4),
+          InkWell(
+            onTap: () => _useKnownCityCentroid(knownCity),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_outline, size: 12, color: AppTheme.secondaryAccent),
+                const SizedBox(width: 4),
+                Flexible(
+                  flex: widget.wrapCitySuggestion ? 1 : 0,
+                  child: Text(
                     'Use approximate ${knownCity.locationLabel} centroid (${knownCity.latitude!.toStringAsFixed(2)}, ${knownCity.longitude!.toStringAsFixed(2)})',
                     style: GoogleFonts.inter(
                       fontSize: 11,
                       color: AppTheme.secondaryAccent,
                       decoration: TextDecoration.underline,
                     ),
-                    ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ],
       ],
     );

@@ -692,6 +692,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               const SizedBox(height: 20),
 
               CityLocationPickerField(
+                label: 'City / Country',
                 purpose:'profile',
                 targetId:()=>_editingUserId??'',
                 initialLocation: _cityLocation,

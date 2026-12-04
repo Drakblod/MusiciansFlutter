@@ -1494,6 +1494,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   Widget _buildEventInformationCard(EventStaffingSection section, BuildContext context) {
     final isNewMember = _selectedRequestType == 'New Member' || _currentMode == 'new_member';
+    final isSubstitute = !isNewMember &&
+        _selectedRequestType != 'Other' && _currentMode != 'other';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -1786,7 +1788,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   ],
                   const SizedBox(height: 14),
 
-                  // 4. Location / Venue (City precision enforced for New Band Member)
+                  // 4. City / Country
                   LocationPickerField(
                     wrapCitySuggestion: true,
                     key: ValueKey('location_picker_new_member_'),
@@ -1794,7 +1796,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     initialLocation: section.canonicalLocation,
                     onLocationChanged: (loc) => section.canonicalLocation = loc,
                     cityPrecisionOnly: true,
-                    label: 'Location / Venue',
+                    label: 'City / Country',
+                    hint: 'Search for your city',
+                    showMapConfirmation: false,
                   ),
                   const SizedBox(height: 14),
 
@@ -1991,9 +1995,13 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   // 4. Venue and gig address.
                   TextField(
                     controller: section.venueController,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Venue',
-                      helperText: 'Name of Venue',
+                      floatingLabelBehavior: isSubstitute
+                          ? FloatingLabelBehavior.always
+                          : FloatingLabelBehavior.auto,
+                      hintText: isSubstitute ? 'Name of Venue' : null,
+                      helperText: isSubstitute ? null : 'Name of Venue',
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -2004,8 +2012,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     initialLocation: section.canonicalLocation,
                     onLocationChanged: (loc) => section.canonicalLocation = loc,
                     label: 'Address',
-                    hint: 'e.g. Torggatan 14, Ljusdal',
-                    helperText: 'Street No. Required',
+                    hint: isSubstitute ? 'Street No. Required' : 'e.g. Torggatan 14, Ljusdal',
+                    floatingLabelBehavior: isSubstitute
+                        ? FloatingLabelBehavior.always
+                        : FloatingLabelBehavior.auto,
+                    helperText: isSubstitute ? null : 'Street No. Required',
                     addressTextOnly: !FeatureToggles.enableMapView,
                   ),
                   EventAddressFieldLink(controller: section.locationController),

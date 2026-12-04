@@ -432,6 +432,7 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
 
   @override
   Widget build(BuildContext context) {
+    final showRequestCounts = !_isLoading && _loadError == null;
     return GradientScaffold(
       appBar: const CustomTopBar(
         title: 'Active Requests',
@@ -479,7 +480,7 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('Substitutes'),
+                          Text(showRequestCounts ? 'Subs (${_substituteRequests.length})' : 'Subs'),
                           if (_hasSubstituteActivity) ...[
                             const SizedBox(width: 6),
                             Container(
@@ -501,7 +502,7 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('New Members'),
+                          Text(showRequestCounts ? 'Member (${_memberRequests.length})' : 'Member'),
                           if (_hasMemberActivity) ...[
                             const SizedBox(width: 6),
                             Container(
@@ -584,6 +585,10 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
             isBandAdmin: _isBandAdmin,
             forManagement: true,
           );
+          final memberCity = manageRecruitmentCity(req);
+          final locationLine = memberCity == null
+              ? presentation.locationVenue
+              : 'City / Country: $memberCity';
 
           return Container(
             margin: const EdgeInsets.only(bottom: 16),
@@ -652,8 +657,7 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
                   ),
                 ],
 
-                // Location / Venue when available
-                if (presentation.locationVenue != null) ...[
+                if (locationLine != null) ...[
                   const SizedBox(height: 4),
                   Row(
                     children: [
@@ -661,7 +665,7 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          presentation.locationVenue!,
+                          locationLine,
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             color: AppTheme.textSecondary,

@@ -211,6 +211,10 @@ void main() {
       'PayDetails': 'Bank transfer after the show',
     }, 'complete'));
     service.requests.add(request(id: 'other', group: 'same-publication'));
+    service.requests.add(SubRequest.fromJson({
+      'BandId': 'band', 'BandName': 'Member Band', 'CreatorUserId': 'manager',
+      'Role': 'New Member', 'Status': 'published', 'City': 'Oslo, Norway',
+    }, 'member'));
     service.responsesByRequest.addAll({
       'complete': {'alex': true, 'sam': true, 'taylor': true},
       'other': {'casey': true},
@@ -226,7 +230,8 @@ void main() {
     expect(find.textContaining('18.30–21.15'), findsOneWidget);
     expect(find.text('Main Hall · 12 Music Street'), findsOneWidget);
     expect(find.text('View Responses (3)'), findsOneWidget);
-    expect(find.text('New Members'), findsOneWidget);
+    expectVisibleTabLabels(tester, ['Subs (2)', 'Member (1)']);
+    expect(find.textContaining('City / Country:'), findsNothing);
     expect(card('other'), findsOneWidget);
 
     await tester.tap(card('complete'));
@@ -318,15 +323,20 @@ void main() {
     final service = ManageService();
     service.requests.add(SubRequest.fromJson({
       'BandId': 'band', 'EventType': 'new_member', 'Status': 'published',
+      'City': 'Oslo, Norway',
     }, 'legacy-member'));
     await mount(tester, service, openRealDetails: true);
     expect(card('legacy-member'), findsNothing);
-    await tester.tap(find.text('New Members'));
+    expectVisibleTabLabels(tester, ['Subs (0)', 'Member (1)']);
+    await tester.tap(find.text('Member (1)'));
     await settle(tester);
     expect(card('legacy-member'), findsOneWidget);
+    expect(find.text('City / Country: Oslo, Norway'), findsOneWidget);
     await tester.tap(card('legacy-member'));
     await settle(tester);
     expect(find.textContaining('will not create a formal Agreement'), findsOneWidget);
+    expect(find.text('City / Country: Oslo, Norway'), findsOneWidget);
+    expect(find.text('Open in Google Maps'), findsNothing);
     await unmount(tester);
   });
 
@@ -604,6 +614,7 @@ void main() {
       final empty = find.text('No active requests found.');
       final retry = find.text('Could not load active requests. Retry');
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expectVisibleTabLabels(tester, ['Subs', 'Member']);
       expect(empty, findsNothing);
       expect(retry, findsNothing);
 
@@ -611,7 +622,8 @@ void main() {
       await settle(tester);
       expect(retry, findsOneWidget);
       expect(empty, findsNothing);
-      await tester.tap(find.text('New Members'));
+      expectVisibleTabLabels(tester, ['Subs', 'Member']);
+      await tester.tap(find.text('Member'));
       await settle(tester);
       expect(retry, findsOneWidget);
       expect(empty, findsNothing);
@@ -621,6 +633,7 @@ void main() {
       await settle(tester);
       expect(retry, findsNothing);
       expect(empty, findsOneWidget);
+      expectVisibleTabLabels(tester, ['Subs (0)', 'Member (0)']);
       await unmount(tester);
     });
 
@@ -651,7 +664,7 @@ void main() {
         ];
       await mount(tester, service);
       expect(find.text('View Responses (3)'), findsOneWidget);
-      expectVisibleTabLabels(tester, ['Substitutes', 'New Members']);
+      expectVisibleTabLabels(tester, ['Subs (1)', 'Member (0)']);
       expect(tester.takeException(), isNull);
       await unmount(tester);
     });
@@ -784,7 +797,7 @@ void main() {
             ),
           ];
         await mount(tester, service);
-        await tester.tap(find.text('New Members'));
+        await tester.tap(find.text('Member (1)'));
         await settle(tester);
         expect(card('member'), findsOneWidget);
         expect(card('closed'), findsNothing);

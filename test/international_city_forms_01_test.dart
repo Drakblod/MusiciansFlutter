@@ -248,6 +248,8 @@ void main(){
   final state=FormState(UserProfile(userId:'test_uid_123',displayName:'Musician',email:'a@example.test',
     userType:'Guitar',instruments:['Guitar'],location:old.label,publicLocation:old));
   await mountForm(tester,const EditProfileScreen(),state,picker.FakeCities());
+  expect(find.widgetWithText(TextFormField, 'City / Country'), findsOneWidget);
+  expect(find.widgetWithText(TextFormField, 'City / Location'), findsNothing);
   expect(find.text('Confirmed: Oslo, Norway'),findsOneWidget);
   await selectBlues(tester, find.text('GENRES/BAND TYPES'));
   await chooseBerlin(tester);await save(tester,'Save Profile');
@@ -259,6 +261,7 @@ void main(){
  });
  testWidgets('Create Band saves confirmed city, not typed search', (tester) async {
   final state=FormState(null);await mountForm(tester,const CreateBandScreen(),state,picker.FakeCities());
+  expect(find.widgetWithText(TextFormField, 'City / Location'), findsOneWidget);
   await chooseBerlin(tester);
   final name=find.widgetWithText(TextFormField,'Enter band name');
   await tester.enterText(name,'International Band');

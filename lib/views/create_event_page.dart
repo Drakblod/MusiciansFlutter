@@ -642,7 +642,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       controller: draftVenueController,
                       style: GoogleFonts.inter(color: Colors.white),
                       decoration: const InputDecoration(
-                        labelText: 'Venue',
+                        labelText: 'Venue (optional)',
                         helperText: 'Name of Venue',
                       ),
                     ),

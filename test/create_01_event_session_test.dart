@@ -377,7 +377,7 @@ void main() {
       expect(find.text('Add Event'), findsWidgets);
 
       // Enter session details
-      await tester.enterText(find.widgetWithText(TextFormField, 'Venue'), 'Studio A');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio A');
       await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Warmup rehearsal');
 
       // Tap Add Event
@@ -400,7 +400,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('Edit Event'), findsWidgets);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Venue'), 'Studio B (Updated)');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio B (Updated)');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save Changes'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -411,7 +411,7 @@ void main() {
       await tester.tap(find.text('+ Add Event'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.enterText(find.widgetWithText(TextFormField, 'Venue'), 'Studio C');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio C');
       expect(find.text('Open in Google Maps'), findsNothing);
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
       await tester.pump();
@@ -963,7 +963,7 @@ void main() {
       await tester.tap(find.text('+ Add Event'));
       await pumpUiTransitions(tester);
       const address = 'Strandvägen 12, Stockholm';
-      final venueField = find.widgetWithText(TextFormField, 'Venue');
+      final venueField = find.widgetWithText(TextFormField, 'Venue (optional)');
       final addressField = find.widgetWithText(TextFormField, 'Address');
       expect(tester.getTopLeft(venueField).dy, lessThan(tester.getTopLeft(addressField).dy));
       expect(find.text('Name of Venue'), findsOneWidget);
@@ -983,7 +983,7 @@ void main() {
       // Add Session 2
       await tester.tap(find.text('+ Add Event'));
       await pumpUiTransitions(tester);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Venue'), 'Studio 21');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio 21');
       await tester.pump();
       expect(find.text('Open in Google Maps'), findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Dress rehearsal');

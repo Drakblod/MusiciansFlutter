@@ -415,6 +415,8 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       widget.subRequest,
       forManagement: true,
     );
+    final memberCity = manageRecruitmentCity(widget.subRequest);
+    final location = memberCity ?? presentation.locationVenue;
 
     return Container(
       width: double.infinity,
@@ -483,8 +485,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
             ),
           ],
 
-          // 5. full Location / Venue
-          if (presentation.locationVenue != null) ...[
+          if (location != null) ...[
             const SizedBox(height: 6),
             Row(
               children: [
@@ -492,7 +493,9 @@ class __AuthorizedSubRequestResponseDetailsScreenState
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Location / Venue: ${presentation.locationVenue!}',
+                    memberCity != null
+                        ? 'City / Country: $location'
+                        : 'Location / Venue: $location',
                     style: GoogleFonts.inter(
                       fontSize: 12,
                       color: AppTheme.textSecondary,
@@ -501,7 +504,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
                 ),
               ],
             ),
-            if (!widget.subRequest.isNewMember &&
+            if (!isManageMemberRecruitment(widget.subRequest) &&
                 widget.subRequest.locationPrecision != LocationPrecision.city)
               OpenEventAddressButton.forLocation(address: widget.subRequest.location),
           ],

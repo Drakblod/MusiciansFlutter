@@ -18,6 +18,7 @@ class CitySearchProviderScope extends InheritedWidget {
 /// Shared profile/band city picker. Raw search text is never a saved location.
 class CityLocationPickerField extends StatefulWidget {
   final CityLocation? initialLocation;
+  final String label;
   final bool requiredSelection;
   final String purpose;
   final String Function() targetId;
@@ -26,6 +27,7 @@ class CityLocationPickerField extends StatefulWidget {
   const CityLocationPickerField({
     super.key,
     this.initialLocation,
+    this.label = 'City / Location',
     this.requiredSelection = false,
     required this.purpose,
     required this.targetId,
@@ -250,7 +252,7 @@ class CityLocationPickerFieldState extends State<CityLocationPickerField> {
           TextFormField(
             controller: _text,
             decoration: InputDecoration(
-              labelText: 'City / Location',
+              labelText: widget.label,
               hintText: 'Search for your city',
               suffixIcon: _text.text.isNotEmpty
                   ? IconButton(
