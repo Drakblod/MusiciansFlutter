@@ -904,6 +904,8 @@ function buildSanitizedFeedItem(subRequest) {
     bandName: subRequest.BandName || subRequest.bandName || 'Freelance Gig',
     eventId: isNewMember ? '' : (subRequest.EventId || subRequest.eventId || ''),
     eventTitle: isNewMember ? '' : (subRequest.EventTitle || subRequest.eventTitle || ''),
+    ...(!isNewMember && typeof subRequest.ScheduleItemId === 'string'
+      ? { scheduleItemId: subRequest.ScheduleItemId } : {}),
     voicePart: subRequest.VoicePart || subRequest.voicePart || subRequest.role || subRequest.Role || '',
     date: isNewMember ? '' : (subRequest.Date || subRequest.date || ''),
     time: isNewMember ? '' : (subRequest.Time || subRequest.time || ''),
@@ -1056,12 +1058,14 @@ exports.publishSubRequestGroup = onCall({
   let ownScope;
   let { bandId: requestedBandId, requestGroupId, eventId, slots, bandName } = data;
   if (mode !== undefined) {
-    const allowed = ['ownEventSubstitute', 'bandId', 'eventId', 'stamp'];
+    const allowed = ['ownEventSubstitute', 'bandId', 'eventId', 'scheduleItemId', 'stamp'];
     if (!['preview', 'publish'].includes(mode) ||
         Object.keys(data).some(field => !allowed.includes(field))) {
       throw new HttpsError('invalid-argument', 'Invalid request for your Event place.');
     }
-    ownScope = await selfEventSubstitute.loadScope(db, requestedBandId, eventId, callerId);
+    ownScope = await selfEventSubstitute.loadScope(db, requestedBandId, eventId, callerId, {
+      scheduleItemId: data.scheduleItemId,
+    });
     if (mode === 'preview') return { ...ownScope.preview, stamp: ownScope.stamp };
     if (data.stamp !== ownScope.stamp) {
       throw new HttpsError('failed-precondition', 'The Event details changed. Open the request again.');
@@ -1085,6 +1089,9 @@ exports.publishSubRequestGroup = onCall({
   const bandless = ['freelance','standalone'].includes(bandId);
   if (!bandless && !ownScope) await membershipAuthority.requireManager(db,bandId,callerId);
   for (const slot of slots) {
+    if (!ownScope && (slot.ScheduleItemId != null || slot.scheduleItemId != null)) {
+      throw new HttpsError('invalid-argument', 'A performance must be published through its verified Event place.');
+    }
     if (slot.bandId != null && slot.bandId !== bandId) throw new HttpsError('invalid-argument','Mixed owning bands are not permitted.');
     if (slot.BandId != null && slot.BandId !== bandId) throw new HttpsError('invalid-argument','Mixed owning bands are not permitted.');
     slot.bandId = bandId;
@@ -1399,7 +1406,7 @@ exports.publishSubRequestGroup = onCall({
 
   if (ownScope) {
     // Audience preparation can outlast an Event or membership edit.
-    const currentScope = await selfEventSubstitute.loadScope(db, bandId, eventId, callerId);
+    const currentScope = await selfEventSubstitute.currentPlace(db, ownScope);
     if (currentScope.stamp !== ownScope.stamp) {
       throw new HttpsError('failed-precondition', 'The Event details changed. Open the request again.');
     }
@@ -1614,18 +1621,13 @@ exports.assignSubstitute = onCall({
   const creatorUserId = ownership.creatorId;
   if (candidateUserId === creatorUserId) throw new HttpsError('invalid-argument','Creator cannot assign themselves as substitute.');
   const ownPlace = selfEventSubstitute.binding(subRequestId, subReqData);
-  if (ownPlace) {
-    const currentPlace = await selfEventSubstitute.loadScope(db,
-      ownPlace.bandId, ownPlace.eventId, ownPlace.uid);
-    if (currentPlace.stamp !== ownPlace.stamp) {
-      throw new HttpsError('failed-precondition', 'The original Event place has changed.');
-    }
-  }
+  const scheduleItemId = ownPlace?.scheduleItemId;
   const assignedRole = ownPlace?.role || roleOrInstrument || subReqData.VoicePart || '';
 
   const callerMember = !targetBandId ? null :
     (await db.ref(`Bands/${targetBandId}/Members_band/${callerId}`).get()).val();
-  const addsMember = isNewMemberRequest(subReqData) || (!!targetEventId && membershipAuthority.manager(callerMember));
+  const addsMember = scheduleItemId == null &&
+    (isNewMemberRequest(subReqData) || (!!targetEventId && membershipAuthority.manager(callerMember)));
   if (addsMember) await membershipAuthority.requireManager(db,targetBandId,callerId);
   // Candidate eligibility check: candidate must have applied/responded, be targeted, or invited
   const currentAssignedIdCheck = subReqData.AssignedUserId || subReqData.assignedUserId;
@@ -1652,6 +1654,9 @@ exports.assignSubstitute = onCall({
   if (!ownPlace && selfEventSubstitute.reservedId(actualSlotId)) {
     throw new HttpsError('invalid-argument', 'This position must use the original Event request.');
   }
+  if (ownPlace && (await selfEventSubstitute.currentPlace(db, ownPlace)).stamp !== ownPlace.stamp) {
+    throw new HttpsError('failed-precondition', 'The original Event place has changed.');
+  }
 
   // Real server-side RTDB atomic transaction on canonical SubRequest
   let committed = false;
@@ -1660,6 +1665,9 @@ exports.assignSubstitute = onCall({
 
   await new Promise((resolve) => {
     subReqRef.transaction((current) => {
+      if (scheduleItemId != null &&
+          (current?.OwnEventStamp !== ownPlace.stamp ||
+            current?.CreatedAt !== subReqData.CreatedAt)) return;
       if (current === null) return current;
       const currentAssignedId = current.AssignedUserId || current.assignedUserId;
       const isSelected = current.IsSelected === true || current.Status === 'assigned' || current.Status === 'filled';
@@ -1715,6 +1723,7 @@ exports.assignSubstitute = onCall({
     updates[`/Bands/${targetBandId}/Events/${targetEventId}/substituteAssignments/${actualSlotId}`] = {
       slotId: actualSlotId,
       subRequestId: subRequestId,
+      ...(scheduleItemId == null ? {} : { scheduleItemId }),
       assignedUserId: candidateUserId,
       assignedUserName: candidateName || `Candidate ${candidateUserId}`,
       instrument: assignedRole,
@@ -1725,19 +1734,19 @@ exports.assignSubstitute = onCall({
       assignedBy: callerId,
     };
 
-    updates[`/Bands/${targetBandId}/Events/${targetEventId}/Responses/${candidateUserId}`] = {
-      status: 'YES',
-      timestamp: new Date(now).toISOString(),
-    };
-
-    updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/userId`] = candidateUserId;
-    updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/status`] = 'attending';
-    updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/instrument`] = assignedRole;
-    if (candidateName) {
-      updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/displayName`] = candidateName;
+    if (scheduleItemId == null) {
+      updates[`/Bands/${targetBandId}/Events/${targetEventId}/Responses/${candidateUserId}`] = {
+        status: 'YES',
+        timestamp: new Date(now).toISOString(),
+      };
+      const inviteePath = `/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}`;
+      updates[`${inviteePath}/userId`] = candidateUserId;
+      updates[`${inviteePath}/status`] = 'attending';
+      updates[`${inviteePath}/instrument`] = assignedRole;
+      if (candidateName) updates[`${inviteePath}/displayName`] = candidateName;
+      updates[`${inviteePath}/source`] = 'subRequest';
+      updates[`${inviteePath}/subRequestId`] = subRequestId;
     }
-    updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/source`] = 'subRequest';
-    updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/subRequestId`] = subRequestId;
     updates[`/Bands/${targetBandId}/Events/${targetEventId}/updatedAt`] = now;
 
 
@@ -1951,8 +1960,8 @@ exports.assignSubstitute = onCall({
         Number.isSafeInteger(assignedAt)) {
       await publishNotification(candidateUserId, 'gig_finalized', [subRequestId, assignedAt], {
         subRequestId, assignedAt,
-        ...(targetBandId ? { bandId: targetBandId } : {}),
-        ...(targetEventId ? { eventId: targetEventId } : {}),
+        ...(scheduleItemId == null && targetBandId ? { bandId: targetBandId } : {}),
+        ...(scheduleItemId == null && targetEventId ? { eventId: targetEventId } : {}),
       });
     }
   } catch (error) {
@@ -2008,17 +2017,37 @@ exports.revokeSubstituteAssignment = onCall({
   if (!ownPlace && selfEventSubstitute.reservedId(actualSlotId)) {
     throw new HttpsError('invalid-argument', 'This position must use the original Event request.');
   }
+  const assignmentPath = targetBandId && targetEventId
+    ? `/Bands/${targetBandId}/Events/${targetEventId}/substituteAssignments/${actualSlotId}` : null;
+  const scoped = ownPlace?.scheduleItemId != null;
+  if (scoped) {
+    const assignedUid = subReqData.AssignedUserId ?? subReqData.assignedUserId;
+    const assignment = (await db.ref(assignmentPath).get()).val();
+    const savedStatus = subReqData.Status ?? subReqData.status;
+    if (assignedUid == null && assignment == null && ['published', 'closed'].includes(savedStatus)) {
+      return { success: true, subRequestId, status: savedStatus };
+    }
+    if ((assignedUid != null && candidateUserId != null && assignedUid !== candidateUserId) ||
+        (assignment != null && (assignment.subRequestId !== subRequestId ||
+          assignment.slotId !== ownPlace.slotId ||
+          assignment.scheduleItemId !== ownPlace.scheduleItemId ||
+          assignment.assignedUserId !== assignedUid))) {
+      throw new HttpsError('failed-precondition', 'The original performance assignment no longer matches.');
+    }
+  }
+  const shouldRepublish = !scoped || await selfEventSubstitute.canRepublish(db, ownPlace);
+  const status = shouldRepublish ? 'published' : 'closed';
   const updates = {};
 
   updates[`/SubRequests/${subRequestId}/IsSelected`] = false;
-  updates[`/SubRequests/${subRequestId}/Status`] = 'published';
+  updates[`/SubRequests/${subRequestId}/Status`] = status;
   updates[`/SubRequests/${subRequestId}/AssignedUserId`] = null;
   updates[`/SubRequests/${subRequestId}/AssignedUserName`] = null;
   updates[`/SubRequests/${subRequestId}/AssignedAt`] = null;
   updates[`/SubRequests/${subRequestId}/AssignedBy`] = null;
 
-  if (targetBandId && targetEventId) {
-    updates[`/Bands/${targetBandId}/Events/${targetEventId}/substituteAssignments/${actualSlotId}`] = null;
+  if (assignmentPath) {
+    updates[assignmentPath] = null;
   }
 
   const actualCreatorId = creatorUserId || callerId;
@@ -2030,11 +2059,22 @@ exports.revokeSubstituteAssignment = onCall({
 
 
     updates[`/creatorSubRequestFeed/${actualCreatorId}/${subRequestId}/isSelected`] = false;
-    updates[`/creatorSubRequestFeed/${actualCreatorId}/${subRequestId}/status`] = 'published';
+    updates[`/creatorSubRequestFeed/${actualCreatorId}/${subRequestId}/status`] = status;
     updates[`/creatorSubRequestFeed/${actualCreatorId}/${subRequestId}/assignedUserId`] = null;
     updates[`/creatorSubRequestFeed/${actualCreatorId}/${subRequestId}/assignedUserName`] = null;
     updates[`/creatorSubRequestFeed/${actualCreatorId}/${subRequestId}/assignedAt`] = null;
     updates[`/creatorSubRequestFeed/${actualCreatorId}/${subRequestId}/assignedBy`] = null;
+  }
+
+  if (!shouldRepublish) {
+    updates[`/publicSubRequests/${subRequestId}`] = null;
+    const audience = (await db.ref('subRequestAudience/' + subRequestId).get()).val() || {};
+    for (const uid of Object.keys(audience)) {
+      updates[`/userSubRequestFeed/${uid}/${subRequestId}`] = null;
+    }
+    updates[`/subRequestAudience/${subRequestId}`] = null;
+    await db.ref().update(updates);
+    return { success: true, subRequestId, status };
   }
 
   // Re-classify and restore to appropriate feed
@@ -2070,7 +2110,7 @@ exports.revokeSubstituteAssignment = onCall({
   }
   await db.ref().update(updates);
 
-  return { success: true, subRequestId };
+  return { success: true, subRequestId, ...(scoped ? { status } : {}) };
 });
 
 /**

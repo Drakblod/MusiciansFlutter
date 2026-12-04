@@ -49,6 +49,7 @@ class SubstituteSlotDraft {
   final String slotId;
   final String? eventId;
   final String? subRequestId;
+  final SubRequest? performanceRequest;
   String instrument;
   String searchSource;
   Set<String> selectedFavoriteIds;
@@ -71,6 +72,7 @@ class SubstituteSlotDraft {
     required this.slotId,
     this.eventId,
     this.subRequestId,
+    this.performanceRequest,
     required this.instrument,
     this.searchSource = 'search_all',
     Set<String>? selectedFavoriteIds,
@@ -134,23 +136,29 @@ class FindSubScreen extends StatelessWidget {
   final String? bandId;
   final SubRequest? initialRequest;
   final bool _ownEventPlace;
+  final String? _scheduleItemId;
 
   const FindSubScreen({super.key, this.eventId, this.bandId, this.initialRequest})
-      : _ownEventPlace = false;
+      : _ownEventPlace = false,
+        _scheduleItemId = null;
 
   const FindSubScreen.forOwnEvent({
     super.key,
     required String bandId,
     required String eventId,
+    String? scheduleItemId,
   })  : bandId = bandId,
         eventId = eventId,
         initialRequest = null,
+        _scheduleItemId = scheduleItemId,
         _ownEventPlace = true;
 
   @override
   Widget build(BuildContext context) {
     if (_ownEventPlace) {
-      return _OwnEventSubstituteForm(bandId: bandId!, eventId: eventId!);
+      return _OwnEventSubstituteForm(
+        bandId: bandId!, eventId: eventId!, scheduleItemId: _scheduleItemId,
+      );
     }
     if (bandId != null && initialRequest?.bandId != null && bandId != initialRequest!.bandId) {
       return const GradientScaffold(body: NoBandState(staffing: true, managerRequired: true));
@@ -165,10 +173,15 @@ class FindSubScreen extends StatelessWidget {
 /// Member entry point into the same server-owned publication flow. Only the
 /// verified place is shown and the form offers no staffing management actions.
 class _OwnEventSubstituteForm extends StatefulWidget {
-  const _OwnEventSubstituteForm({required this.bandId, required this.eventId});
+  const _OwnEventSubstituteForm({
+    required this.bandId,
+    required this.eventId,
+    this.scheduleItemId,
+  });
 
   final String bandId;
   final String eventId;
+  final String? scheduleItemId;
 
   @override
   State<_OwnEventSubstituteForm> createState() => _OwnEventSubstituteFormState();
@@ -211,6 +224,7 @@ class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
       final preview = await _appState.firebaseService.ownEventSubstituteRequestAsync(
         bandId: widget.bandId,
         eventId: widget.eventId,
+        scheduleItemId: widget.scheduleItemId,
       );
       if (preview['stamp'] is! String) throw StateError('Missing Event verification.');
       if (_isCurrent) setState(() => _preview = preview);
@@ -231,6 +245,7 @@ class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
       final result = await _appState.firebaseService.ownEventSubstituteRequestAsync(
         bandId: widget.bandId,
         eventId: widget.eventId,
+        scheduleItemId: widget.scheduleItemId,
         stamp: stamp,
       );
       if (result['success'] != true) throw StateError('Missing publication confirmation.');
@@ -505,6 +520,49 @@ class _FindSubScreenState extends State<_FindSubForm> {
     }
   }
 
+  Future<List<SubRequest>> _loadStaffingRequests(
+    AppState appState,
+    String bandId,
+    String eventId,
+  ) async {
+    final service = appState.firebaseService;
+    final uid = appState.currentUserId;
+    final requests = [...await service.getSubRequestsForEventAsync(bandId, eventId)];
+    bool current() => mounted && uid != null && appState.currentUserId == uid;
+    if (!current()) return [];
+
+    // Assigned requests leave the candidate feeds. Use the already-authorized
+    // manager model to find the exact requests, including removed performances.
+    BandEvent? managerEvent;
+    try {
+      managerEvent = await service.getManagerBandEventOnceAsync(bandId, eventId);
+    } catch (_) {
+      return current() ? requests : [];
+    }
+    if (!current()) return [];
+    final known = requests.map((request) => request.subRequestId ?? request.id).toSet();
+    for (final assignment in managerEvent?.substituteAssignments.values ?? const <SubstituteAssignment>[]) {
+      final requestId = assignment.subRequestId;
+      if (requestId == null || assignment.scheduleItemId == null || known.contains(requestId)) continue;
+      try {
+        final access = await service.authorizeRequestManagement(
+          bandId: bandId, requestId: requestId, isCurrent: current,
+        );
+        final request = access.request;
+        if (request != null && request.eventId == eventId &&
+            request.scheduleItemId == assignment.scheduleItemId &&
+            request.assignedUserId == assignment.assignedUserId) {
+          requests.add(request);
+          known.add(requestId);
+        }
+      } catch (_) {
+        // A stale or inaccessible assignment does not hide the visible requests.
+      }
+      if (!current()) return [];
+    }
+    return requests;
+  }
+
   Future<void> _loadDataAsync() async {
     setState(() => _isLoading = true);
     final appState = Provider.of<AppState>(context, listen: false);
@@ -614,7 +672,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             final seq = ev.subEventSequence ?? (i + 1);
             final evId = ev.id ?? effectiveEventId;
 
-            final existingSubRequests = await appState.firebaseService.getSubRequestsForEventAsync(effectiveBandId, evId);
+            final existingSubRequests = await _loadStaffingRequests(appState, effectiveBandId, evId);
 
             final List<SubstituteSlotDraft> slots = [];
             for (int sIdx = 0; sIdx < existingSubRequests.length; sIdx++) {
@@ -645,6 +703,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   slotId: subSlotId,
                   eventId: evId,
                   subRequestId: subReq.id ?? subReq.subRequestId,
+                  performanceRequest: subReq.scheduleItemId == null ? null : subReq,
                   instrument: subVoicePart,
                   replacedMemberId: subReq.replacedMemberId,
                   replacedMemberName: subReq.replacedMemberName,
@@ -1314,7 +1373,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
           style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold),
         ),
         content: Text(
-          'Reopen this position for other candidates? ' + (slot.assignedUserName ?? 'Musician') + ' will no longer be marked as assigned.',
+          slot.performanceRequest == null
+              ? 'Reopen this position for other candidates? ${slot.assignedUserName ?? 'Musician'} will no longer be marked as assigned.'
+              : 'Remove this substitute from the performance? The request can reopen if the performance is still available.',
           style: GoogleFonts.inter(color: AppTheme.textSecondary),
         ),
         actions: [
@@ -1347,13 +1408,18 @@ class _FindSubScreenState extends State<_FindSubForm> {
         );
 
         if (!mounted) return;
-        setState(() {
-          slot.status = 'published';
-          slot.assignedUserId = null;
-          slot.assignedUserName = null;
-          slot.assignedAt = null;
-        });
+        if (slot.performanceRequest != null) {
+          await _loadDataAsync();
+        } else {
+          setState(() {
+            slot.status = 'published';
+            slot.assignedUserId = null;
+            slot.assignedUserName = null;
+            slot.assignedAt = null;
+          });
+        }
 
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Assignment revoked.'), backgroundColor: AppTheme.success),
         );
@@ -2296,6 +2362,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
     final isDraft = slot.status == 'draft';
     final bool isAssigned = slot.assignedUserId != null && slot.assignedUserId!.trim().isNotEmpty;
     final bool showSlotNumber = section.slots.length > 1;
+    final performance = slot.performanceRequest;
+    final performanceDate = performance == null ? null : formatSubRequestDateTime(
+      date: performance.date,
+      startTime: performance.startTime,
+      endTime: performance.endTime,
+    );
 
     // Resolve Chosen Substitute(s) name if favorite(s) are selected for this slot
     String? chosenSubstituteHeading;
@@ -2321,6 +2393,16 @@ class _FindSubScreenState extends State<_FindSubForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (performance != null) ...[
+            Text(
+              [performance.eventTitle, performanceDate]
+                  .whereType<String>()
+                  .where((text) => text.isNotEmpty)
+                  .join(' · '),
+              style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 8),
+          ],
           // 1. Assigned substitute (Render ONLY when a substitute is actually assigned)
           if (isAssigned) ...[
             Text(

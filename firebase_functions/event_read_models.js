@@ -116,15 +116,28 @@ function verifiedAssignments(source,requests={},bandId,eventId) {
       request.AssignedUserId!==value.assignedUserId||
       (request.BandId??request.bandId)!==bandId||
       (request.EventId??request.eventId)!==eventId)continue;
-    const safe=assignment(value,slotId);if(safe)result.push(safe);
+    const scheduleItemId=request.ScheduleItemId??request.scheduleItemId??null;
+    if(scheduleItemId!==null||value.scheduleItemId!=null){
+      if(!key(scheduleItemId)||/^\d+$/.test(scheduleItemId)||
+        scheduleItemId!==scheduleItemId.trim()||
+        (request.ScheduleItemId!=null&&request.scheduleItemId!=null&&
+          request.ScheduleItemId!==request.scheduleItemId)||
+        scheduleItemId!==value.scheduleItemId||
+        (request.SlotId??request.slotId)!==slotId)continue;
+    }
+    const safe=assignment(value,slotId);
+    if(safe)result.push(scheduleItemId===null?safe:{...safe,scheduleItemId});
   }
   return result.sort((a,b)=>a.slotId.localeCompare(b.slotId));
 }
 
 function project(bandId,eventId,bandName,event,members={},requests={}) {
   const assignments=verifiedAssignments(event,requests,bandId,eventId);
+  // Managers also need orphaned performance assignments so they can revoke
+  // them. Only legacy event-wide assignments affect shared event summaries.
+  const eventWideAssignments=assignments.filter(a=>a.scheduleItemId==null);
   const invitees=record(event?.externalInvitees)?event.externalInvitees:{};
-  const confirmed=[...assignments.map(a=>({userId:a.assignedUserId,
+  const confirmed=[...eventWideAssignments.map(a=>({userId:a.assignedUserId,
     ...(a.assignedUserName?{displayName:a.assignedUserName}:{}),
     ...(a.instrument?{instrument:a.instrument}:{}),source:'assignedSubstitute'}))];
   for(const [uid,value] of Object.entries(invitees))if(key(uid)&&manualInvite(value)&&
@@ -133,7 +146,8 @@ function project(bandId,eventId,bandName,event,members={},requests={}) {
   }
   const base=memberEvent(bandId,eventId,bandName,event,confirmed);
   if(!base)return {member:null,manager:null,users:{}};
-  if(assignments.length)base.substituteAssignments=Object.fromEntries(assignments.map(a=>[a.slotId,a]));
+  if(eventWideAssignments.length)base.substituteAssignments=Object.fromEntries(
+    eventWideAssignments.map(a=>[a.slotId,a]));
   const responses=responseMap(event.Responses??event.responses);
   const schedule=scheduleResponseMap(event.ScheduleResponses??event.scheduleResponses);
   const excluded=excludedIds(event);
@@ -150,20 +164,25 @@ function project(bandId,eventId,bandName,event,members={},requests={}) {
     const safe=invite(value,uid);if(safe)safeInvitees[uid]=safe;
   }
   if(Object.keys(safeInvitees).length)manager.externalInvitees=safeInvitees;
-  if(assignments.length)manager.substituteAssignments=Object.fromEntries(assignments.map(a=>{
+  const withPrivateFields=a=>{
     const raw=event.substituteAssignments[a.slotId];
     const detail={...a,...selected(raw,['subRequestId','replacedMemberId','assignedBy'],128)};
     const at=integer(raw.assignedAt);if(at!==undefined)detail.assignedAt=at;
     return [a.slotId,detail];
-  }));
+  };
+  if(eventWideAssignments.length)manager.substituteAssignments=Object.fromEntries(
+    eventWideAssignments.map(withPrivateFields));
+  const scheduledAssignments=assignments.filter(a=>a.scheduleItemId!=null);
+  if(scheduledAssignments.length)manager.scheduleSubstituteAssignments=Object.fromEntries(
+    scheduledAssignments.map(withPrivateFields));
   const users={};
   const candidates=new Set([...Object.keys(responses),...Object.keys(invitees),...excluded,
-    ...assignments.map(a=>a.assignedUserId),...Object.values(schedule).flatMap(x=>Object.keys(x))]);
+    ...eventWideAssignments.map(a=>a.assignedUserId),...Object.values(schedule).flatMap(x=>Object.keys(x))]);
   if(candidates.size>500)throw new Error('Event audience exceeds bounded fan-out');
   for(const uid of candidates)if(key(uid)){
     const isMember=validMember(members[uid]);
     const isManual=manualInvite(invitees[uid]);
-    const isAssigned=assignments.some(a=>a.assignedUserId===uid)&&isMember;
+    const isAssigned=eventWideAssignments.some(a=>a.assignedUserId===uid)&&isMember;
     if(!isMember&&!isManual&&!isAssigned)continue;
     const state={...base,accessKind:isMember?'member':'invitee'};
     if(!isMember){

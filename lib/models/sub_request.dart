@@ -35,6 +35,7 @@ class SubRequest {
   final LocationResolutionStatus? locationStatus;
   final List<String>? targetUserIds;
   final String? eventId;
+  final String? scheduleItemId;
   final String? bandId;
   final String? replacedMemberId;
   final String? replacedMemberName;
@@ -86,6 +87,7 @@ class SubRequest {
     this.locationStatus,
     this.targetUserIds,
     this.eventId,
+    this.scheduleItemId,
     this.bandId,
     this.replacedMemberId,
     this.replacedMemberName,
@@ -182,6 +184,8 @@ class SubRequest {
       'eventId',
       'bandId',
       'EventId',
+      'scheduleItemId',
+      'ScheduleItemId',
       'BandId',
       'ReplacedMemberId',
       'ReplacedMemberName',
@@ -298,6 +302,7 @@ class SubRequest {
       locationStatus: parsedLocStatus,
       targetUserIds: parsedTargetUserIds,
       eventId: json['eventId']?.toString() ?? json['EventId']?.toString(),
+      scheduleItemId: (json['ScheduleItemId'] ?? json['scheduleItemId'])?.toString(),
       bandId: json['bandId']?.toString() ?? json['BandId']?.toString(),
       replacedMemberId: json['ReplacedMemberId']?.toString() ?? json['replacedMemberId']?.toString(),
       replacedMemberName: json['ReplacedMemberName']?.toString() ?? json['replacedMemberName']?.toString(),
@@ -394,6 +399,7 @@ class SubRequest {
       'TargetUserIds': targetUserIds,
       'targetUserIds': targetUserIds,
       'eventId': eventId,
+      if (scheduleItemId != null) 'ScheduleItemId': scheduleItemId,
       'bandId': bandId,
       if (replacedMemberId != null) 'ReplacedMemberId': replacedMemberId,
       if (replacedMemberName != null) 'ReplacedMemberName': replacedMemberName,
@@ -447,6 +453,7 @@ class SubRequest {
     LocationResolutionStatus? locationStatus,
     List<String>? targetUserIds,
     String? eventId,
+    String? scheduleItemId,
     String? bandId,
     String? replacedMemberId,
     String? replacedMemberName,
@@ -497,6 +504,7 @@ class SubRequest {
       locationStatus: locationStatus ?? this.locationStatus,
       targetUserIds: targetUserIds ?? this.targetUserIds,
       eventId: eventId ?? this.eventId,
+      scheduleItemId: scheduleItemId ?? this.scheduleItemId,
       bandId: bandId ?? this.bandId,
       replacedMemberId: replacedMemberId ?? this.replacedMemberId,
       replacedMemberName: replacedMemberName ?? this.replacedMemberName,

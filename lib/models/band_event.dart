@@ -108,6 +108,7 @@ EventResponseStatus classifyEventResponse(String? rawStatus) {
 class SubstituteAssignment {
   final String slotId;
   final String? subRequestId;
+  final String? scheduleItemId;
   final String assignedUserId;
   final String? assignedUserName;
   final String? instrument;
@@ -120,6 +121,7 @@ class SubstituteAssignment {
   SubstituteAssignment({
     required this.slotId,
     this.subRequestId,
+    this.scheduleItemId,
     required this.assignedUserId,
     this.assignedUserName,
     this.instrument,
@@ -134,6 +136,7 @@ class SubstituteAssignment {
     return SubstituteAssignment(
       slotId: json['slotId']?.toString() ?? slotId,
       subRequestId: json['subRequestId']?.toString(),
+      scheduleItemId: json['scheduleItemId'] as String?,
       assignedUserId: json['assignedUserId']?.toString() ?? '',
       assignedUserName: json['assignedUserName']?.toString(),
       instrument: json['instrument']?.toString(),
@@ -151,6 +154,7 @@ class SubstituteAssignment {
     return {
       'slotId': slotId,
       if (subRequestId != null) 'subRequestId': subRequestId,
+      if (scheduleItemId != null) 'scheduleItemId': scheduleItemId,
       'assignedUserId': assignedUserId,
       if (assignedUserName != null) 'assignedUserName': assignedUserName,
       if (instrument != null) 'instrument': instrument,
@@ -453,15 +457,17 @@ class BandEvent {
     }
 
     final Map<String, SubstituteAssignment> parsedSubstituteAssignments = {};
-    final subAssignmentsRaw = json['substituteAssignments'];
-    if (subAssignmentsRaw is Map) {
-      subAssignmentsRaw.forEach((k, v) {
-        if (v is Map) {
-          parsedSubstituteAssignments[k.toString()] = SubstituteAssignment.fromJson(
-            v,
-            k.toString(),
-          );
-        }
+    for (final field in ['substituteAssignments', 'scheduleSubstituteAssignments']) {
+      final raw = json[field];
+      if (raw is! Map) continue;
+      raw.forEach((key, value) {
+        if (value is! Map) return;
+        if (value['scheduleItemId'] != null && value['scheduleItemId'] is! String) return;
+        if (field == 'scheduleSubstituteAssignments' && value['scheduleItemId'] == null) return;
+        final slotId = key.toString();
+        parsedSubstituteAssignments.putIfAbsent(
+          slotId, () => SubstituteAssignment.fromJson(value, slotId),
+        );
       });
     }
 

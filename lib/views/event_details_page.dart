@@ -315,6 +315,23 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     return _canManageEvent;
   }
 
+  Widget _findOwnSubstituteButton({String? scheduleItemId}) {
+    return OutlinedButton.icon(
+      icon: const Icon(Icons.person_search_outlined),
+      label: const Text('Find a Substitute'),
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => FindSubScreen.forOwnEvent(
+            bandId: widget.bandId,
+            eventId: widget.eventId,
+            scheduleItemId: scheduleItemId,
+          ),
+        ),
+      ),
+    );
+  }
+
   List<_EventScheduleItemModel> _buildScheduleItems(BandEvent event, String? currentUserId) {
     final List<_EventScheduleItemModel> list = [];
 
@@ -588,13 +605,18 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
     final appState = Provider.of<AppState>(context);
     final currentUserId = appState.currentUserId;
-    final canRequestOwnSubstitute = currentUserId != null &&
+    final canRequestOwnSubstitute = !_isAdmin && currentUserId != null &&
         _isActiveEventMember &&
         !event.excludedMemberIds.contains(currentUserId) &&
         !isRsvpDisabled;
 
     final scheduleItems = _buildScheduleItems(event, currentUserId);
     final hasSchedule = event.rehearsals.isNotEmpty;
+    final seenScheduleIds = <String>{};
+    final duplicateScheduleIds = {
+      for (final item in event.rehearsals)
+        if (!seenScheduleIds.add(item.id)) item.id,
+    };
     final legacyDetails = hasSchedule ? null : scheduleItems.single;
     final canReplyToSchedule = event.requireResponse && !isRsvpDisabled;
 
@@ -977,6 +999,13 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                   final eventHeaderPrefix = 'EVENT ${index + 1}';
                   final eventType = item.displayType;
                   final venueAddress = item.venueAddress;
+                  final scheduleItemId = item.scheduleItemId;
+                  final canRequestForItem = canRequestOwnSubstitute &&
+                      scheduleItemId != null &&
+                      scheduleItemId.isNotEmpty &&
+                      scheduleItemId == scheduleItemId.trim() &&
+                      !RegExp(r'^\d+$').hasMatch(scheduleItemId) &&
+                      !duplicateScheduleIds.contains(scheduleItemId);
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -1118,6 +1147,12 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                             ),
                           ),
                         ),
+
+                        if (canRequestForItem)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                            child: _findOwnSubstituteButton(scheduleItemId: scheduleItemId),
+                          ),
 
                         // Expanded RSVP Controls Area
                         if (isExpanded && canReplyToSchedule) ...[
@@ -1371,22 +1406,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
               ),
             ],
 
-            if (!_isAdmin && canRequestOwnSubstitute)
+            if (!hasSchedule && canRequestOwnSubstitute)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.person_search_outlined),
-                  label: const Text('Find a Substitute'),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => FindSubScreen.forOwnEvent(
-                        bandId: widget.bandId,
-                        eventId: widget.eventId,
-                      ),
-                    ),
-                  ),
-                ),
+                child: _findOwnSubstituteButton(),
               ),
 
             // Current band manager actions.

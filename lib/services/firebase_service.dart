@@ -1295,6 +1295,7 @@ class FirebaseService {
   Future<Map<String, dynamic>> ownEventSubstituteRequestAsync({
     required String bandId,
     required String eventId,
+    String? scheduleItemId,
     String? stamp,
   }) async {
     final uid = currentUserId;
@@ -1304,6 +1305,7 @@ class FirebaseService {
       'ownEventSubstitute': stamp == null ? 'preview' : 'publish',
       'bandId': bandId,
       'eventId': eventId,
+      if (scheduleItemId != null) 'scheduleItemId': scheduleItemId,
       if (stamp != null) 'stamp': stamp,
     });
     if (currentUserId != uid) throw StateError('Your session changed.');

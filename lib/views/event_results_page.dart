@@ -30,6 +30,7 @@ class MemberResultItem {
 
 class SubstituteResultItem {
   final String slotId;
+  final String? scheduleItemId;
   final String assignedUserId;
   final String substituteName;
   final String? primarySkill;
@@ -38,6 +39,7 @@ class SubstituteResultItem {
 
   SubstituteResultItem({
     required this.slotId,
+    this.scheduleItemId,
     required this.assignedUserId,
     required this.substituteName,
     this.primarySkill,
@@ -341,6 +343,10 @@ class _EventResultsPageState extends State<EventResultsPage> {
 
     // Confirmed substitutes for the event
     final confirmedSubs = <SubstituteResultItem>[];
+    final scheduleIdCounts = <String, int>{};
+    for (final item in event.rehearsals) {
+      scheduleIdCounts.update(item.id, (count) => count + 1, ifAbsent: () => 1);
+    }
     final Set<String> claimedSlotOrRequestIds = {};
     final Set<String> revokedOrCancelledIds = {};
 
@@ -382,6 +388,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
       confirmedSubs.add(
         SubstituteResultItem(
           slotId: slotId,
+          scheduleItemId: sub.scheduleItemId,
           assignedUserId: sub.assignedUserId.trim(),
           substituteName: name,
           primarySkill: primarySkill,
@@ -518,7 +525,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
           noMembers: mainNo,
           uncertainMembers: mainUncertain,
           noAnswerMembers: mainNoAnswer,
-          substitutes: confirmedSubs,
+          substitutes: confirmedSubs.where((sub) => sub.scheduleItemId == null).toList(),
         ),
       );
     } else {
@@ -582,7 +589,9 @@ class _EventResultsPageState extends State<EventResultsPage> {
             noMembers: schedNo,
             uncertainMembers: schedUncertain,
             noAnswerMembers: schedNoAnswer,
-            substitutes: confirmedSubs,
+            substitutes: confirmedSubs.where((sub) => sub.scheduleItemId == null ||
+                (sub.scheduleItemId == rehearsal.id &&
+                    scheduleIdCounts[rehearsal.id] == 1)).toList(),
           ),
         );
       }

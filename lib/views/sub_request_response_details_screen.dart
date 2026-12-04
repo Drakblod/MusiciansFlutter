@@ -298,7 +298,8 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       if (!mounted || !_current) return;
       SubRequest effectiveReq = access.request!;
 
-      if ((effectiveReq.location == null || effectiveReq.location!.isEmpty || effectiveReq.date == null || effectiveReq.date!.isEmpty) &&
+      if (effectiveReq.scheduleItemId == null &&
+          (effectiveReq.location == null || effectiveReq.location!.isEmpty || effectiveReq.date == null || effectiveReq.date!.isEmpty) &&
           effectiveReq.bandId != null &&
           effectiveReq.eventId != null &&
           effectiveReq.bandId!.isNotEmpty &&
@@ -349,7 +350,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       }
 
       // If connected to event, add substitute to temporary event room when present
-      if (widget.subRequest.bandId != null &&
+      if (effectiveReq.scheduleItemId == null && widget.subRequest.bandId != null &&
           widget.subRequest.eventId != null &&
           widget.subRequest.bandId!.isNotEmpty &&
           widget.subRequest.eventId!.isNotEmpty) {
