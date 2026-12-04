@@ -11,6 +11,7 @@ import '../widgets/custom_top_bar.dart';
 import '../models/agreement.dart';
 import '../models/band.dart';
 import '../models/user_profile.dart';
+import '../utils/band_event_presentation.dart';
 import '../utils/conversation_thread_metadata.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../utils/date_parser.dart';
@@ -237,11 +238,15 @@ class _InboxScreenState extends State<InboxScreen> {
     final dateTimeText = formatAgreementDateTime(agreement);
     final payment = formatAgreementPayment(agreement);
     final paymentText = payment == null ? null : 'Payment: $payment';
-    final locationText = [agreement.venue, agreement.location]
-        .whereType<String>()
-        .map((value) => value.trim())
-        .where((value) => value.isNotEmpty)
-        .join(' · ');
+    final isScheduledSubstitute = agreement.scheduleItemId != null;
+    final performanceName = isScheduledSubstitute ? agreement.eventTitle : null;
+    final locationText = isScheduledSubstitute
+        ? formatBandEventVenueAddress(agreement.venue ?? '', agreement.location ?? '')
+        : [agreement.venue, agreement.location]
+            .whereType<String>()
+            .map((value) => value.trim())
+            .where((value) => value.isNotEmpty)
+            .join(' · ');
 
     final bandTitle = agreementBandName(agreement);
 
@@ -376,6 +381,14 @@ class _InboxScreenState extends State<InboxScreen> {
                   const SizedBox(height: 4),
                 ],
 
+                if (performanceName != null) ...[
+                  Text(
+                    performanceName,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                ],
+
                 // 3. Request Type · Role / Instrument
                 if (requestTypeAndRole != null) ...[
                   Row(
@@ -455,7 +468,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 ],
 
                 // 6. Location / Venue
-                if (locationText.isNotEmpty) ...[
+                if (locationText != null && locationText.isNotEmpty) ...[
                   Row(
                     children: [
                       const Icon(
@@ -466,7 +479,9 @@ class _InboxScreenState extends State<InboxScreen> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          locationText,
+                          isScheduledSubstitute
+                              ? '$bandEventVenueAddressLabel: $locationText'
+                              : locationText,
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             color: AppTheme.textSecondary,

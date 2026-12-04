@@ -86,8 +86,10 @@ function performance(event, scheduleItemId, allowLegacyScheduled) {
 }
 
 function performanceDetails(item, eventTitle) {
+  const performanceTitle = clean(item.title);
   return {
-    title: clean(item.title) || clean(eventTitle),
+    title: performanceTitle || clean(eventTitle),
+    performanceTitle,
     eventType: clean(item.type),
     date: clean(item.date),
     startTime: clean(item.startTime),
@@ -138,7 +140,7 @@ async function loadScope(db, rawBandId, rawEventId, rawUid, {
       'Your band membership needs a saved instrument or musical role for this Event.');
   }
   const bandName = clean(nameSnapshot.val());
-  const details = performance(event, scheduleItemId, allowLegacyScheduled);
+  const {performanceTitle, ...details} = performance(event, scheduleItemId, allowLegacyScheduled);
   const dateMs = Date.parse(details.date + 'T00:00:00Z');
   if (!bandName || !details.title || !details.eventType || !details.address ||
       !datePattern.test(details.date) ||
@@ -156,7 +158,7 @@ async function loadScope(db, rawBandId, rawEventId, rawUid, {
   const requestId = requestIdFor(bandId, eventId, uid, scheduleItemId);
   const preview = {bandName, role, ...details};
   const stamp = digest([requestId, event.createdAt ?? null, preview]);
-  return {bandId, eventId, uid, scheduleItemId, requestId, stamp, preview};
+  return {bandId, eventId, uid, scheduleItemId, requestId, stamp, preview, performanceTitle};
 }
 
 function publicationSlot(scope) {
@@ -167,6 +169,8 @@ function publicationSlot(scope) {
     bandId,
     eventId,
     ...(scope.scheduleItemId == null ? {} : {ScheduleItemId: scope.scheduleItemId}),
+    ...(scope.scheduleItemId != null && scope.performanceTitle
+      ? {ScheduleItemTitle: scope.performanceTitle} : {}),
     BandName: preview.bandName,
     EventTitle: preview.title,
     EventType: preview.eventType || null,
@@ -209,6 +213,25 @@ function currentPlace(db, place) {
     scheduleItemId: place.scheduleItemId,
     allowLegacyScheduled: place.scheduleItemId == null,
   });
+}
+
+async function verifiedCurrentPlace(db, place) {
+  const scope = await currentPlace(db, place);
+  if (scope.stamp !== place.stamp) {
+    throw new HttpsError('failed-precondition', 'The original Event place has changed.');
+  }
+  return scope;
+}
+
+function agreementPerformanceFields(place, request, verifiedTitle = '') {
+  if (place?.scheduleItemId == null) return {};
+  const title = clean(request.ScheduleItemTitle) || verifiedTitle;
+  const payAmountMinor = request.PayAmountMinor ?? request.payAmountMinor;
+  return {
+    scheduleItemId: place.scheduleItemId,
+    ...(title ? {eventTitle: title} : {}),
+    ...(Number.isSafeInteger(payAmountMinor) && payAmountMinor >= 0 ? {payAmountMinor} : {}),
+  };
 }
 
 async function canRepublish(db, place) {
@@ -258,5 +281,5 @@ async function commitPublication(db, scope, updates) {
 
 module.exports = {
   loadScope, publicationSlot, binding, reservedId, existingPublication, commitPublication,
-  currentPlace, canRepublish,
+  currentPlace, verifiedCurrentPlace, canRepublish, agreementPerformanceFields,
 };

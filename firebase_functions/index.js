@@ -1066,7 +1066,9 @@ exports.publishSubRequestGroup = onCall({
     ownScope = await selfEventSubstitute.loadScope(db, requestedBandId, eventId, callerId, {
       scheduleItemId: data.scheduleItemId,
     });
-    if (mode === 'preview') return { ...ownScope.preview, stamp: ownScope.stamp };
+    if (mode === 'preview') {
+      return { ...ownScope.preview, stamp: ownScope.stamp, requestId: ownScope.requestId };
+    }
     if (data.stamp !== ownScope.stamp) {
       throw new HttpsError('failed-precondition', 'The Event details changed. Open the request again.');
     }
@@ -1654,9 +1656,7 @@ exports.assignSubstitute = onCall({
   if (!ownPlace && selfEventSubstitute.reservedId(actualSlotId)) {
     throw new HttpsError('invalid-argument', 'This position must use the original Event request.');
   }
-  if (ownPlace && (await selfEventSubstitute.currentPlace(db, ownPlace)).stamp !== ownPlace.stamp) {
-    throw new HttpsError('failed-precondition', 'The original Event place has changed.');
-  }
+  const verifiedPlace = ownPlace ? await selfEventSubstitute.verifiedCurrentPlace(db, ownPlace) : null;
 
   // Real server-side RTDB atomic transaction on canonical SubRequest
   let committed = false;
@@ -1910,6 +1910,7 @@ exports.assignSubstitute = onCall({
     EventType: agreementEventType,
     BandId: targetBandId || null,
     EventId: targetEventId || null,
+    ...selfEventSubstitute.agreementPerformanceFields(ownPlace, subReqData, verifiedPlace?.performanceTitle),
   };
 
   // Atomic root multi-path conversation, inbox, and mirror updates
@@ -2543,6 +2544,7 @@ exports.createAgreementConversation = onCall({
   if (currentAssignedId !== applicantId) {
     throw new HttpsError('failed-precondition', `Applicant ${applicantId} does not match assigned user.`);
   }
+  const ownPlace = selfEventSubstitute.binding(subRequestId, subReqData);
 
   const agreementConvKeyRaw = `agreement_${subRequestId}_${applicantId}`;
   const agreementConvHash = crypto.createHash('sha256').update(agreementConvKeyRaw).digest('hex');
@@ -2565,6 +2567,15 @@ exports.createAgreementConversation = onCall({
   conversationId = val ? val.conversationId : null;
   if (!conversationId) {
     throw new HttpsError('internal', 'Failed to resolve agreement conversation ID.');
+  }
+
+  if (ownPlace?.scheduleItemId != null) {
+    const saved = (await admin.database().ref(`/conversations/${conversationId}/agreement`).get()).val();
+    if (saved?.scheduleItemId === ownPlace.scheduleItemId &&
+        saved.subRequestId === subRequestId &&
+        saved.choirLeaderId === creatorUid && saved.vocalistId === applicantId) {
+      return { conversationId, agreement: saved };
+    }
   }
 
   let resolvedBandName = null;
@@ -2672,6 +2683,7 @@ exports.createAgreementConversation = onCall({
     EventType: agreementEventType,
     BandId: targetBandId || null,
     EventId: targetEventId || null,
+    ...selfEventSubstitute.agreementPerformanceFields(ownPlace, subReqData),
   };
 
   const atomicUpdates = {};

@@ -9,6 +9,7 @@ import '../services/firebase_service.dart';
 import '../theme/app_theme.dart';
 import '../models/message.dart';
 import '../models/agreement.dart';
+import '../utils/band_event_presentation.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../utils/conversation_thread_metadata.dart';
 import '../widgets/gradient_scaffold.dart';
@@ -372,6 +373,16 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                 ));
                               }
 
+                              final isScheduledSubstitute = agreement.scheduleItemId != null;
+                              final performanceName = agreement.eventTitle;
+                              if (isScheduledSubstitute && performanceName != null) {
+                                rows.add(_buildAgreementRow(
+                                  Icons.event_rounded,
+                                  'Event Name',
+                                  performanceName,
+                                ));
+                              }
+
                               // 2. Request Type
                               final reqType = agreement.requestType?.trim();
                               if (reqType != null &&
@@ -417,23 +428,35 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                               }
 
                               // 6. Venue and address
-                              final loc = agreement.location?.trim();
+                              final loc = agreement.location?.trim() ?? '';
                               final venue = agreement.venue?.trim() ?? '';
-                              if (venue.isNotEmpty) {
+                              final hasAddress = loc.isNotEmpty && loc.toLowerCase() != 'null';
+                              if (isScheduledSubstitute) {
+                                final place = formatBandEventVenueAddress(
+                                  venue, hasAddress ? loc : '',
+                                );
+                                if (place != null) {
+                                  rows.add(_buildAgreementRow(
+                                    Icons.place_outlined,
+                                    bandEventVenueAddressLabel,
+                                    place,
+                                  ));
+                                }
+                              } else if (venue.isNotEmpty) {
                                 rows.add(_buildAgreementRow(
                                   Icons.place_outlined,
                                   'Venue',
                                   venue,
                                 ));
                               }
-                              if (loc != null &&
-                                  loc.isNotEmpty &&
-                                  loc.toLowerCase() != 'null') {
-                                rows.add(_buildAgreementRow(
-                                  Icons.location_on_rounded,
-                                  venue.isEmpty ? 'Location / Venue' : 'Address',
-                                  loc,
-                                ));
+                              if (hasAddress) {
+                                if (!isScheduledSubstitute) {
+                                  rows.add(_buildAgreementRow(
+                                    Icons.location_on_rounded,
+                                    venue.isEmpty ? 'Location / Venue' : 'Address',
+                                    loc,
+                                  ));
+                                }
                                 if (agreement.requestType?.trim().toLowerCase() == 'substitute') {
                                   rows.add(OpenEventAddressButton.forLocation(address: loc));
                                 }

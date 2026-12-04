@@ -11,12 +11,15 @@ class Agreement {
   final String? bandName;
   final String? subRequestId;
   final int? payAmount;
+  final int? payAmountMinor;
   final String? currency;
 
   // Rich snapshot fields
   final String? bandId;
   final String? requestGroupId;
   final String? eventId;
+  final String? scheduleItemId;
+  final String? eventTitle;
   final String? requestType;
   final String? eventType;
   final String? description;
@@ -39,10 +42,13 @@ class Agreement {
     this.bandName,
     this.subRequestId,
     this.payAmount,
+    this.payAmountMinor,
     this.currency,
     this.bandId,
     this.requestGroupId,
     this.eventId,
+    this.scheduleItemId,
+    this.eventTitle,
     this.requestType,
     this.eventType,
     this.description,
@@ -66,10 +72,10 @@ class Agreement {
       return null;
     }
 
-    final rawPay = json['PayAmount'] ?? json['payAmount'];
-    final parsedPay = rawPay is int
-        ? rawPay
-        : (rawPay is num ? rawPay.toInt() : int.tryParse(rawPay?.toString() ?? ''));
+    int? savedAmount(Object? value) {
+      if (value is num && value.isFinite) return value.toInt();
+      return int.tryParse(value?.toString() ?? '');
+    }
 
     return Agreement(
       choirLeaderId:
@@ -96,13 +102,16 @@ class Agreement {
       bandName: json['BandName']?.toString() ?? json['bandName']?.toString(),
       subRequestId:
           json['SubRequestId']?.toString() ?? json['subRequestId']?.toString(),
-      payAmount: parsedPay,
+      payAmount: savedAmount(json['PayAmount'] ?? json['payAmount']),
+      payAmountMinor: savedAmount(json['PayAmountMinor'] ?? json['payAmountMinor']),
       currency: json['Currency']?.toString() ?? json['currency']?.toString(),
       bandId: json['bandId']?.toString() ?? json['BandId']?.toString(),
       requestGroupId:
           json['requestGroupId']?.toString() ??
           json['RequestGroupId']?.toString(),
       eventId: json['eventId']?.toString() ?? json['EventId']?.toString(),
+      scheduleItemId: savedText(const ['scheduleItemId', 'ScheduleItemId']),
+      eventTitle: savedText(const ['eventTitle', 'EventTitle']),
       requestType: savedText(const ['requestType', 'RequestType']),
       eventType: savedText(const ['eventType', 'EventType']),
       description: savedText(const ['description', 'Description']),
@@ -154,6 +163,9 @@ class Agreement {
       if (bandId != null) 'bandId': bandId,
       if (requestGroupId != null) 'requestGroupId': requestGroupId,
       if (eventId != null) 'eventId': eventId,
+      if (scheduleItemId != null) 'scheduleItemId': scheduleItemId,
+      if (eventTitle != null) 'eventTitle': eventTitle,
+      if (payAmountMinor != null) 'payAmountMinor': payAmountMinor,
       if (requestType != null) 'requestType': requestType,
       if (eventType != null) 'eventType': eventType,
       if (description != null) 'description': description,

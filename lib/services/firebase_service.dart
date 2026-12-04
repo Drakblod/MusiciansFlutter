@@ -1312,6 +1312,39 @@ class FirebaseService {
     return Map<String, dynamic>.from(result.data);
   }
 
+  Stream<String?> watchOwnEventSubstituteStatus({
+    required String requestId,
+    required String bandId,
+    required String eventId,
+    String? scheduleItemId,
+  }) async* {
+    final uid = currentUserId;
+    if (uid == null ||
+        !RegExp(r'^self_event_sub_[a-f0-9]{64}$').hasMatch(requestId)) {
+      throw const PrivateDataAccessException();
+    }
+
+    final requestRef = _dbRef('creatorSubRequestFeed/$uid/$requestId');
+    await for (final event in requestRef.onValue) {
+      if (currentUserId != uid) return;
+      final row = event.snapshot.value;
+      if (row == null) {
+        yield null;
+        continue;
+      }
+      if (row is! Map ||
+          row['subRequestId'] != requestId ||
+          row['creatorUserId'] != uid ||
+          row['bandId'] != bandId ||
+          row['eventId'] != eventId ||
+          row['scheduleItemId'] != scheduleItemId ||
+          row['status'] is! String) {
+        throw const PrivateDataAccessException();
+      }
+      yield (row['status'] as String).trim().toLowerCase();
+    }
+  }
+
   String? _lastAssignedAgreementConversationId;
   String? get lastAssignedAgreementConversationId => _lastAssignedAgreementConversationId;
 

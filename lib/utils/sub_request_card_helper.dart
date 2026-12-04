@@ -24,11 +24,12 @@ String? formatAgreementDateTime(Agreement agreement) => formatSubRequestDateTime
 
 /// Formats agreement payment if present and positive (> 0).
 /// E.g. "1,500 SEK" or "1,500" if currency is absent or malformed.
-/// Returns null if payAmount is null or <= 0.
+/// Uses the saved minor units when available to preserve fractional amounts.
 String? formatAgreementPayment(Agreement agreement) {
-  final amount = agreement.payAmount;
+  final minor = agreement.payAmountMinor;
+  final amount = minor == null ? agreement.payAmount : minor / 100;
   if (amount == null || amount <= 0) return null;
-  final formattedAmount = NumberFormat('#,##0', 'en_US').format(amount);
+  final formattedAmount = NumberFormat('#,##0.##', 'en_US').format(amount);
   final rawCurr = agreement.currency?.trim();
   String? curr;
   if (rawCurr != null && rawCurr.isNotEmpty && rawCurr.toLowerCase() != 'null') {

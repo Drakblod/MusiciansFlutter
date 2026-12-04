@@ -191,8 +191,10 @@ class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
   late final AppState _appState;
   String? _uid;
   Map<String, dynamic>? _preview;
+  Stream<String?>? _statusUpdates;
   String? _error;
   bool _isPublishing = false;
+  bool _publicationConfirmed = false;
   bool _isLoading = true;
 
   bool get _isCurrent => mounted && _uid != null && _appState.currentUserId == _uid;
@@ -218,6 +220,7 @@ class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
     setState(() {
       _isLoading = true;
       _preview = null;
+      _statusUpdates = null;
       _error = null;
     });
     try {
@@ -226,8 +229,20 @@ class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
         eventId: widget.eventId,
         scheduleItemId: widget.scheduleItemId,
       );
-      if (preview['stamp'] is! String) throw StateError('Missing Event verification.');
-      if (_isCurrent) setState(() => _preview = preview);
+      final requestId = preview['requestId'];
+      if (preview['stamp'] is! String || requestId is! String) {
+        throw StateError('Missing Event verification.');
+      }
+      if (!_isCurrent) return;
+      setState(() {
+        _preview = preview;
+        _statusUpdates = _appState.firebaseService.watchOwnEventSubstituteStatus(
+          requestId: requestId,
+          bandId: widget.bandId,
+          eventId: widget.eventId,
+          scheduleItemId: widget.scheduleItemId,
+        );
+      });
     } catch (error) {
       if (_isCurrent) setState(() => _error = _message(error));
     } finally {
@@ -255,7 +270,7 @@ class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
             ? 'A substitute request for your place has already been published.'
             : 'Substitute request published.'),
       ));
-      Navigator.of(context).pop();
+      setState(() => _publicationConfirmed = true);
     } catch (error) {
       if (_isCurrent) {
         setState(() {
@@ -269,6 +284,54 @@ class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
     } finally {
       if (_isCurrent) setState(() => _isPublishing = false);
     }
+  }
+
+  Widget _buildRequestPublication(String stamp) {
+    return StreamBuilder<String?>(
+      stream: _statusUpdates,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Could not load the saved request status.'),
+              TextButton(
+                onPressed: _isPublishing ? null : _loadPreview,
+                child: const Text('Retry'),
+              ),
+            ],
+          );
+        }
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Text('Loading request status…');
+        }
+        final status = snapshot.data;
+        if (status != null) {
+          final label = switch (status) {
+            'published' || 'open' || 'active' => 'Open',
+            'assigned' || 'filled' => 'Assigned',
+            'closed' || 'cancelled' || 'canceled' || 'archived' => 'Closed',
+            _ => null,
+          };
+          return Text(label == null
+              ? 'The saved request status is unavailable.'
+              : 'Request status: $label');
+        }
+        if (_publicationConfirmed) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Waiting for the saved request status.'),
+              TextButton(onPressed: _loadPreview, child: const Text('Retry')),
+            ],
+          );
+        }
+        return FilledButton(
+          onPressed: _isPublishing ? null : () => _publish(stamp),
+          child: Text(_isPublishing ? 'Publishing…' : 'Publish Substitute Request'),
+        );
+      },
+    );
   }
 
   @override
@@ -303,10 +366,7 @@ class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
                   'These details will appear in Find Gigs. A Bandleader or admin manages responses and assignments.',
                 ),
                 const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: _isPublishing ? null : () => _publish(field('stamp')),
-                  child: Text(_isPublishing ? 'Publishing…' : 'Publish Substitute Request'),
-                ),
+                _buildRequestPublication(field('stamp')),
               ],
             ],
           ],
