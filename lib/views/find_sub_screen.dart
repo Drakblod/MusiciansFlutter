@@ -4,6 +4,7 @@ import '../utils/sub_request_card_helper.dart';
 import '../utils/substitute_role.dart';
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -22,6 +23,7 @@ import '../widgets/open_event_address_button.dart';
 import '../models/user_profile.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/band_event_presentation.dart';
 import '../utils/thousands_separator_input_formatter.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
@@ -131,16 +133,170 @@ class FindSubScreen extends StatelessWidget {
   final String? eventId;
   final String? bandId;
   final SubRequest? initialRequest;
-  const FindSubScreen({super.key, this.eventId, this.bandId, this.initialRequest});
+  final bool _ownEventPlace;
+
+  const FindSubScreen({super.key, this.eventId, this.bandId, this.initialRequest})
+      : _ownEventPlace = false;
+
+  const FindSubScreen.forOwnEvent({
+    super.key,
+    required String bandId,
+    required String eventId,
+  })  : bandId = bandId,
+        eventId = eventId,
+        initialRequest = null,
+        _ownEventPlace = true;
 
   @override
   Widget build(BuildContext context) {
+    if (_ownEventPlace) {
+      return _OwnEventSubstituteForm(bandId: bandId!, eventId: eventId!);
+    }
     if (bandId != null && initialRequest?.bandId != null && bandId != initialRequest!.bandId) {
       return const GradientScaffold(body: NoBandState(staffing: true, managerRequired: true));
     }
     return AuthorizedBandGate(
       requestedBandId: bandId ?? initialRequest?.bandId, staffing: true,
       builder: (band) => _FindSubForm(eventId: eventId, bandId: band.id, initialRequest: initialRequest),
+    );
+  }
+}
+
+/// Member entry point into the same server-owned publication flow. Only the
+/// verified place is shown and the form offers no staffing management actions.
+class _OwnEventSubstituteForm extends StatefulWidget {
+  const _OwnEventSubstituteForm({required this.bandId, required this.eventId});
+
+  final String bandId;
+  final String eventId;
+
+  @override
+  State<_OwnEventSubstituteForm> createState() => _OwnEventSubstituteFormState();
+}
+
+class _OwnEventSubstituteFormState extends State<_OwnEventSubstituteForm> {
+  late final AppState _appState;
+  String? _uid;
+  Map<String, dynamic>? _preview;
+  String? _error;
+  bool _isPublishing = false;
+  bool _isLoading = true;
+
+  bool get _isCurrent => mounted && _uid != null && _appState.currentUserId == _uid;
+
+  @override
+  void initState() {
+    super.initState();
+    _appState = context.read<AppState>();
+    _uid = _appState.currentUserId;
+    _loadPreview();
+  }
+
+  String _message(Object error) {
+    if (error is FirebaseFunctionsException &&
+        const {'permission-denied', 'failed-precondition', 'aborted'}.contains(error.code)) {
+      return error.message ?? 'Your Event place could not be verified.';
+    }
+    return 'Could not load or publish this request. Try again.';
+  }
+
+  Future<void> _loadPreview() async {
+    if (!_isCurrent) return;
+    setState(() {
+      _isLoading = true;
+      _preview = null;
+      _error = null;
+    });
+    try {
+      final preview = await _appState.firebaseService.ownEventSubstituteRequestAsync(
+        bandId: widget.bandId,
+        eventId: widget.eventId,
+      );
+      if (preview['stamp'] is! String) throw StateError('Missing Event verification.');
+      if (_isCurrent) setState(() => _preview = preview);
+    } catch (error) {
+      if (_isCurrent) setState(() => _error = _message(error));
+    } finally {
+      if (_isCurrent) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _publish(String stamp) async {
+    if (!_isCurrent || _isPublishing) return;
+    setState(() {
+      _isPublishing = true;
+      _error = null;
+    });
+    try {
+      final result = await _appState.firebaseService.ownEventSubstituteRequestAsync(
+        bandId: widget.bandId,
+        eventId: widget.eventId,
+        stamp: stamp,
+      );
+      if (result['success'] != true) throw StateError('Missing publication confirmation.');
+      if (!_isCurrent) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(result['alreadyPublished'] == true
+            ? 'A substitute request for your place has already been published.'
+            : 'Substitute request published.'),
+      ));
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (_isCurrent) {
+        setState(() {
+          _error = _message(error);
+          if (error is FirebaseFunctionsException &&
+              const {'permission-denied', 'failed-precondition'}.contains(error.code)) {
+            _preview = null;
+          }
+        });
+      }
+    } finally {
+      if (_isCurrent) setState(() => _isPublishing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = context.watch<AppState>().currentUserId;
+    final preview = _preview;
+    String field(String key) => preview?[key] is String ? preview![key] as String : '';
+    final place = formatBandEventVenueAddress(field('venue'), field('address'));
+    return GradientScaffold(
+      appBar: const CustomTopBar(title: 'Find a Substitute', showBack: true),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (uid == null || uid != _uid)
+              const Text('Your session changed. Reopen the Event.')
+            else if (_isLoading)
+              const Center(child: CircularProgressIndicator())
+            else ...[
+              if (_error != null) Text(_error!),
+              if (preview == null)
+                TextButton(onPressed: _loadPreview, child: const Text('Retry'))
+              else ...[
+                Text(field('bandName'), style: Theme.of(context).textTheme.titleLarge),
+                Text(field('title')),
+                Text("Role / Instrument: ${field('role')}"),
+                Text("Date & Time: ${field('date')}, ${field('startTime')}–${field('endTime')}"),
+                if (field('eventType').isNotEmpty) Text("Event Type: ${field('eventType')}"),
+                if (place != null) Text('$bandEventVenueAddressLabel: $place'),
+                const SizedBox(height: 16),
+                const Text(
+                  'These details will appear in Find Gigs. A Bandleader or admin manages responses and assignments.',
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: _isPublishing ? null : () => _publish(field('stamp')),
+                  child: Text(_isPublishing ? 'Publishing…' : 'Publish Substitute Request'),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

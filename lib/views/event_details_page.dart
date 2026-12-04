@@ -79,6 +79,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
   String? _bandName;
   Map<String, UserProfile> _cachedProfiles = {};
   bool _canManageEvent = false;
+  bool _isActiveEventMember = false;
   AppState? _observedAppState;
   String? _observedUid;
   String? _observedBandId;
@@ -139,6 +140,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       _event = null;
       _eventResolved = true;
       _canManageEvent = false;
+      _isActiveEventMember = false;
       _cachedProfiles = {};
       _linkedSubEvents = [];
       _draftCommentControllers.clear();
@@ -250,6 +252,15 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       final uid=appState.currentUserId;
       final selectedBand=appState.activeBandId;
       final canManage=await appState.firebaseService.canManageBandEventAsync(widget.bandId);
+      var isActiveMember = false;
+      if (!canManage) {
+        try {
+          isActiveMember = await appState.firebaseService
+              .isActiveBandEventMemberAsync(widget.bandId);
+        } catch (_) {
+          // A membership read failure must not enable the member action.
+        }
+      }
 
       if (_event != null) {
         final allEvents = await appState.firebaseService.getBandEventsListAsync(widget.bandId);
@@ -289,6 +300,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         setState(() {
           _cachedProfiles = profiles;
           _canManageEvent = canManage;
+          _isActiveEventMember = isActiveMember;
           if (_event != null) {
             _syncDraftState(_event!);
           }
@@ -576,6 +588,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
     final appState = Provider.of<AppState>(context);
     final currentUserId = appState.currentUserId;
+    final canRequestOwnSubstitute = currentUserId != null &&
+        _isActiveEventMember &&
+        !event.excludedMemberIds.contains(currentUserId) &&
+        !isRsvpDisabled;
 
     final scheduleItems = _buildScheduleItems(event, currentUserId);
     final hasSchedule = event.rehearsals.isNotEmpty;
@@ -1354,6 +1370,24 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 ),
               ),
             ],
+
+            if (!_isAdmin && canRequestOwnSubstitute)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.person_search_outlined),
+                  label: const Text('Find a Substitute'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => FindSubScreen.forOwnEvent(
+                        bandId: widget.bandId,
+                        eventId: widget.eventId,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
 
             // Current band manager actions.
             if (_isAdmin) ...[

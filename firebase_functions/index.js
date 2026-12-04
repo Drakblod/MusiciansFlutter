@@ -16,6 +16,7 @@ const cityPlaces = require('./google_places_cities');
 const cityGate = require('./city_verification');
 const eventReadModels = require('./event_read_models');
 const eventMutations = require('./event_mutations');
+const selfEventSubstitute = require('./self_event_substitute');
 exports.storageMedia = onRequest({region:'europe-west1', cors:true, timeoutSeconds:540},
   require('./storage_media').handler(admin));
 exports.mutateBandEvent = onCall({
@@ -1034,7 +1035,8 @@ exports.resolveSubRequestLocation = resolveSubRequestLocation;
 
 /**
  * Production callable entrypoint to publish a grouped substitute request.
- * Authorized for Band Leader/Admin or event creator.
+ * Band managers publish normally. An invited member may publish the one
+ * server-derived substitute position belonging to their own Event place.
  * Atomically writes SubRequests, publication manifest, audience index, and user feeds.
  */
 exports.publishSubRequestGroup = onCall({
@@ -1049,7 +1051,27 @@ exports.publishSubRequestGroup = onCall({
 
   const callerId = request.auth.uid;
   const data = request.data || {};
-  const { bandId: requestedBandId, requestGroupId, eventId, slots, bandName } = data;
+  const db = admin.database();
+  const mode = data.ownEventSubstitute;
+  let ownScope;
+  let { bandId: requestedBandId, requestGroupId, eventId, slots, bandName } = data;
+  if (mode !== undefined) {
+    const allowed = ['ownEventSubstitute', 'bandId', 'eventId', 'stamp'];
+    if (!['preview', 'publish'].includes(mode) ||
+        Object.keys(data).some(field => !allowed.includes(field))) {
+      throw new HttpsError('invalid-argument', 'Invalid request for your Event place.');
+    }
+    ownScope = await selfEventSubstitute.loadScope(db, requestedBandId, eventId, callerId);
+    if (mode === 'preview') return { ...ownScope.preview, stamp: ownScope.stamp };
+    if (data.stamp !== ownScope.stamp) {
+      throw new HttpsError('failed-precondition', 'The Event details changed. Open the request again.');
+    }
+    requestedBandId = ownScope.bandId;
+    eventId = ownScope.eventId;
+    bandName = ownScope.preview.bandName;
+    requestGroupId = ownScope.requestId;
+    slots = [selfEventSubstitute.publicationSlot(ownScope)];
+  }
   // Explicit canonical sentinel for a genuinely bandless new publication.
   const bandId = requestedBandId ?? 'freelance';
 
@@ -1057,27 +1079,25 @@ exports.publishSubRequestGroup = onCall({
     throw new HttpsError('invalid-argument', 'Invalid request payload.');
   }
 
-  const db = admin.database();
-
   // New publications have no canonical request yet: bind every slot and existing
   // exact slot record to this validated owning band before publishing anything.
   if (!bandId || typeof bandId !== 'string') throw new HttpsError('invalid-argument','An explicit owning band is required.');
   const bandless = ['freelance','standalone'].includes(bandId);
-  if (!bandless) await membershipAuthority.requireManager(db,bandId,callerId);
+  if (!bandless && !ownScope) await membershipAuthority.requireManager(db,bandId,callerId);
   for (const slot of slots) {
     if (slot.bandId != null && slot.bandId !== bandId) throw new HttpsError('invalid-argument','Mixed owning bands are not permitted.');
     if (slot.BandId != null && slot.BandId !== bandId) throw new HttpsError('invalid-argument','Mixed owning bands are not permitted.');
     slot.bandId = bandId;
     slot.BandId = bandId;
     const id = slot.subRequestId || slot.SubRequestId || slot.slotId;
-    if (id) {
+    if (id && !ownScope) {
       membershipAuthority.key(id,'request ID');
       const existing = (await db.ref(`SubRequests/${id}`).get()).val();
       if (existing) await membershipAuthority.authorizeRequest(db,callerId,existing,bandId);
     }
     const linkedEvent = membershipAuthority.canonicalField(slot,'EventId','eventId') || eventId;
     if (linkedEvent) { slot.EventId = linkedEvent; slot.eventId = linkedEvent; }
-    if (!bandless && linkedEvent && linkedEvent !== 'standalone' && !linkedEvent.startsWith('freelance')) {
+    if (!ownScope && !bandless && linkedEvent && linkedEvent !== 'standalone' && !linkedEvent.startsWith('freelance')) {
       membershipAuthority.key(linkedEvent,'event ID');
       if (!(await db.ref(`Bands/${bandId}/Events/${linkedEvent}`).get()).exists()) throw new HttpsError('permission-denied','Owning band event was not found.');
     }
@@ -1085,7 +1105,7 @@ exports.publishSubRequestGroup = onCall({
 
   // Fetch linked events if needed for fallback coordinate inheritance ONLY when slot lacks own coordinates
   const linkedEventsMap = {};
-  if (bandId && bandId !== 'freelance' && bandId !== 'standalone') {
+  if (!ownScope && bandId && bandId !== 'freelance' && bandId !== 'standalone') {
     for (const slot of slots) {
       const slotEventId = slot.eventId || slot.EventId || eventId;
       if (slotEventId && slotEventId !== 'standalone' && !slotEventId.startsWith('freelance') && !linkedEventsMap[slotEventId]) {
@@ -1098,8 +1118,8 @@ exports.publishSubRequestGroup = onCall({
   }
 
   // 2. Fetch creator favorites to strictly validate targeted favorites
-  const callerFavSnap = await db.ref(`/users/${callerId}/Favorites`).once('value');
-  const callerFavorites = callerFavSnap.val() || {};
+  const callerFavorites = ownScope ? {} :
+    (await db.ref(`/users/${callerId}/Favorites`).once('value')).val() || {};
 
   const resolvedSlots = slots.map((slot, index) => {
     const rawKey =
@@ -1116,6 +1136,9 @@ exports.publishSubRequestGroup = onCall({
         : (db.ref('SubRequests').push().key || `sub_${Date.now()}_${index}`);
 
     const slotId = slot.slotId || slot.SlotId || slotKey;
+    if (!ownScope && [slotKey, slotId].some(selfEventSubstitute.reservedId)) {
+      throw new HttpsError('invalid-argument', 'This position must use the original Event request.');
+    }
     const slotEventId = slot.eventId || slot.EventId || eventId;
     const linkedEv = slotEventId ? linkedEventsMap[slotEventId] : null;
     const locationResolvedSlot = resolveSubRequestLocation(slot, linkedEv);
@@ -1131,6 +1154,13 @@ exports.publishSubRequestGroup = onCall({
 
   const slotIds = resolvedSlots.map(s => s.subRequestId).filter(Boolean);
   const publicationId = computeStablePublicationId(requestGroupId, slotIds);
+  const published = { success: true, publicationId, requestGroupId, slotCount: slots.length };
+  if (ownScope) {
+    const existing = (await db.ref('SubRequests/' + ownScope.requestId).get()).val();
+    if (selfEventSubstitute.existingPublication(ownScope, existing)) {
+      return { ...published, alreadyPublished: true };
+    }
+  }
 
   const updates = {};
   const now = Date.now();
@@ -1367,15 +1397,20 @@ exports.publishSubRequestGroup = onCall({
     }
   }
 
+  if (ownScope) {
+    // Audience preparation can outlast an Event or membership edit.
+    const currentScope = await selfEventSubstitute.loadScope(db, bandId, eventId, callerId);
+    if (currentScope.stamp !== ownScope.stamp) {
+      throw new HttpsError('failed-precondition', 'The Event details changed. Open the request again.');
+    }
+    const alreadyPublished = await selfEventSubstitute.commitPublication(db, ownScope, updates);
+    return { ...published, alreadyPublished };
+  }
+
   // Single atomic root multi-location update containing all feeds and manifest
   await db.ref().update(updates);
 
-  return {
-    success: true,
-    publicationId,
-    requestGroupId,
-    slotCount: slots.length,
-  };
+  return published;
 });
 
 exports.respondToSubRequest = onCall({ region: 'europe-west1' }, async (request) => {
@@ -1578,6 +1613,15 @@ exports.assignSubstitute = onCall({
   const targetEventId = ownership.eventId;
   const creatorUserId = ownership.creatorId;
   if (candidateUserId === creatorUserId) throw new HttpsError('invalid-argument','Creator cannot assign themselves as substitute.');
+  const ownPlace = selfEventSubstitute.binding(subRequestId, subReqData);
+  if (ownPlace) {
+    const currentPlace = await selfEventSubstitute.loadScope(db,
+      ownPlace.bandId, ownPlace.eventId, ownPlace.uid);
+    if (currentPlace.stamp !== ownPlace.stamp) {
+      throw new HttpsError('failed-precondition', 'The original Event place has changed.');
+    }
+  }
+  const assignedRole = ownPlace?.role || roleOrInstrument || subReqData.VoicePart || '';
 
   const callerMember = !targetBandId ? null :
     (await db.ref(`Bands/${targetBandId}/Members_band/${callerId}`).get()).val();
@@ -1604,7 +1648,10 @@ exports.assignSubstitute = onCall({
   } catch (_) { throw new HttpsError('failed-precondition','Candidate account is unavailable.'); }
 
   const now = Date.now();
-  const actualSlotId = slotId || subReqData.SlotId || subReqData.slotId || subRequestId;
+  const actualSlotId = ownPlace?.slotId || slotId || subReqData.SlotId || subReqData.slotId || subRequestId;
+  if (!ownPlace && selfEventSubstitute.reservedId(actualSlotId)) {
+    throw new HttpsError('invalid-argument', 'This position must use the original Event request.');
+  }
 
   // Real server-side RTDB atomic transaction on canonical SubRequest
   let committed = false;
@@ -1670,9 +1717,9 @@ exports.assignSubstitute = onCall({
       subRequestId: subRequestId,
       assignedUserId: candidateUserId,
       assignedUserName: candidateName || `Candidate ${candidateUserId}`,
-      instrument: roleOrInstrument || subReqData.VoicePart || '',
-      replacedMemberId: replacedMemberId || null,
-      replacedMemberName: replacedMemberName || null,
+      instrument: assignedRole,
+      replacedMemberId: ownPlace?.uid || replacedMemberId || null,
+      replacedMemberName: ownPlace ? null : (replacedMemberName || null),
       status: 'assigned',
       assignedAt: now,
       assignedBy: callerId,
@@ -1685,7 +1732,7 @@ exports.assignSubstitute = onCall({
 
     updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/userId`] = candidateUserId;
     updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/status`] = 'attending';
-    updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/instrument`] = roleOrInstrument || subReqData.VoicePart || '';
+    updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/instrument`] = assignedRole;
     if (candidateName) {
       updates[`/Bands/${targetBandId}/Events/${targetEventId}/externalInvitees/${candidateUserId}/displayName`] = candidateName;
     }
@@ -1794,7 +1841,7 @@ exports.assignSubstitute = onCall({
     }
   } catch (_) {}
 
-  const agreementRole = roleOrInstrument || subReqData.VoicePart || subReqData.voicePart || subReqData.Role || subReqData.role || 'Musician';
+  const agreementRole = assignedRole || subReqData.voicePart || subReqData.Role || subReqData.role || 'Musician';
   const agreementDate = subReqData.Date || subReqData.date || subReqData.startDateTime || null;
   const agreementStartTime = subReqData.StartTime || subReqData.startTime || null;
   const agreementEndTime = subReqData.EndTime || subReqData.endTime || null;
@@ -1956,7 +2003,11 @@ exports.revokeSubstituteAssignment = onCall({
   const targetEventId = ownership.eventId;
   const creatorUserId = ownership.creatorId;
 
-  const actualSlotId = slotId || subReqData.SlotId || subReqData.slotId || subRequestId;
+  const ownPlace = selfEventSubstitute.binding(subRequestId, subReqData);
+  const actualSlotId = ownPlace?.slotId || slotId || subReqData.SlotId || subReqData.slotId || subRequestId;
+  if (!ownPlace && selfEventSubstitute.reservedId(actualSlotId)) {
+    throw new HttpsError('invalid-argument', 'This position must use the original Event request.');
+  }
   const updates = {};
 
   updates[`/SubRequests/${subRequestId}/IsSelected`] = false;

@@ -1292,6 +1292,24 @@ class FirebaseService {
         .toList();
   }
 
+  Future<Map<String, dynamic>> ownEventSubstituteRequestAsync({
+    required String bandId,
+    required String eventId,
+    String? stamp,
+  }) async {
+    final uid = currentUserId;
+    if (uid == null) throw StateError('Sign in first.');
+    final result = await _functions.httpsCallable('publishSubRequestGroup')
+        .call<Map<dynamic, dynamic>>({
+      'ownEventSubstitute': stamp == null ? 'preview' : 'publish',
+      'bandId': bandId,
+      'eventId': eventId,
+      if (stamp != null) 'stamp': stamp,
+    });
+    if (currentUserId != uid) throw StateError('Your session changed.');
+    return Map<String, dynamic>.from(result.data);
+  }
+
   String? _lastAssignedAgreementConversationId;
   String? get lastAssignedAgreementConversationId => _lastAssignedAgreementConversationId;
 
@@ -2819,6 +2837,17 @@ class FirebaseService {
     if (currentUserId != uid || snapshot.value is! Map) return false;
     return BandMembershipPolicy.canManageMember(
         BandMember.fromJson(snapshot.value as Map, uid));
+  }
+
+  Future<bool> isActiveBandEventMemberAsync(String bandId) async {
+    final uid = currentUserId;
+    if (uid == null || !BandMembershipPolicy.isRealId(bandId)) return false;
+    final snapshot = await _dbRef('Bands/$bandId/Members_band/$uid').get();
+    if (currentUserId != uid || snapshot.value is! Map) return false;
+    final member = BandMember.fromJson(snapshot.value as Map, uid);
+    final role = member.role?.trim().toLowerCase();
+    return (member.status?.trim().toLowerCase() ?? 'active') == 'active' &&
+        const {'leader', 'admin', 'member', 'mod'}.contains(role);
   }
 
   Future<BandEvent?> getManagerBandEventOnceAsync(String bandId, String eventId) async {
