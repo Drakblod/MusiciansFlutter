@@ -17,7 +17,8 @@ import 'event_room_chat_screen.dart';
 import 'create_event_page.dart';
 import 'event_results_page.dart';
 import '../utils/date_parser.dart';
-import '../utils/event_address_map.dart';
+import '../utils/band_event_presentation.dart';
+import '../widgets/band_event_overview_card.dart';
 
 class _EventScheduleItemModel {
   final int sequenceIndex; // 0 for main, 1..N for attached
@@ -33,7 +34,8 @@ class _EventScheduleItemModel {
   final String? status;
   final String? comment;
 
-  String get displayType => type.toLowerCase() == 'gig' ? 'Event' : type;
+  String? get displayType => bandEventSpecificTypeLabel(type);
+  String? get venueAddress => formatBandEventVenueAddress(venue, location);
 
   _EventScheduleItemModel({
     required this.sequenceIndex,
@@ -307,16 +309,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     if (event.rehearsals.isNotEmpty) {
       for (int i = 0; i < event.rehearsals.length; i++) {
         final rehearsal = event.rehearsals[i];
-        final parsedDate = DateTime.tryParse(rehearsal.date);
-        final dateFormatted = parsedDate != null
-            ? DateFormat('EEEE, MMMM d, yyyy').format(parsedDate)
-            : rehearsal.date;
-        final start = rehearsal.startTime.trim();
-        final end = rehearsal.endTime.trim();
-        final times = [start, end].where((value) => value.isNotEmpty).join(' - ');
-        final dateTime = [dateFormatted.trim(), times]
-            .where((value) => value.isNotEmpty)
-            .join(' • ');
+        final dateTime = formatBandEventScheduleItemDateTime(rehearsal);
         final titleFormatted = rehearsal.title.isNotEmpty ? rehearsal.title : event.title;
 
         String? schedStatus;
@@ -375,16 +368,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     ));
 
     return list;
-  }
-
-  String _locationLine(_EventScheduleItemModel item) {
-    final location = item.location.trim();
-    // Older events without a schedule can have a free-form place name.
-    final hasAddress = item.address.trim().isNotEmpty &&
-        (!item.isMain ||
-            item.venue.trim().isNotEmpty ||
-            eventLocationMapUri(item.address) != null);
-    return hasAddress ? 'Address: $location' : location;
   }
 
   Future<void> _saveRsvpForIndex(int itemIndex, _EventScheduleItemModel item) async {
@@ -597,7 +580,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final scheduleItems = _buildScheduleItems(event, currentUserId);
     final hasSchedule = event.rehearsals.isNotEmpty;
     final legacyDetails = hasSchedule ? null : scheduleItems.single;
-    final overviewDate = legacyDetails?.dateTime ?? formatBandEventRsvpDate(event);
     final canReplyToSchedule = event.requireResponse && !isRsvpDisabled;
 
     final allEventsAnswered = scheduleItems.every(
@@ -697,143 +679,15 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
               ),
             ],
 
-            // Main Header Overview Box
-            Container(
-              padding: const EdgeInsets.all(16),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: AppTheme.cardBackground,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF2E2A4E), width: 1.5),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    (_bandName != null && _bandName!.isNotEmpty) ? _bandName! : 'Band',
-                    style: GoogleFonts.outfit(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '”${event.title}”',
-                    style: GoogleFonts.outfit(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white70,
-                    ),
-                  ),
-                  if (legacyDetails != null &&
-                      legacyDetails.type.isNotEmpty &&
-                      legacyDetails.type.toLowerCase() != 'event') ...[
-                    const SizedBox(height: 12),
-                    Text('Event Type: ${legacyDetails.displayType}',
-                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
-                  ],
-                  if (overviewDate.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(Icons.calendar_today_outlined, size: 14, color: AppTheme.textSecondary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            hasSchedule ? overviewDate : 'Date & Time: $overviewDate',
-                            style: GoogleFonts.inter(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (legacyDetails != null && legacyDetails.venue.trim().isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text('Venue: ${legacyDetails.venue}',
-                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
-                  ],
-                  if (legacyDetails != null && legacyDetails.location.trim().isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(Icons.location_on_outlined, size: 14, color: AppTheme.textSecondary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _locationLine(legacyDetails),
-                            style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (legacyDetails.address.isNotEmpty)
-                      OpenEventAddressButton.forLocation(address: legacyDetails.address),
-                  ],
-                  if (legacyDetails != null && legacyDetails.description.trim().isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    const Divider(height: 1, color: Color(0xFF2E2A4E)),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Description / Details',
-                      style: GoogleFonts.outfit(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryAccent,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () {
-                        setState(() {
-                          _isDescriptionExpanded = !_isDescriptionExpanded;
-                        });
-                      },
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            legacyDetails.description,
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              color: Colors.white.withOpacity(0.85),
-                              height: 1.45,
-                            ),
-                            maxLines: _isDescriptionExpanded ? null : 2,
-                            overflow: _isDescriptionExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
-                          ),
-                          if (legacyDetails.description.length > 80) ...[
-                            const SizedBox(height: 6),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _isDescriptionExpanded ? 'Show less' : 'Show more...',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.primaryAccent,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  _isDescriptionExpanded
-                                      ? Icons.keyboard_arrow_up_rounded
-                                      : Icons.keyboard_arrow_down_rounded,
-                                  size: 16,
-                                  color: AppTheme.primaryAccent,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+            BandEventOverviewCard(
+              event: event,
+              bandName: _bandName,
+              legacyAddressLink: legacyDetails == null || legacyDetails.address.isEmpty
+                  ? null
+                  : OpenEventAddressButton.forLocation(address: legacyDetails.address),
+              legacyDescription: legacyDetails == null || legacyDetails.description.trim().isEmpty
+                  ? null
+                  : _buildLegacyDescription(legacyDetails.description),
             ),
 
             // Schedule and RSVP
@@ -1105,6 +959,8 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                   _draftCommentControllers[index] = commentController;
 
                   final eventHeaderPrefix = 'EVENT ${index + 1}';
+                  final eventType = item.displayType;
+                  final venueAddress = item.venueAddress;
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -1171,10 +1027,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                           color: Colors.white,
                                         ),
                                       ),
-                                      if (item.type.isNotEmpty) ...[
+                                      if (eventType != null) ...[
                                         const SizedBox(height: 4),
                                         Text(
-                                          'Event Type: ${item.displayType}',
+                                          'Event Type: $eventType',
                                           style: GoogleFonts.inter(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w600,
@@ -1192,15 +1048,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                           ),
                                         ),
                                       ],
-                                      if (item.venue.trim().isNotEmpty)
-                                        Text('Venue: ${item.venue}', style: GoogleFonts.inter(
-                                          fontSize: 11,
-                                          color: AppTheme.textSecondary,
-                                        )),
-                                      if (item.location.trim().isNotEmpty) ...[
-                                        const SizedBox(height: 2),
+                                      if (venueAddress != null) ...[
+                                        const SizedBox(height: 4),
                                         Text(
-                                          _locationLine(item),
+                                          '$bandEventVenueAddressLabel: $venueAddress',
                                           style: GoogleFonts.inter(
                                             fontSize: 11,
                                             color: AppTheme.textSecondary,
@@ -1900,6 +1751,74 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildLegacyDescription(String description) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 14),
+        const Divider(height: 1, color: Color(0xFF2E2A4E)),
+        const SizedBox(height: 12),
+        Text(
+          'Description / Details',
+          style: GoogleFonts.outfit(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.primaryAccent,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 8),
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () {
+            setState(() {
+              _isDescriptionExpanded = !_isDescriptionExpanded;
+            });
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                description,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: Colors.white.withOpacity(0.85),
+                  height: 1.45,
+                ),
+                maxLines: _isDescriptionExpanded ? null : 2,
+                overflow: _isDescriptionExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
+              ),
+              if (description.length > 80) ...[
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _isDescriptionExpanded ? 'Show less' : 'Show more...',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryAccent,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _isDescriptionExpanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: AppTheme.primaryAccent,
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 

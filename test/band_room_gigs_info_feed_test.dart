@@ -578,7 +578,7 @@ void main() {
         expect(find.descendant(
           of: find.byType(RsvpReminderDialog),
           matching: find.text('Rock Band'),
-        ), findsOneWidget);
+        ), findsNothing);
       }
       await _dismissReminder(tester);
       await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
@@ -589,10 +589,16 @@ void main() {
       expect(find.text('Saved main event description'), findsNothing);
       expect(find.text('First set description'), findsNothing);
       expect(find.text('Second set description'), findsNothing);
+      expect(find.text('Gig'), findsNothing);
+      if (itemCount == 0) {
+        expect(find.text('Venue / Address: Main venue address'), findsOneWidget);
+      } else if (itemCount == 1) {
+        expect(find.text('Venue / Address: Cedar Hall · Cedar Road 12'), findsOneWidget);
+      }
       if (itemCount > 1) {
         expect(find.text('Rock Band'), findsWidgets);
         expect(find.text('Concert'), findsNothing);
-        expect(find.text('Main venue address'), findsNothing);
+        expect(find.textContaining('Venue / Address:'), findsNothing);
         expect(find.textContaining(RegExp(r'00:00|19:00|17:00')), findsNothing);
       }
 
@@ -618,7 +624,7 @@ void main() {
         expect(find.text('Event Type: Festival'), findsNothing);
         expect(find.text('Event Type: Gig'), findsNothing);
         for (final (item, date, typeLabel) in [
-          (fixture.rehearsals.first, day, 'Event'),
+          (fixture.rehearsals.first, day, null),
           if (itemCount > 1) (fixture.rehearsals.last, secondDay, 'Concert'),
         ]) {
           final card = find.ancestor(
@@ -628,10 +634,9 @@ void main() {
           final dateLabel = DateFormat('EEEE, MMMM d, yyyy').format(date);
           var previous = tester.getTopLeft(band).dy;
           for (final label in [
-            'Event Type: $typeLabel',
+            if (typeLabel != null) 'Event Type: $typeLabel',
             'Date & Time: $dateLabel • ${item.startTime} - ${item.endTime}',
-            'Venue: ${item.venue}',
-            'Address: ${item.location}',
+            'Venue / Address: ${item.venue} · ${item.location}',
             'Description / Details',
             item.description,
           ]) {
@@ -646,7 +651,7 @@ void main() {
           find.byType(OpenEventAddressButton),
         ).address, 'Cedar Road 12');
       } else {
-        expect(find.text('Event Type: Event'), findsOneWidget);
+        expect(find.text('Event Type: Event'), findsNothing);
         expect(find.text('Date & Time: $expected'), findsOneWidget);
         expect(find.text('Saved main event description'), findsOneWidget);
       }
@@ -687,7 +692,7 @@ void main() {
         expect(find.descendant(
           of: item,
           matching: find.text('Event Type: Event'),
-        ), findsOneWidget);
+        ), findsNothing);
       } else {
         final saveButton = tester.widget<ElevatedButton>(
           find.widgetWithText(ElevatedButton, 'Save RSVP'),
@@ -732,8 +737,7 @@ void main() {
     expect(find.text('FULL EVENT DESCRIPTION'), findsNothing);
     expect(find.text('Date & Time: 16:00 - 17:00'), findsOneWidget);
     expect(find.textContaining('Parent Road 10'), findsNothing);
-    expect(find.textContaining('Venue:'), findsNothing);
-    expect(find.textContaining('Address:'), findsNothing);
+    expect(find.textContaining('Venue / Address:'), findsNothing);
     expect(tester.widget<Text>(find.text(description)).maxLines, isNull);
     expect(find.text('Unanswered'), findsNothing);
     expect(find.text('Save RSVP'), findsNothing);

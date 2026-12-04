@@ -11,6 +11,7 @@ import 'event_details_page.dart';
 import 'event_results_page.dart';
 import 'create_event_page.dart';
 import '../utils/date_parser.dart';
+import '../utils/band_event_presentation.dart';
 import '../controllers/global_create_event_launcher.dart';
 
 enum EventTabType { newEvents, upcoming, past }
@@ -626,6 +627,14 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
         !isRecipientRsvpOverview || event.rehearsals.length <= 1;
 
     final sessionType = event.eventType.isNotEmpty ? event.eventType : 'Event';
+    final visibleType = sessionType.toLowerCase() == 'event'
+        ? null
+        : isRecipientRsvpOverview
+            ? bandEventSpecificTypeLabel(sessionType)
+            : sessionType;
+    final location = isRecipientRsvpOverview
+        ? bandEventOverviewVenueAddress(event)
+        : (event.location.isEmpty ? null : event.location);
     final iconData = showEventMetadata
         ? _getEventTypeIcon(sessionType)
         : Icons.event;
@@ -716,7 +725,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (showEventMetadata && sessionType.toLowerCase() != 'event') ...[
+                          if (showEventMetadata && visibleType != null) ...[
                             const SizedBox(height: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -725,7 +734,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                sessionType,
+                                visibleType,
                                 style: GoogleFonts.inter(
                                   fontSize: 10.5,
                                   color: AppTheme.primaryAccent,
@@ -816,7 +825,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                         ),
                       ],
                     ),
-                    if (showEventMetadata && event.location.isNotEmpty) ...[
+                    if (location != null) ...[
                       const SizedBox(height: 4),
                       Row(
                         children: [
@@ -824,12 +833,16 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              event.location,
+                              isRecipientRsvpOverview
+                                  ? '$bandEventVenueAddressLabel: $location'
+                                  : location,
                               style: GoogleFonts.inter(
                                 fontSize: 12,
                                 color: AppTheme.textSecondary,
                               ),
-                              overflow: TextOverflow.ellipsis,
+                              overflow: isRecipientRsvpOverview
+                                  ? null
+                                  : TextOverflow.ellipsis,
                             ),
                           ),
                         ],

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../models/band_event.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/band_event_presentation.dart';
 import '../utils/date_parser.dart';
 import '../utils/rsvp_deadline_utils.dart';
 import 'animated_tap_detector.dart';
@@ -333,7 +334,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   Widget _buildPromptContent() {
     final remainingMs = _remainingMs;
     final dateFormatted = _formatEventDate();
-    final bandName = _overviewBandName;
+    final venueAddress = bandEventOverviewVenueAddress(widget.event);
 
     return Container(
       width: double.infinity,
@@ -388,13 +389,6 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                 ),
           const SizedBox(height: 14),
 
-          if (bandName != null && bandName.isNotEmpty)
-            Text(
-              bandName,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 13, color: Colors.black87),
-            ),
-
           // Event Title
           Text(
             widget.event.title,
@@ -407,6 +401,15 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
           ),
           const SizedBox(height: 4),
 
+          if (venueAddress != null) ...[
+            Text(
+              '$bandEventVenueAddressLabel: $venueAddress',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(fontSize: 13, color: Colors.black54),
+            ),
+            const SizedBox(height: 4),
+          ],
+
           // Event Date & Time
           Text(
             dateFormatted,
@@ -417,18 +420,6 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
               fontWeight: FontWeight.w500,
             ),
           ),
-          if (widget.event.rehearsals.length <= 1 &&
-              widget.event.description.isEmpty &&
-              widget.event.location.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              widget.event.location,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(fontSize: 13, color: Colors.black54),
-            ),
-          ],
           const SizedBox(height: 20),
 
           if (_isSubmitting)
@@ -651,6 +642,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
 
     final dateFormatted = _formatEventDate();
     final bandName = _overviewBandName;
+    final venueAddress = bandEventOverviewVenueAddress(widget.event);
     final recordedTimeStr = _submittedAt != null
         ? DateFormat('yyyy-MM-dd HH:mm').format(_submittedAt!)
         : DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
@@ -865,8 +857,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                     ),
                   ],
                 ),
-                if (widget.event.rehearsals.length <= 1 &&
-                    widget.event.location.isNotEmpty) ...[
+                if (venueAddress != null) ...[
                   const SizedBox(height: 3),
                   Row(
                     children: [
@@ -878,13 +869,11 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          widget.event.location,
+                          '$bandEventVenueAddressLabel: $venueAddress',
                           style: GoogleFonts.inter(
                             fontSize: 11,
                             color: Colors.black54,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],

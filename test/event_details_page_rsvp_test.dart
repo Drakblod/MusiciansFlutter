@@ -275,8 +275,7 @@ void main() {
         find.text('”Summer Tour Kickoff”'),
         find.text('Event Type: Concert'),
         find.textContaining('Date & Time:'),
-        find.text('Venue: Central Arena'),
-        find.text('Address: Arena Road 12'),
+        find.text('Venue / Address: Central Arena · Arena Road 12'),
         find.text('Description / Details'),
         find.text('Important rehearsal before summer gig.'),
       ];

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
@@ -10,7 +9,8 @@ import '../models/band.dart';
 import '../models/user_profile.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
-import '../utils/date_parser.dart';
+import '../utils/band_event_presentation.dart';
+import '../widgets/band_event_overview_card.dart';
 
 class MemberResultItem {
   final String userId;
@@ -52,9 +52,8 @@ class _EventResultScheduleItem {
   final String? scheduleItemId;
   final String type;
   final String title;
-  final String dateStr;
-  final String timeStr;
-  final String location;
+  final String dateTime;
+  final String? venueAddress;
   final List<MemberResultItem> yesMembers;
   final List<MemberResultItem> noMembers;
   final List<MemberResultItem> uncertainMembers;
@@ -67,9 +66,8 @@ class _EventResultScheduleItem {
     this.scheduleItemId,
     required this.type,
     required this.title,
-    required this.dateStr,
-    required this.timeStr,
-    required this.location,
+    this.dateTime = '',
+    this.venueAddress,
     required this.yesMembers,
     required this.noMembers,
     required this.uncertainMembers,
@@ -509,11 +507,6 @@ class _EventResultsPageState extends State<EventResultsPage> {
         }
       }
 
-      final startLocal = DateTime.tryParse(event.startDateTime)?.toLocal() ?? DateTime.now();
-      final endLocal = DateTime.tryParse(event.endDateTime)?.toLocal() ?? DateTime.now();
-      final mainDateStr = DateFormat('EEEE, MMMM d, yyyy').format(startLocal);
-      final mainTimeStr = '${DateFormat('HH:mm').format(startLocal)} - ${DateFormat('HH:mm').format(endLocal)}';
-
       items.add(
         _EventResultScheduleItem(
           index: 0,
@@ -521,9 +514,6 @@ class _EventResultsPageState extends State<EventResultsPage> {
           scheduleItemId: null,
           type: event.eventType.isNotEmpty && event.eventType.toLowerCase() != 'event' ? event.eventType : 'Main Event',
           title: event.title,
-          dateStr: mainDateStr,
-          timeStr: mainTimeStr,
-          location: event.location,
           yesMembers: mainYes,
           noMembers: mainNo,
           uncertainMembers: mainUncertain,
@@ -577,27 +567,17 @@ class _EventResultsPageState extends State<EventResultsPage> {
           }
         }
 
-        final parsedDate = DateTime.tryParse(rehearsal.date);
-        final dateFormatted = parsedDate != null
-            ? DateFormat('EEEE, MMMM d, yyyy').format(parsedDate)
-            : rehearsal.date;
-        final timeFormatted = (rehearsal.startTime.isNotEmpty && rehearsal.endTime.isNotEmpty)
-            ? '${rehearsal.startTime} - ${rehearsal.endTime}'
-            : (rehearsal.startTime.isNotEmpty ? rehearsal.startTime : '');
         final titleFormatted = rehearsal.title.isNotEmpty ? rehearsal.title : event.title;
-        final typeFormatted = rehearsal.type.isNotEmpty ? rehearsal.type : 'Rehearsal';
-        final locationFormatted = rehearsal.location.isNotEmpty ? rehearsal.location : event.location;
 
         items.add(
           _EventResultScheduleItem(
             index: i + 1,
             isMain: false,
             scheduleItemId: rehearsal.id,
-            type: typeFormatted,
+            type: rehearsal.type,
             title: titleFormatted,
-            dateStr: dateFormatted,
-            timeStr: timeFormatted,
-            location: locationFormatted,
+            dateTime: formatBandEventScheduleItemDateTime(rehearsal),
+            venueAddress: formatBandEventVenueAddress(rehearsal.venue, rehearsal.location),
             yesMembers: schedYes,
             noMembers: schedNo,
             uncertainMembers: schedUncertain,
@@ -669,12 +649,6 @@ class _EventResultsPageState extends State<EventResultsPage> {
     final scheduleItems = _buildResultScheduleItems(event);
     final hasSchedule = event.rehearsals.isNotEmpty;
     final showOverviewMetadata = event.rehearsals.length <= 1;
-    final eventType = event.eventType.trim();
-    final showEventType = showOverviewMetadata &&
-        eventType.isNotEmpty &&
-        eventType.toLowerCase() != 'event' &&
-        !_isGenericGigLabel(eventType);
-
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(20),
@@ -737,120 +711,36 @@ class _EventResultsPageState extends State<EventResultsPage> {
               ),
             ),
 
-          // Event Title & Overview Header
-          Container(
-            padding: const EdgeInsets.all(16),
-            margin: const EdgeInsets.only(bottom: 16),
-            decoration: BoxDecoration(
-              color: AppTheme.cardBackground,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFF2E2A4E), width: 1.5),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            (_bandName != null && _bandName!.isNotEmpty) ? _bandName! : 'Band',
-                            style: GoogleFonts.outfit(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '”${event.title}”',
-                            style: GoogleFonts.outfit(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white70,
-                            ),
-                          ),
-                          if (showEventType) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              eventType,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                color: AppTheme.primaryAccent,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (event.isLocked && showOverviewMetadata)
-                      _buildFinalizedBadge(),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                // Date and time for one performance, date range for a schedule
-                Row(
-                  children: [
-                    const Icon(Icons.calendar_today_outlined, size: 14, color: AppTheme.textSecondary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        formatBandEventRsvpDate(event),
-                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Venue and address
-                if (showOverviewMetadata && event.venue.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text('Venue: ${event.venue}',
-                      style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
-                ],
-                if (showOverviewMetadata && event.location.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Row(
+          BandEventOverviewCard(
+            event: event,
+            bandName: _bandName,
+            trailing: event.isLocked && showOverviewMetadata ? _buildFinalizedBadge() : null,
+            legacyDescription: hasSchedule || event.description.trim().isEmpty
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.location_on_outlined, size: 14, color: AppTheme.textSecondary),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          event.venue.isEmpty
-                              ? event.location
-                              : 'Address: ${event.location}',
-                          style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
-                        ),
-                      ),
+                      const SizedBox(height: 12),
+                      Text('Description / Details', style: GoogleFonts.inter(
+                        fontSize: 12, fontWeight: FontWeight.w600,
+                        color: AppTheme.primaryAccent,
+                      )),
+                      const SizedBox(height: 4),
+                      Text(event.description, style: GoogleFonts.inter(
+                        fontSize: 13, color: Colors.white70,
+                      )),
                     ],
                   ),
-                ],
-                if (!hasSchedule && event.description.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text('Event Description', style: GoogleFonts.inter(
-                    fontSize: 12, fontWeight: FontWeight.w600,
-                    color: AppTheme.primaryAccent,
-                  )),
-                  const SizedBox(height: 4),
-                  Text(event.description, style: GoogleFonts.inter(
-                    fontSize: 13, color: Colors.white70,
-                  )),
-                ],
-              ],
-            ),
           ),
 
           // Render Results for Schedule Items (Single Event or Multi-Schedule)
           ...List.generate(scheduleItems.length, (itemIndex) {
             final item = scheduleItems[itemIndex];
-            final itemType = _isGenericGigLabel(item.type)
+            final specificType = bandEventSpecificTypeLabel(item.type);
+            final itemType = specificType == null
                 ? ''
-                : ' · ${item.type.toUpperCase()}';
+                : ' · ${specificType.toUpperCase()}';
+            final venueAddress = item.venueAddress;
             final itemHeader = hasSchedule
                 ? 'EVENT ${item.index}$itemType · "${item.title}"'
                 : 'ATTENDANCE RESPONSES';
@@ -887,12 +777,17 @@ class _EventResultsPageState extends State<EventResultsPage> {
                       letterSpacing: 0.5,
                     ),
                   ),
-                  if (hasSchedule) ...[
+                  if (hasSchedule && item.dateTime.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
-                      item.timeStr.isNotEmpty
-                          ? '${item.dateStr} • ${item.timeStr}'
-                          : item.dateStr,
+                      item.dateTime,
+                      style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                  if (venueAddress != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '$bandEventVenueAddressLabel: $venueAddress',
                       style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],
@@ -985,8 +880,6 @@ class _EventResultsPageState extends State<EventResultsPage> {
       ),
     );
   }
-
-  bool _isGenericGigLabel(String type) => type.trim().toLowerCase() == 'gig';
 
   Widget _buildFinalizedBadge() {
     return Container(

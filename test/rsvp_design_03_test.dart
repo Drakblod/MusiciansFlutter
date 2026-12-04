@@ -740,6 +740,8 @@ void main() {
               date: '2026-12-08',
               startTime: '19:00',
               endTime: '21:00',
+              venue: 'Winter venue',
+              location: 'Winter address',
               description: 'First set description',
             ),
             if (count > 1)
@@ -750,6 +752,7 @@ void main() {
                 date: secondDate,
                 startTime: '17:00',
                 endTime: '18:30',
+                location: 'Second address',
                 description: 'Second set description',
               ),
           ],
@@ -790,20 +793,23 @@ void main() {
         expect(find.text('Gig'), findsNothing);
         expect(find.text('EVENT 1 · "Evening set"'), findsOneWidget);
         expect(find.text('Tuesday, December 8, 2026 • 19:00 - 21:00'), findsOneWidget);
-        expect(find.text('Event Description'), findsNothing);
+        expect(find.text('Description / Details'), findsNothing);
+        expect(find.text('Venue / Address: Winter venue · Winter address'),
+            count == 1 ? findsNWidgets(2) : findsOneWidget);
         expect(find.text('First set description'), findsNothing);
         expect(find.text('Second set description'), findsNothing);
         if (count > 1) {
           expect(find.descendant(of: summary, matching: find.byType(Text)), findsNWidgets(3));
           expect(find.text('Finalized'), findsOneWidget);
           expect(find.text('EVENT 2 · CONCERT · "Second set"'), findsOneWidget);
+          expect(find.text('Venue / Address: Second address'), findsOneWidget);
           expect(find.text(
             secondDate == '2026-12-08'
                 ? 'Tuesday, December 8, 2026 • 17:00 - 18:30'
                 : 'Thursday, December 10, 2026 • 17:00 - 18:30',
           ), findsOneWidget);
         } else {
-          expect(summaryText('Venue: Winter venue'), findsOneWidget);
+          expect(summaryText('Venue / Address: Winter venue · Winter address'), findsOneWidget);
         }
 
         await tester.tap(find.text('YES (1)'));
@@ -868,7 +874,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await pumpUiTransitions(tester);
-      expect(find.text('Event Description'), findsOneWidget);
+      expect(find.text('Description / Details'), findsOneWidget);
       expect(find.text('Complete festival details and soundcheck guidelines.'), findsOneWidget);
 
       // Case B: Empty description is omitted without losing the event or results.
@@ -905,7 +911,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await pumpUiTransitions(tester);
-      expect(find.text('Event Description'), findsNothing);
+      expect(find.text('Description / Details'), findsNothing);
       expect(find.text('No event description provided.'), findsNothing);
       expect(find.text('”Festival Deluxe No Desc”'), findsOneWidget);
       expect(find.text('ATTENDANCE RESPONSES'), findsOneWidget);

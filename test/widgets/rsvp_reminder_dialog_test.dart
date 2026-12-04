@@ -124,18 +124,22 @@ void main() {
       date: '2026-12-08',
       startTime: '19:00',
       endTime: '21:00',
+      venue: 'Concert Hall',
+      location: 'Hall Street 12',
     );
     final soundcheck = EventRehearsal(
       id: 'soundcheck',
       date: '2026-12-08',
       startTime: '17:30',
       endTime: '18:30',
+      venue: 'Rehearsal Studio',
     );
     final encore = EventRehearsal(
       id: 'encore',
       date: '2026-12-10',
       startTime: '17:30',
       endTime: '20:00',
+      location: 'Other Street 34',
     );
 
     for (final (scenario, schedule, expected) in [
@@ -157,23 +161,28 @@ void main() {
         ));
         await tester.pumpAndSettle();
 
-        void expectOverview() {
+        void expectOverview({required bool receipt}) {
           expect(find.text(expected), findsOneWidget);
           expect(find.text('Summer Festival Gig'), findsOneWidget);
           expect(find.text('Main festival stage performance'), findsNothing);
           if (schedule.length > 1) {
-            expect(find.text('Demo Band'), findsOneWidget);
-            expect(find.text('Stockholm Stage'), findsNothing);
+            expect(find.text('Demo Band'), receipt ? findsOneWidget : findsNothing);
+            expect(find.textContaining('Venue / Address:'), findsNothing);
             expect(find.byWidgetPredicate((widget) {
               if (widget is! Text || widget.data == null) return false;
               final label = widget.data!;
               return !label.startsWith('Recorded:') &&
                   RegExp(r'00:00|19:00|17:30').hasMatch(label);
             }), findsNothing);
+          } else {
+            final place = schedule.isEmpty
+                ? 'Stockholm Stage'
+                : 'Concert Hall · Hall Street 12';
+            expect(find.text('Venue / Address: $place'), findsOneWidget);
           }
         }
 
-        expectOverview();
+        expectOverview(receipt: false);
         expect(find.text('RSVP RECEIPT'), findsNothing);
         await tester.tap(find.text('YES'));
         await tester.pumpAndSettle();
@@ -182,19 +191,19 @@ void main() {
         expect(firebase.lastEventId, 'evt_100');
         expect(firebase.lastUserId, 'user_me');
         expect(find.text('RSVP RECEIPT'), findsOneWidget);
-        expectOverview();
+        expectOverview(receipt: true);
       });
     }
 
-    testWidgets('A single performance keeps its available location fallback',
+    testWidgets('A single performance can show a venue without a street address',
         (tester) async {
       await tester.pumpWidget(createTestWidget(
-        event: createTestEvent(description: '', rehearsals: [gig]),
+        event: createTestEvent(rehearsals: [soundcheck]),
         mockFirebase: MockRsvpFirebaseService(),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('Stockholm Stage'), findsOneWidget);
-      expect(find.text('December 8, 2026, 19:00–21:00'), findsOneWidget);
+      expect(find.text('Venue / Address: Rehearsal Studio'), findsOneWidget);
+      expect(find.text('December 8, 2026, 17:30–18:30'), findsOneWidget);
     });
 
     testWidgets('An open reminder switches to the expired label at its deadline', (tester) async {
