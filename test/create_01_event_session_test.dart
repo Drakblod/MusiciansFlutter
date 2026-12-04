@@ -40,6 +40,7 @@ class MockCreate01FirebaseService extends FirebaseService {
   int saveBandEventCalls = 0;
   int createSessionCalls = 0;
   final List<String> eventRoomEventIds = [];
+  bool loseNextSaveReply = false;
 
   @override
   Future<Map<String, String>> getUserBandsAsync(String userId) async {
@@ -99,17 +100,29 @@ class MockCreate01FirebaseService extends FirebaseService {
   }
 
   @override
-  Future<String> saveBandEventAsync(String bandId, BandEvent event) async {
+  Future<String> saveBandEventAsync(
+    String bandId, BandEvent event, {bool createEventChat = false}
+  ) async {
     saveBandEventCalls++;
     savedBandEvents.add(event);
     final eventId = event.id ?? 'evt_${savedBandEvents.length}';
-    storedBandEvents['$bandId/$eventId'] = event;
+    final key = '$bandId/$eventId';
+    if (createEventChat && !storedBandEvents.containsKey(key)) {
+      eventRoomEventIds.add(eventId);
+    }
+    storedBandEvents[key] = event;
+    if (loseNextSaveReply) {
+      loseNextSaveReply = false;
+      throw TimeoutException('The event was saved but the reply was lost.');
+    }
     return eventId;
   }
 
   @override
-  Future<String> createBandEventAsync(String bandId, BandEvent event) async {
-    return await saveBandEventAsync(bandId, event);
+  Future<String> createBandEventAsync(
+    String bandId, BandEvent event, {bool createEventChat = false}
+  ) async {
+    return await saveBandEventAsync(bandId, event, createEventChat: createEventChat);
   }
 
   @override
@@ -126,8 +139,7 @@ class MockCreate01FirebaseService extends FirebaseService {
     required String createdBy,
     List<String> initialMembers = const [],
   }) async {
-    eventRoomEventIds.add(eventId);
-    return 'room_$eventId';
+    throw StateError('Create Event must request chat within the save.');
   }
 }
 
@@ -354,6 +366,41 @@ void main() {
       expect(saved.latitude, isNull);
       expect(saved.longitude, isNull);
       expect(appState.mockFirebase.eventRoomEventIds, [saved.id]);
+    });
+
+    testWidgets('Retry after a lost save reply reuses the event and its chat', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final appState = MockAppStateForCreate01Test();
+      final service = appState.mockFirebase..loseNextSaveReply = true;
+      await tester.pumpWidget(createTestWrapper(
+        appState: appState,
+        child: const CreateEventPage(bandId: 'band_1'),
+      ));
+      await pumpUiTransitions(tester);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Main Event Name'), 'Retry rehearsal',
+      );
+      await addBandEventScheduleItem(tester, 'Demo Hall');
+      await addBandEventScheduleItem(tester, 'Second hall');
+      final publish = find.text('Publish Event');
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await pumpUiTransitions(tester);
+
+      expect(find.textContaining('Failed to create event:'), findsOneWidget);
+      final firstSave = service.storedBandEvents.values.single;
+      expect(firstSave.rehearsals, hasLength(2));
+      expect(service.eventRoomEventIds, [firstSave.id]);
+
+      await tester.tap(publish);
+      await pumpUiTransitions(tester);
+      expect(service.savedBandEvents.map((event) => event.id), [firstSave.id, firstSave.id]);
+      expect(service.storedBandEvents.values.single.id, firstSave.id);
+      expect(service.storedBandEvents.values.single.rsvpDeadline, firstSave.rsvpDeadline);
+      expect(service.eventRoomEventIds, [firstSave.id]);
     });
 
     testWidgets('12, 13. Attached events can be added via bottom sheet, edited, and removed', (WidgetTester tester) async {

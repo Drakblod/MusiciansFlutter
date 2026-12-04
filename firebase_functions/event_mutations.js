@@ -1,5 +1,6 @@
 'use strict';
 const {HttpsError}=require('firebase-functions/v2/https');
+const {createHash}=require('node:crypto');
 const {key,manualInvite,legacyCalendarEvent}=require('./event_read_models');
 const {requireManager}=require('./membership_authority');
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -115,9 +116,27 @@ async function mutate(db,uid,data) {
   }
   const prior=(await ref.get()).val();
   if(action==='save'){
+    const {createEventChat}=data;
+    if(createEventChat!==undefined && typeof createEventChat!=='boolean')
+      throw new HttpsError('invalid-argument','Invalid Event chat option.');
     const safe=fields(data.event,prior||{});
     if(prior==null){
-      await ref.set({...safe,createdBy:uid,createdAt:Date.now(),updatedAt:Date.now()});
+      const now=Date.now();
+      const event={...safe,createdBy:uid,createdAt:now,updatedAt:now};
+      if(createEventChat){
+        // A retry for the same event must refer to the same room.
+        const roomId='event_'+createHash('sha256').update(eventId).digest('hex');
+        const room={
+          eventId,bandId,name:`${event.title} Chat`,createdAt:now,createdBy:uid,
+          isTemporary:true,isClosed:false,members:{[uid]:'leader'},
+        };
+        await db.ref(`Bands/${bandId}`).update({
+          [`Events/${eventId}`]:{...event,temporaryRoomId:roomId},
+          [`eventRooms/${roomId}`]:room,
+        });
+      }else{
+        await ref.set(event);
+      }
     }else{
       await ref.update({...safe,updatedAt:Date.now()});
     }

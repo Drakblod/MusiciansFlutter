@@ -80,6 +80,61 @@ for(const ruleFile of ['database.rules.json','database.transitional.rules.json']
     assert(result);
   });
 
+  it('creates scheduled Events and optional chats together without client room writes',async()=>{
+    const first={id:'first',title:'Soundcheck',date:'2027-12-01',startTime:'18:00',endTime:'19:00',
+      location:'Testgatan 12, Stockholm',venue:'Demo Hall',description:'Use the stage entrance.'};
+    const second={id:'second',title:'Second show',date:'2027-12-02',startTime:'20:00',endTime:'21:00',
+      location:'Demovägen 34, Uppsala',description:'Use the side entrance.'};
+    const save=(eventId,rehearsals,options={})=>({
+      action:'save',bandId:band,eventId,...options,
+      event:{title:'Tour rehearsal',startDateTime:'2027-12-01T00:00:00',rehearsals},
+    });
+    const events=db.ref(`Bands/${band}/Events`);
+    const rooms=db.ref(`Bands/${band}/eventRooms`);
+    const noChat=save('without_chat',[first]);
+    await call('leader','mutateBandEvent',noChat);
+    assert.equal((await events.child('without_chat/temporaryRoomId').get()).exists(),false);
+
+    await assertFails(client(ids.leader).ref(`Bands/${band}/eventRooms/direct-write`).set({eventId:'without_chat'}));
+    for (const [eventId,slots] of [['one_with_chat',[first]],['two_with_chat',[first,second]]]) {
+      const request=save(eventId,slots,{createEventChat:true});
+      const result=await call('leader','mutateBandEvent',request);
+      assert.deepEqual(result,{success:true,eventId});
+      const saved=(await events.child(eventId).get()).val();
+      assert.deepEqual(saved.rehearsals,slots);
+      const room=(await rooms.child(saved.temporaryRoomId).get()).val();
+      assert.deepEqual(room,{eventId,bandId:band,name:'Tour rehearsal Chat',createdAt:saved.createdAt,
+        createdBy:ids.leader,isTemporary:true,isClosed:false,members:{[ids.leader]:'leader'}});
+      const model=`bandManagerEvents/${band}/${eventId}`;
+      await waitFor(model,v=>v?.temporaryRoomId===saved.temporaryRoomId);
+      assert.deepEqual((await client(ids.leader).ref(model).get()).val().rehearsals,slots);
+      await assertFails(client(ids.member).ref(model).get());
+      await assertFails(client(ids.outsider).ref(`bandMemberEvents/${band}/${eventId}`).get());
+      const response={status:'YES',timestamp:'2027-01-01T00:00:00Z'};
+      await assertSucceeds(client(ids.member).ref(
+        `Bands/${band}/Events/${eventId}/Responses/${ids.member}`).set(response));
+
+      // The first save was committed, but its response never reached the form.
+      await call('leader','mutateBandEvent',request);
+      const retried=(await events.child(eventId).get()).val();
+      assert.equal(retried.temporaryRoomId,saved.temporaryRoomId);
+      assert.equal(retried.createdAt,saved.createdAt);
+      assert.deepEqual(retried.Responses[ids.member],response);
+      assert.deepEqual((await rooms.child(saved.temporaryRoomId).get()).val(),room);
+    }
+
+    for (const role of ['member','outsider']){
+      const eventId=`rejected_${role}`;
+      await assert.rejects(call(role,'mutateBandEvent',save(eventId,[first,second],{createEventChat:true})),
+        error=>error.code==='functions/permission-denied');
+      assert.equal((await events.child(eventId).get()).exists(),false);
+    }
+    await assert.rejects(call('leader','mutateBandEvent',save('invalid_chat',[first],{createEventChat:'true'})),
+      error=>error.code==='functions/invalid-argument');
+    assert.equal((await events.child('invalid_chat').get()).exists(),false);
+    assert.equal((await rooms.get()).numChildren(),2);
+  });
+
   for(const audience of ['anonymous','outsider']){
     it(`${audience} cannot enumerate private roots or read canonical private descendants`,async()=>{
       const c=audience==='anonymous'?env.unauthenticatedContext().database():client(ids.outsider);

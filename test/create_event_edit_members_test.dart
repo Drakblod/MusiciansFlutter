@@ -83,7 +83,9 @@ class MockFirebaseService extends Fake implements FirebaseService {
   Stream<BandEvent?> subscribeToBandEvent(String bandId, String eventId) => const Stream.empty();
 
   @override
-  Future<String> saveBandEventAsync(String bandId, BandEvent event) async {
+  Future<String> saveBandEventAsync(
+    String bandId, BandEvent event, {bool createEventChat = false}
+  ) async {
     lastSavedEvent = event;
     return 'event_123';
   }

@@ -63,6 +63,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
   final _customReminderController = TextEditingController();
   String _eventType = 'Event';
   String? _existingEventId;
+  String? _newEventId;
+  int? _newEventPublishStartedAt;
   DateTime _startDate = DateTime.now().add(const Duration(days: 1));
   DateTime _endDate = DateTime.now().add(const Duration(days: 1));
   DateTime _selectedDate = DateTime.now().add(const Duration(days: 1));
@@ -1283,15 +1285,17 @@ class _CreateEventPageState extends State<CreateEventPage> {
           : DateTime.tryParse(scheduleSummary.date) ?? start;
       final requestStartTime = scheduleSummary?.startTime ?? _formatTimeOfDay(_startTime);
       final requestEndTime = scheduleSummary?.endTime ?? _formatTimeOfDay(_endTime);
-      final publishedAt = DateTime.now().millisecondsSinceEpoch;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      // The server may have completed the write even if the reply was lost.
+      final publishedAt = original == null ? (_newEventPublishStartedAt ??= now) : now;
       final int? rsvpDeadline = (_requireResponse && _reminderIntervalHours > 0)
           ? publishedAt + (_reminderIntervalHours * 3600 * 1000)
           : null;
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final nowMs = publishedAt;
       final creatorId = appState.currentUserId ?? '';
       final eventId = (_existingEventId != null && _existingEventId!.isNotEmpty)
           ? _existingEventId!
-          : appState.firebaseService.generateEventId(widget.bandId);
+          : (_newEventId ??= appState.firebaseService.generateEventId(widget.bandId));
       // Pre-process any new subs in _externalInvitees so subRequestId is linked immediately
       final Map<String, ExternalInvitee> updatedInvitees = Map.from(_externalInvitees);
       final List<SubRequest> newSubRequests = [];
@@ -1396,15 +1400,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
         locationStatus: _canonicalLocation?.status.name,
         substituteAssignments: widget.existingEvent?.substituteAssignments ?? {},
       );
-      final savedEventId = await appState.firebaseService.saveBandEventAsync(widget.bandId, newEvent);
-      if (_createEventRoom && (_existingEventId == null || _existingEventId!.isEmpty)) {
-        await appState.firebaseService.createTemporaryEventRoomAsync(
-          bandId: widget.bandId,
-          eventId: savedEventId,
-          roomName: '${newEvent.title} Chat',
-          createdBy: creatorId,
-        );
-      }
+      final savedEventId = await appState.firebaseService.saveBandEventAsync(
+        widget.bandId,
+        newEvent,
+        createEventChat: _createEventRoom && (_existingEventId?.isNotEmpty != true),
+      );
       // Publish targeted subrequests via publishSubRequestGroupAsync
       if (newSubRequests.isNotEmpty) {
         final bandInfo = await appState.firebaseService.getBandInfoAsync(widget.bandId);

@@ -150,7 +150,9 @@ class Mock01bFirebaseService extends Fake implements FirebaseService {
   }
 
   @override
-  Future<String> saveBandEventAsync(String bandId, BandEvent event) async {
+  Future<String> saveBandEventAsync(
+    String bandId, BandEvent event, {bool createEventChat = false}
+  ) async {
     eventWriteCalls++;
     events[event.id ?? ''] = event;
     return event.id ?? 'ev_1';

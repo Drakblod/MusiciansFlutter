@@ -2664,7 +2664,11 @@ class FirebaseService {
         DateTime.now().millisecondsSinceEpoch.toString();
   }
 
-  Future<String> createBandEventAsync(String bandId, BandEvent event) async {
+  Future<String> createBandEventAsync(
+    String bandId,
+    BandEvent event, {
+    bool createEventChat = false,
+  }) async {
     final eventId = (event.id != null && event.id!.isNotEmpty)
         ? event.id!
         : generateEventId(bandId);
@@ -2705,6 +2709,7 @@ class FirebaseService {
     );
     await _functions.httpsCallable('mutateBandEvent').call({
       'action':'save','bandId':bandId,'eventId':eventId,'event':created.toJson(),
+      if (createEventChat) 'createEventChat': true,
     });
     return eventId;
   }
@@ -2713,7 +2718,14 @@ class FirebaseService {
     String bandId,
     String eventId,
     Map<String, dynamic> editableFields,
-  ) async {
+  ) => _saveBandEventFields(bandId, eventId, editableFields);
+
+  Future<void> _saveBandEventFields(
+    String bandId,
+    String eventId,
+    Map<String, dynamic> editableFields, {
+    bool createEventChat = false,
+  }) async {
     final Map<String, dynamic> updateMap = {};
     for (final key in _eventEditableWhitelist) {
       if (editableFields.containsKey(key)) {
@@ -2723,14 +2735,19 @@ class FirebaseService {
     updateMap['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
     await _functions.httpsCallable('mutateBandEvent').call({
       'action':'save','bandId':bandId,'eventId':eventId,'event':updateMap,
+      if (createEventChat) 'createEventChat': true,
     });
   }
 
-  Future<String> saveBandEventAsync(String bandId, BandEvent event) async {
+  Future<String> saveBandEventAsync(
+    String bandId,
+    BandEvent event, {
+    bool createEventChat = false,
+  }) async {
     if (event.id == null || event.id!.isEmpty) {
-      return await createBandEventAsync(bandId, event);
+      return await createBandEventAsync(bandId, event, createEventChat: createEventChat);
     } else {
-      await updateBandEventAsync(bandId, event.id!, {
+      final editableFields = {
         'title': event.title,
         'description': event.description,
         'eventType': event.eventType,
@@ -2752,7 +2769,12 @@ class FirebaseService {
         if (event.city != null && event.city!.isNotEmpty) 'city': event.city,
         if (event.placeId != null && event.placeId!.isNotEmpty) 'placeId': event.placeId,
         if (event.locationStatus != null && event.locationStatus!.isNotEmpty) 'locationStatus': event.locationStatus,
-      });
+      };
+      if (createEventChat) {
+        await _saveBandEventFields(bandId, event.id!, editableFields, createEventChat: true);
+      } else {
+        await updateBandEventAsync(bandId, event.id!, editableFields);
+      }
       return event.id!;
     }
   }

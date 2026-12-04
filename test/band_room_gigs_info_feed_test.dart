@@ -19,6 +19,7 @@ import 'package:musicians_flutter/models/event_room.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/band_room_chat_screen.dart';
+import 'package:musicians_flutter/views/create_event_page.dart';
 import 'package:musicians_flutter/views/event_details_page.dart';
 import 'package:musicians_flutter/views/event_results_page.dart';
 import 'package:musicians_flutter/views/manage_events_screen.dart';
@@ -68,6 +69,20 @@ class MockGigsInfoFirebaseService extends FirebaseService {
   final List<Map<String, String>> updatedResponses = [];
   StreamController<List<BandEvent>>? eventUpdates;
   bool denyRsvpWrite = false;
+  Completer<void>? publishReply;
+
+  @override
+  String generateEventId(String bandId) => 'new-event';
+
+  @override
+  Future<String> saveBandEventAsync(
+    String bandId, BandEvent event, {bool createEventChat = false}
+  ) async {
+    testEventsList = [event];
+    eventUpdates?.add(testEventsList);
+    await publishReply?.future;
+    return event.id!;
+  }
 
   @override
   Stream<List<Message>> subscribeToBandMessages(String bandId) {
@@ -264,6 +279,67 @@ void main() {
       expect(find.byType(RsvpReminderDialog), offset < 0 ? findsOneWidget : findsNothing);
     });
   }
+
+  testWidgets('A creator can publish without a prompt over the form and explicitly RSVP in Event Details',
+      (tester) async {
+    final service = MockGigsInfoFirebaseService()
+      ..eventUpdates = StreamController<List<BandEvent>>.broadcast()
+      ..publishReply = Completer<void>();
+    addTearDown(service.eventUpdates!.close);
+    await _mountBandRoom(tester, service);
+    await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+    await _tapBandRoom(tester, find.text('Create Event'));
+    expect(find.byType(CreateEventPage), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Main Event Name'), 'Creator RSVP',
+    );
+    await addBandEventScheduleItem(tester, 'Demo Hall');
+    await _tapBandRoom(tester, find.text('Publish Event'));
+
+    expect(service.testEventsList.single.createdBy, service.userId);
+    expect(find.byType(CreateEventPage), findsOneWidget);
+    expect(find.byType(RsvpReminderDialog), findsNothing);
+    expect(service.testEventsList.single.responses, isEmpty);
+    expect(service.testEventsList.single.scheduleResponses, isEmpty);
+
+    service.publishReply!.complete();
+    await pumpUiTransitions(tester);
+    expect(find.byType(CreateEventPage), findsNothing);
+    await _dismissReminder(tester);
+    expect(service.updatedResponses, isEmpty);
+    await _tapBandRoom(tester, find.widgetWithText(Tab, 'Chat'));
+    await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+    await _tapBandRoom(tester, find.text('Event Details'));
+    expect(find.text('Unanswered'), findsOneWidget);
+    await _tapBandRoom(tester, find.text('YES'));
+    await _tapBandRoom(tester, find.text('Save RSVP'));
+    final event = service.testEventsList.single;
+    expect(event.responses, isEmpty);
+    expect(event.scheduleResponses[event.rehearsals.single.id]?[service.userId]?.status, 'Yes');
+  });
+
+  testWidgets('Pending RSVP for another creator waits until Band Room is visible',
+      (tester) async {
+    final service = MockGigsInfoFirebaseService()
+      ..eventUpdates = StreamController<List<BandEvent>>.broadcast();
+    addTearDown(service.eventUpdates!.close);
+    await _mountBandRoom(tester, service);
+    await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+    await _tapBandRoom(tester, find.text('Create Event'));
+    final event = _event(DateTime.now(), 'other-event', 'Other rehearsal', 2,
+      createdBy: 'other_leader');
+    service.testEventsList = [event];
+    service.eventUpdates!.add([event]);
+    await pumpUiTransitions(tester);
+    final form = find.byType(CreateEventPage);
+    expect(form, findsOneWidget);
+    expect(find.byType(RsvpReminderDialog), findsNothing);
+    Navigator.of(tester.element(form)).pop();
+    await pumpUiTransitions(tester);
+    expect(find.byType(RsvpReminderDialog), findsOneWidget);
+    expect(find.text('Other rehearsal'), findsOneWidget);
+    expect(service.updatedResponses, isEmpty);
+  });
 
   testWidgets('Files tab and upload picker relabel the legacy audio category', (tester) async {
     tester.view.physicalSize = const Size(1080, 1400);
@@ -820,6 +896,7 @@ BandEvent _event(
   int days, {
   bool requireResponse = true,
   String location = 'Main Stage',
+  String createdBy = 'leader_1',
   List<EventRehearsal> rehearsals = const [],
   Map<String, EventResponse> responses = const {},
   int? rsvpDeadline,
@@ -834,7 +911,7 @@ BandEvent _event(
     startDateTime: start.toIso8601String(),
     endDateTime: start.add(const Duration(hours: 3)).toIso8601String(),
     additionalNotes: 'Backline provided',
-    createdBy: 'leader_1',
+    createdBy: createdBy,
     createdAt: now.millisecondsSinceEpoch,
     updatedAt: now.millisecondsSinceEpoch,
     requireResponse: requireResponse,

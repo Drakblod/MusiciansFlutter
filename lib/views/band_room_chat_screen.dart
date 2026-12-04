@@ -80,67 +80,54 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
   StreamSubscription? _gigsNewsSubscription;
   List<Map<String, dynamic>> _gigsNews = [];
   bool _hasPromptedRsvpReminder = false;
+  bool _rsvpCheckScheduled = false;
 
   void _checkAndShowRsvpReminder() {
-    if (_hasPromptedRsvpReminder || !mounted) return;
-    final appState = Provider.of<AppState>(context, listen: false);
-    final userId = appState.currentUserProfile?.userId ?? appState.firebaseService.currentUser?.uid;
-    final bandId = _activeBand?.id;
-    if (userId == null || bandId == null) return;
-
-    final now = widget.clock();
-    for (final event in _bandEvents) {
-      if (RsvpDeadlineUtils.hasRsvpDeadlinePassed(
-        event,
-        nowMs: now.millisecondsSinceEpoch,
-      )) {
-        continue;
-      }
-      final start = DateTime.tryParse(event.startDateTime)?.toLocal();
-      final end = DateTime.tryParse(event.endDateTime)?.toLocal() ?? start;
-      final isUpcoming = (end != null && end.isAfter(now)) || (start != null && start.isAfter(now));
-
-      if (event.requireResponse && !event.isLocked && isUpcoming && !event.excludedMemberIds.contains(userId)) {
-        final userResp = event.responses[userId];
-        if (userResp == null) {
-          _hasPromptedRsvpReminder = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            final currentUserId = appState.currentUserProfile?.userId ??
-                appState.firebaseService.currentUser?.uid;
-            final currentEvent = _bandEvents
-                .where((candidate) => candidate.id == event.id)
-                .firstOrNull;
-            if (_loadedBandId != bandId ||
-                currentUserId != userId ||
-                currentEvent == null ||
-                currentEvent.responses.containsKey(userId) ||
-                !currentEvent.requireResponse ||
-                currentEvent.isLocked ||
-                currentEvent.excludedMemberIds.contains(userId)) {
-              _hasPromptedRsvpReminder = false;
-              return;
-            }
-            if (RsvpDeadlineUtils.hasRsvpDeadlinePassed(
-              currentEvent,
-              nowMs: widget.clock().millisecondsSinceEpoch,
-            )) {
-              _hasPromptedRsvpReminder = false;
-              return;
-            }
-            RsvpReminderDialog.show(
-              context: context,
-              event: currentEvent,
-              bandId: bandId,
-              bandName: _activeBand?.name,
-              currentUserId: userId,
-              clock: widget.clock,
-            );
-          });
-          break;
-        }
-      }
+    if (!mounted || _hasPromptedRsvpReminder || _rsvpCheckScheduled ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
     }
+
+    _rsvpCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _rsvpCheckScheduled = false;
+      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+
+      final appState = Provider.of<AppState>(context, listen: false);
+      final userId = appState.currentUserProfile?.userId ??
+          appState.firebaseService.currentUser?.uid;
+      final bandId = _activeBand?.id;
+      if (userId == null || bandId == null || bandId != appState.activeBandId) {
+        return;
+      }
+
+      final now = widget.clock();
+      for (final event in _bandEvents) {
+        if (!event.requireResponse ||
+            event.isLocked ||
+            event.excludedMemberIds.contains(userId) ||
+            event.responses.containsKey(userId) ||
+            RsvpDeadlineUtils.hasRsvpDeadlinePassed(
+              event, nowMs: now.millisecondsSinceEpoch,
+            )) {
+          continue;
+        }
+        final start = DateTime.tryParse(event.startDateTime)?.toLocal();
+        final end = DateTime.tryParse(event.endDateTime)?.toLocal() ?? start;
+        if (end?.isAfter(now) != true && start?.isAfter(now) != true) continue;
+
+        _hasPromptedRsvpReminder = true;
+        RsvpReminderDialog.show(
+          context: context,
+          event: event,
+          bandId: bandId,
+          bandName: _activeBand?.name,
+          currentUserId: userId,
+          clock: widget.clock,
+        );
+        return;
+      }
+    });
   }
   String? _loadedBandId;
 
@@ -158,6 +145,8 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
     if (bandId != _loadedBandId) {
       _initBand(bandId);
     }
+    // Reconsider pending reminders when a covering route is popped.
+    _checkAndShowRsvpReminder();
   }
 
   @override
@@ -173,7 +162,10 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
   }
 
   Future<void> _initBand(String? bandId) async {
-    if (_loadedBandId != bandId) _gigsNews = [];
+    if (_loadedBandId != bandId) {
+      _gigsNews = [];
+      _bandEvents = [];
+    }
     _loadedBandId = bandId;
     _chatSubscription?.cancel();
     _chatSubscription = null;
@@ -247,7 +239,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
         _bandEventsSubscription = appState.firebaseService
             .subscribeToBandEvents(bandId)
             .listen((events) {
-          if (mounted) {
+          if (mounted && _loadedBandId == bandId) {
             setState(() {
               _bandEvents = events;
             });
