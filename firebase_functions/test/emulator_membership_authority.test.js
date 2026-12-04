@@ -289,6 +289,83 @@ for (const ruleFile of ['database.rules.json','database.transitional.rules.json'
       assert.strictEqual((await db.ref(`SubRequests/${id}/Status`).get()).val(),'assigned');
     }
   });
+  it('takes an own-performance request through assignment, Agreement and removal', async () => {
+    const eventPath = 'Bands/' + band + '/Events/event';
+    const dateFor = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+    const first = {id:'first_show', title:'Opening set', type:'Rehearsal',
+      date:dateFor(4), startTime:'09:00', endTime:'10:00', location:'First Street 1'};
+    const selected = {id:'second_show', title:'Evening concert', type:'Concert',
+      date:dateFor(5), startTime:'19:00', endTime:'21:30',
+      venue:'Main Hall', location:'Second Street 20'};
+    await db.ref().update({
+      ['Bands/' + band + '/Members_band/' + uid.member + '/MusicalRole']: 'Trumpet',
+      [eventPath + '/rehearsals']: [first, selected],
+      [eventPath + '/startDateTime']: dateFor(4) + 'T00:00:00',
+    });
+    const scope = {bandId:band, eventId:'event', scheduleItemId:selected.id};
+    const ownRequest = (who, action, extra = {}) => call(who, 'publishSubRequestGroup',
+      {ownEventSubstitute:action, ...scope, ...extra});
+    const preview = await ownRequest('member', 'preview');
+    assert.strictEqual(preview.title, selected.title);
+    assert.strictEqual(preview.date, selected.date);
+    await assert.rejects(ownRequest('member', 'publish', {
+      stamp:preview.stamp, replacedMemberId:uid.leader,
+    }), {code:'functions/invalid-argument'});
+    await assert.rejects(ownRequest('member', 'publish', {
+      stamp:preview.stamp, scheduleItemId:first.id,
+    }), {code:'functions/failed-precondition'});
+    await assert.rejects(ownRequest('other', 'preview'), {code:'functions/permission-denied'});
+    assert(!(await db.ref('SubRequests/' + preview.requestId).get()).exists());
+
+    await ownRequest('member', 'publish', {stamp:preview.stamp});
+    const id = preview.requestId;
+    const feedPath = 'creatorSubRequestFeed/' + uid.member + '/' + id;
+    const memberDb = env.authenticatedContext(uid.member).database();
+    const substituteDb = env.authenticatedContext(uid.target).database();
+    const outsiderDb = env.authenticatedContext(uid.other).database();
+    const readOwnStatus = async () => (await assertSucceeds(memberDb.ref(feedPath).get())).val();
+    const opened = await readOwnStatus();
+    assert.deepStrictEqual([opened.subRequestId, opened.creatorUserId, opened.scheduleItemId, opened.status],
+      [id, uid.member, selected.id, 'published']);
+    await assertFails(substituteDb.ref(feedPath).get());
+    await assertFails(memberDb.ref(feedPath + '/status').set('assigned'));
+
+    // Use the canonical optional compensation fields in the synthetic fixture.
+    await db.ref('SubRequests/' + id).update({PayAmountMinor:150050, Currency:'SEK'});
+    await call('target', 'respondToSubRequest', {subRequestId:id});
+    const assign = {subRequestId:id, candidateUserId:uid.target};
+    await assert.rejects(call('member', 'assignSubstitute', assign),
+      {code:'functions/permission-denied'});
+    const {conversationId} = await call('leader', 'assignSubstitute', assign);
+    const assigned = await readOwnStatus();
+    assert.deepStrictEqual([assigned.scheduleItemId, assigned.status], [selected.id, 'assigned']);
+    const conversation = 'conversations/' + conversationId;
+    const saved = (await assertSucceeds(substituteDb.ref(conversation + '/agreement').get())).val();
+    assert.deepStrictEqual(
+      [saved.scheduleItemId, saved.eventTitle, saved.date, saved.startTime, saved.endTime,
+        saved.venue, saved.location, saved.payAmountMinor, saved.currency],
+      [selected.id, selected.title, selected.date, selected.startTime, selected.endTime,
+        selected.venue, selected.location, 150050, 'SEK']);
+    assert.strictEqual((await call('leader', 'createAgreementConversation', {
+      subRequestId:id, applicantId:uid.target,
+    })).conversationId, conversationId);
+    await assertFails(outsiderDb.ref(conversation).get());
+    await assertFails(substituteDb.ref(eventPath).get());
+    const event = (await db.ref(eventPath).get()).val();
+    assert.strictEqual(event.substituteAssignments[id].scheduleItemId, selected.id);
+    assert(!event.externalInvitees?.[uid.target]);
+    assert(!event.responses?.[uid.target]);
+    assert(!(await db.ref('Bands/' + band + '/Members_band/' + uid.target).get()).exists());
+
+    await db.ref(eventPath + '/rehearsals').set([first]);
+    const revoked = await call('leader', 'revokeSubstituteAssignment', assign);
+    assert.strictEqual(revoked.status, 'closed');
+    assert.strictEqual((await readOwnStatus()).status, 'closed');
+    assert(!(await db.ref(eventPath + '/substituteAssignments/' + id).get()).exists());
+    assert(!(await db.ref('publicSubRequests/' + id).get()).exists());
+    assert(!(await db.ref('userSubRequestFeed/' + uid.target + '/' + id).get()).exists());
+  });
+
   it('missing and conflicting canonical band identity fail closed',async()=>{
     for (const record of [{BandId:null},{bandId:'authority_other'}]) {
       const id=await request(record);

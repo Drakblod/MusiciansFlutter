@@ -280,7 +280,7 @@ void main() {
 
         // 1. Verify Header title and metadata
         expect(find.text('”Friday Big Show”'), findsWidgets);
-        expect(find.text('Grand Ballroom'), findsWidgets);
+        expect(find.text('Venue / Address: Grand Ballroom'), findsWidgets);
 
         // 2. Verify all 4 exact category pills are present with counts
         expect(find.text('YES (2)'), findsOneWidget);
@@ -667,7 +667,7 @@ void main() {
 
         // 2. Verify Part 1 details:
         // Metadata
-        expect(find.text('Stockholm Globe'), findsOneWidget);
+        expect(find.text('Venue / Address: Stockholm Globe'), findsOneWidget);
         // Member responses & counts
         expect(find.text('YES (1)'), findsOneWidget);
         expect(find.text('NO (0)'), findsOneWidget);
@@ -693,8 +693,8 @@ void main() {
 
         // 4. Verify Part 2 details:
         // Metadata changes
-        expect(find.text('Gothenburg Arena'), findsOneWidget);
-        expect(find.text('Stockholm Globe'), findsNothing);
+        expect(find.text('Venue / Address: Gothenburg Arena'), findsOneWidget);
+        expect(find.text('Venue / Address: Stockholm Globe'), findsNothing);
         // Responses change: Alice is NO, Bob is YES
         expect(find.text('YES (1)'), findsOneWidget);
         expect(find.text('NO (1)'), findsOneWidget);
@@ -713,7 +713,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         // Verify Part 1 is restored
-        expect(find.text('Stockholm Globe'), findsOneWidget);
+        expect(find.text('Venue / Address: Stockholm Globe'), findsOneWidget);
         await tester.tap(find.text('UNCERTAIN (1)'));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('"Has dentist appointment"'), findsOneWidget);

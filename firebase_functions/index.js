@@ -1665,10 +1665,13 @@ exports.assignSubstitute = onCall({
 
   await new Promise((resolve) => {
     subReqRef.transaction((current) => {
-      if (scheduleItemId != null &&
-          (current?.OwnEventStamp !== ownPlace.stamp ||
-            current?.CreatedAt !== subReqData.CreatedAt)) return;
+      alreadyAssignedToSame = false;
+      // The first transaction attempt can receive an empty local cache.
+      // Let RTDB retry against the server value before checking the binding.
       if (current === null) return current;
+      if (scheduleItemId != null &&
+          (current.OwnEventStamp !== ownPlace.stamp ||
+            current.CreatedAt !== subReqData.CreatedAt)) return;
       const currentAssignedId = current.AssignedUserId || current.assignedUserId;
       const isSelected = current.IsSelected === true || current.Status === 'assigned' || current.Status === 'filled';
 
@@ -1694,9 +1697,9 @@ exports.assignSubstitute = onCall({
       current.AssignedAt = now;
       current.AssignedBy = callerId;
       return current;
-    }, (error, wasCommitted) => {
+    }, (error, wasCommitted, snapshot) => {
       txError = error;
-      committed = wasCommitted;
+      committed = wasCommitted && snapshot?.exists() === true;
       resolve();
     });
   });

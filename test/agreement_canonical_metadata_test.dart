@@ -455,6 +455,30 @@ void main() {
     );
   }
 
+  testWidgets('The substitute sees the selected performance in both Agreement views', (tester) async {
+    final transport = _AgreementDatabase(tester, applicant, agreementSnapshot: {
+      ..._AgreementDatabase.completeAgreement,
+      'scheduleItemId': 'second_show',
+      'eventTitle': 'Evening concert',
+      'payAmountMinor': 150050,
+    });
+    final service = _AgreementService(transport);
+    await _showInbox(tester, service);
+    expect(find.text('Evening concert'), findsOneWidget);
+    expect(find.textContaining('18.30–21.15'), findsOneWidget);
+    expect(find.text('Venue / Address: $savedVenue · $savedAddress'), findsOneWidget);
+    expect(find.text('Concert · Payment: 1,500.5 SEK'), findsOneWidget);
+
+    await _openDetails(tester, service, leader);
+    expect(find.text('Event Name:  Evening concert', findRichText: true), findsOneWidget);
+    expect(find.text('Venue / Address:  $savedVenue · $savedAddress', findRichText: true), findsOneWidget);
+    expect(find.text('Payment:  1,500.5 SEK', findRichText: true), findsOneWidget);
+    expect(tester.widget<OpenEventAddressButton>(
+      find.byType(OpenEventAddressButton),
+    ).address, savedAddress);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('An incomplete legacy agreement shows only its saved details', (
     tester,
   ) async {

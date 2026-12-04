@@ -47,7 +47,7 @@ class MockGigsInfoFirebaseService extends FirebaseService {
   @override
   bool get isLoggedIn => true;
   @override
-  String get currentUserId => userId;
+  String? get currentUserId => userId;
   @override
   Future<void> initializePushNotifications() async {}
 

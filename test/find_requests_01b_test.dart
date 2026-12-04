@@ -670,7 +670,7 @@ void main() {
         requestType: 'Substitute',
         role: 'Substitute',
         voicePart: 'Cello',
-        date: '2026-11-20T00:00:00Z',
+        date: DateTime.now().add(const Duration(days: 7)).toIso8601String(),
         location: 'Lund',
       );
       mock.allSubRequests.add(noTimeReq);
@@ -720,7 +720,7 @@ void main() {
         role: 'Substitute',
         voicePart: 'Electric Guitar',
         targetUserIds: ['test_user_leader'],
-        date: '2026-11-25T19:00:00Z',
+        date: DateTime.now().add(const Duration(days: 7)).toIso8601String(),
         location: 'Stockholm',
       );
       mock.allSubRequests.add(directInviteSub);
@@ -749,7 +749,7 @@ void main() {
         payAmount: 2500,
         currency: 'SEK',
         payDetails: 'Includes dinner and hotel',
-        date: '2026-11-30T20:00:00Z',
+        date: DateTime.now().add(const Duration(days: 7)).toIso8601String(),
         location: 'Malmö',
       );
       final unpaidReq = SubRequest(
@@ -760,7 +760,7 @@ void main() {
         role: 'Substitute',
         voicePart: 'Bass',
         isPaid: false,
-        date: '2026-12-01T20:00:00Z',
+        date: DateTime.now().add(const Duration(days: 8)).toIso8601String(),
         location: 'Malmö',
       );
       mock.allSubRequests.addAll([paidReq, unpaidReq]);
@@ -800,7 +800,7 @@ void main() {
         requestType: 'Other',
         role: 'Other',
         voicePart: 'Sound Engineer',
-        date: '2026-12-10T19:00:00Z',
+        date: DateTime.now().add(const Duration(days: 7)).toIso8601String(),
         location: 'Very Long Stockholm Location Name That Could Overflow',
       );
       mock.allSubRequests.add(gigReq);

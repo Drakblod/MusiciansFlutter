@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
@@ -123,6 +125,42 @@ void main() {
     await Firebase.initializeApp();
   });
 
+  testWidgets('The member form shows the saved status for the selected performance', (tester) async {
+    final service = _OwnPerformanceService();
+    addTearDown(service.status.close);
+    final state = AppState(firebaseService: service);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+      value: state,
+      child: const MaterialApp(home: FindSubScreen.forOwnEvent(
+        bandId: 'band_1', eventId: 'main_event', scheduleItemId: 'second_performance',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Evening concert'), findsOneWidget);
+    expect(find.text('Loading request status…'), findsOneWidget);
+    expect(find.text('Publish Substitute Request'), findsNothing);
+
+    service.status.add(null);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Publish Substitute Request'));
+    await tester.pumpAndSettle();
+    expect(service.published, isTrue);
+    expect(find.text('Request status: Open'), findsNothing);
+    service.status.add('published');
+    await tester.pumpAndSettle();
+    expect(find.text('Request status: Open'), findsOneWidget);
+    service.status.add('assigned');
+    await tester.pumpAndSettle();
+    expect(find.text('Request status: Assigned'), findsOneWidget);
+    expect(find.text('Publish Substitute Request'), findsNothing);
+    service.status.addError(const PrivateDataAccessException());
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load the saved request status.'), findsOneWidget);
+    expect(find.text('Publish Substitute Request'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('FindSubScreen displays top banner when active sub-requests exist for band', (WidgetTester tester) async {
     final mockService = MockRoutingFirebaseService();
     mockService.subRequests.add(SubRequest(
@@ -201,4 +239,52 @@ void main() {
     // Check that active sub requests banner is NOT present
     expect(find.textContaining('active sub-request'), findsNothing);
   });
+}
+
+class _OwnPerformanceService extends MockRoutingFirebaseService {
+  final status = StreamController<String?>();
+  bool published = false;
+
+  void _expectScope(String bandId, String eventId, String? scheduleItemId) {
+    expect(bandId, 'band_1');
+    expect(eventId, 'main_event');
+    expect(scheduleItemId, 'second_performance');
+  }
+
+  @override
+  Future<Map<String, dynamic>> ownEventSubstituteRequestAsync({
+    required String bandId,
+    required String eventId,
+    String? scheduleItemId,
+    String? stamp,
+  }) async {
+    _expectScope(bandId, eventId, scheduleItemId);
+    if (stamp != null) {
+      expect(stamp, 'verified');
+      published = true;
+      return {'success': true};
+    }
+    return {
+      'requestId': 'own_request',
+      'stamp': 'verified',
+      'bandName': 'Rock Band',
+      'title': 'Evening concert',
+      'role': 'Trumpet',
+      'date': '2031-05-10',
+      'startTime': '19:00',
+      'endTime': '21:30',
+    };
+  }
+
+  @override
+  Stream<String?> watchOwnEventSubstituteStatus({
+    required String requestId,
+    required String bandId,
+    required String eventId,
+    String? scheduleItemId,
+  }) {
+    _expectScope(bandId, eventId, scheduleItemId);
+    expect(requestId, 'own_request');
+    return status.stream;
+  }
 }
