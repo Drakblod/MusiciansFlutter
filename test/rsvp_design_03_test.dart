@@ -705,10 +705,12 @@ void main() {
       expect(formatMainEventDateRange(diffYearsStart, diffYearsEnd).contains(RegExp(r'(Mon|Tue|Wed|Thu|Fri|Sat|Sun|:\d\d)')), isFalse);
     });
 
-    for (final (label, count, secondDate, summaryDate) in [
-      ('one performance', 1, '2026-12-08', 'December 8, 2026, 19:00–21:00'),
-      ('same day', 2, '2026-12-08', 'December 8, 2026'),
-      ('different days', 2, '2026-12-10', 'December 8–10, 2026'),
+    for (final (label, count, secondDate, summaryDate, firstTitle) in [
+      ('one performance', 1, '2026-12-08', 'December 8, 2026, 19:00–21:00', 'Evening set'),
+      ('same day', 2, '2026-12-08', 'December 8, 2026', 'Evening set'),
+      ('different days', 2, '2026-12-10', 'December 8–10, 2026', 'Evening set'),
+      ('unnamed performance', 2, '2026-12-10', 'December 8–10, 2026', ''),
+      ('performance repeats the main title', 2, '2026-12-10', 'December 8–10, 2026', 'Winter programme'),
     ]) {
       testWidgets('RSVP Results shows the schedule and keeps responses grouped: $label',
           (tester) async {
@@ -735,7 +737,7 @@ void main() {
           rehearsals: [
             EventRehearsal(
               id: 'first',
-              title: 'Evening set',
+              title: firstTitle,
               type: 'Gig',
               date: '2026-12-08',
               startTime: '19:00',
@@ -790,8 +792,12 @@ void main() {
             find.descendant(of: summary, matching: find.text(text));
         expect(summaryText('Test Band'), findsOneWidget);
         expect(summaryText(summaryDate), findsOneWidget);
+        expect(find.textContaining('Winter programme'), findsOneWidget);
         expect(find.text('Gig'), findsNothing);
-        expect(find.text('EVENT 1 · "Evening set"'), findsOneWidget);
+        expect(
+          find.text(firstTitle == 'Evening set' ? 'EVENT 1 · "Evening set"' : 'EVENT 1'),
+          findsOneWidget,
+        );
         expect(find.text('Tuesday, December 8, 2026 • 19:00 - 21:00'), findsOneWidget);
         expect(find.text('Description / Details'), findsNothing);
         expect(find.text('Venue / Address: Winter venue · Winter address'),

@@ -574,15 +574,13 @@ class _EventResultsPageState extends State<EventResultsPage> {
           }
         }
 
-        final titleFormatted = rehearsal.title.isNotEmpty ? rehearsal.title : event.title;
-
         items.add(
           _EventResultScheduleItem(
             index: i + 1,
             isMain: false,
             scheduleItemId: rehearsal.id,
             type: rehearsal.type,
-            title: titleFormatted,
+            title: rehearsal.title,
             dateTime: formatBandEventScheduleItemDateTime(rehearsal),
             venueAddress: formatBandEventVenueAddress(rehearsal.venue, rehearsal.location),
             yesMembers: schedYes,
@@ -750,8 +748,12 @@ class _EventResultsPageState extends State<EventResultsPage> {
                 ? ''
                 : ' · ${specificType.toUpperCase()}';
             final venueAddress = item.venueAddress;
+            final itemTitle = item.title.trim();
+            final titleSuffix = itemTitle.isEmpty || itemTitle == event.title.trim()
+                ? ''
+                : ' · "$itemTitle"';
             final itemHeader = hasSchedule
-                ? 'EVENT ${item.index}$itemType · "${item.title}"'
+                ? 'EVENT ${item.index}$itemType$titleSuffix'
                 : 'ATTENDANCE RESPONSES';
 
             final yesKey = '${itemIndex}_YES';

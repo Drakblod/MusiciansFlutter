@@ -1075,7 +1075,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                       if (eventType != null) ...[
                                         const SizedBox(height: 4),
                                         Text(
-                                          'Event Type: $eventType',
+                                          eventType,
                                           style: GoogleFonts.inter(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w600,
@@ -1086,7 +1086,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                       if (item.dateTime.isNotEmpty) ...[
                                         const SizedBox(height: 4),
                                         Text(
-                                          'Date & Time: ${item.dateTime}',
+                                          item.dateTime,
                                           style: GoogleFonts.inter(
                                             fontSize: 11,
                                             color: AppTheme.textSecondary,
@@ -1522,100 +1522,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 ),
               ),
 
-              // Finalize or Unlock
-              if (!event.isLocked)
-                AnimatedTapDetector(
-                  onTap: () async {
-                    final confirmed = await showDialog<bool>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        backgroundColor: const Color(0xFF0F0C20),
-                        title: Text("Finalize Event?", style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold)),
-                        content: Text("Are you sure all subs and members are confirmed and everything is a go? Finalizing locks RSVPs for all schedule items and sets the event status to Finalized.", style: GoogleFonts.inter(color: AppTheme.textSecondary)),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(context, false), child: Text("Cancel", style: GoogleFonts.inter(color: AppTheme.textSecondary))),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.success),
-                            onPressed: () => Navigator.pop(context, true),
-                            child: Text("Finalize Event", style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirmed == true && mounted) {
-                      try {
-                        await appState.firebaseService.lockBandEventAsync(widget.bandId, widget.eventId);
-
-                        if (event.temporaryRoomId == null || event.temporaryRoomId!.isEmpty) {
-                          if (!mounted) return;
-                          final createRoom = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              backgroundColor: const Color(0xFF0F0C20),
-                              title: Text("Create Event Chat?", style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold)),
-                              content: Text(
-                                "The event is finalized! Would you like to create a temporary event chat for attending members & subs?",
-                                style: GoogleFonts.inter(color: AppTheme.textSecondary),
-                              ),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text("No thanks", style: GoogleFonts.inter(color: AppTheme.textSecondary))),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryAccent),
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: Text("Create Chat", style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold)),
-                                ),
-                              ],
-                            ),
-                          );
-
-                          if (createRoom == true && mounted) {
-                            await appState.firebaseService.createTemporaryEventRoomAsync(
-                              bandId: widget.bandId,
-                              eventId: widget.eventId,
-                              roomName: '${event.title} Chat',
-                              createdBy: currentUserId ?? '',
-                            );
-                          }
-                        }
-
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text("Event finalized successfully! All subs/members confirmed."), backgroundColor: AppTheme.success),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text("Failed to finalize event: $e"), backgroundColor: AppTheme.danger),
-                          );
-                        }
-                      }
-                    }
-                  },
-                  child: Container(
-                    height: 48,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardBackground,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppTheme.success, width: 1.5),
-                    ),
-                    child: Center(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.check_circle_outline, color: AppTheme.success, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            "Finalize Event & Lock RSVPs",
-                            style: GoogleFonts.inter(color: AppTheme.success, fontWeight: FontWeight.bold, fontSize: 14),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              else
+              if (event.isLocked)
                 AnimatedTapDetector(
                   onTap: () async {
                     final confirmed = await showDialog<bool>(
@@ -1798,6 +1705,98 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (_isAdmin && !event.isLocked)
+              AnimatedTapDetector(
+                onTap: () async {
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      backgroundColor: const Color(0xFF0F0C20),
+                      title: Text("Finalize Event?", style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold)),
+                      content: Text("Are you sure all subs and members are confirmed and everything is a go? Finalizing locks RSVPs for all schedule items and sets the event status to Finalized.", style: GoogleFonts.inter(color: AppTheme.textSecondary)),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(context, false), child: Text("Cancel", style: GoogleFonts.inter(color: AppTheme.textSecondary))),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.success),
+                          onPressed: () => Navigator.pop(context, true),
+                          child: Text("Finalize Event", style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmed == true && mounted) {
+                    try {
+                      await appState.firebaseService.lockBandEventAsync(widget.bandId, widget.eventId);
+
+                      if (event.temporaryRoomId == null || event.temporaryRoomId!.isEmpty) {
+                        if (!mounted) return;
+                        final createRoom = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            backgroundColor: const Color(0xFF0F0C20),
+                            title: Text("Create Event Chat?", style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold)),
+                            content: Text(
+                              "The event is finalized! Would you like to create a temporary event chat for attending members & subs?",
+                              style: GoogleFonts.inter(color: AppTheme.textSecondary),
+                            ),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text("No thanks", style: GoogleFonts.inter(color: AppTheme.textSecondary))),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryAccent),
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: Text("Create Chat", style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold)),
+                              ),
+                            ],
+                          ),
+                        );
+
+                        if (createRoom == true && mounted) {
+                          await appState.firebaseService.createTemporaryEventRoomAsync(
+                            bandId: widget.bandId,
+                            eventId: widget.eventId,
+                            roomName: '${event.title} Chat',
+                            createdBy: currentUserId ?? '',
+                          );
+                        }
+                      }
+
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text("Event finalized successfully! All subs/members confirmed."), backgroundColor: AppTheme.success),
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text("Failed to finalize event: $e"), backgroundColor: AppTheme.danger),
+                        );
+                      }
+                    }
+                  }
+                },
+                child: Container(
+                  height: 48,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardBackground,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.success, width: 1.5),
+                  ),
+                  child: Center(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.check_circle_outline, color: AppTheme.success, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          "Finalize Event & Lock RSVPs",
+                          style: GoogleFonts.inter(color: AppTheme.success, fontWeight: FontWeight.bold, fontSize: 14),
                         ),
                       ],
                     ),

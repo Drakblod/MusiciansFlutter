@@ -344,6 +344,11 @@ void main() {
     });
 
     testWidgets('8. Current Leader can open RSVP Results and still finalize the exact event', (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final mockFb = MockEventDetailsFirebaseService();
       final event = createTestBandEvent(
         title: 'Festival Headliner',
@@ -384,6 +389,8 @@ void main() {
       Navigator.of(tester.element(find.byType(EventResultsPage))).pop();
       await tester.pumpAndSettle();
       final finalize = find.text('Finalize Event & Lock RSVPs');
+      expect(tester.getTopLeft(finalize).dy,
+          greaterThan(tester.getTopLeft(find.text('Delete Event')).dy));
       await tester.ensureVisible(finalize);
       await tester.tap(finalize);
       await tester.pumpAndSettle();
@@ -475,6 +482,13 @@ void main() {
       expect(find.text('Rehearsal 1'), findsOneWidget);
       expect(find.text('EVENT 2'), findsOneWidget);
       expect(find.text('Live Gig'), findsOneWidget);
+      expect(find.text('Rehearsal'), findsOneWidget);
+      expect(find.text('Thursday, September 17, 2026 • 18:00 - 20:00'),
+          findsOneWidget);
+      expect(find.text('Friday, September 18, 2026 • 19:00 - 22:00'),
+          findsOneWidget);
+      expect(find.textContaining('Event Type:'), findsNothing);
+      expect(find.textContaining('Date & Time:'), findsNothing);
     });
   });
 }
