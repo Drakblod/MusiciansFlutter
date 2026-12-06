@@ -495,7 +495,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
                 Expanded(
                   child: Text(
                     memberCity != null
-                        ? 'City / Country: $location'
+                        ? location
                         : 'Location / Venue: $location',
                     style: GoogleFonts.inter(
                       fontSize: 12,

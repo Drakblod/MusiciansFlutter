@@ -585,10 +585,7 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
             isBandAdmin: _isBandAdmin,
             forManagement: true,
           );
-          final memberCity = manageRecruitmentCity(req);
-          final locationLine = memberCity == null
-              ? presentation.locationVenue
-              : 'City / Country: $memberCity';
+          final locationLine = manageRecruitmentCity(req) ?? presentation.locationVenue;
 
           return Container(
             margin: const EdgeInsets.only(bottom: 16),

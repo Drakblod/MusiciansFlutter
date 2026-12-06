@@ -331,11 +331,13 @@ void main() {
     await tester.tap(find.text('Member (1)'));
     await settle(tester);
     expect(card('legacy-member'), findsOneWidget);
-    expect(find.text('City / Country: Oslo, Norway'), findsOneWidget);
+    expect(find.text('Oslo, Norway'), findsOneWidget);
+    expect(find.textContaining('City / Country:'), findsNothing);
     await tester.tap(card('legacy-member'));
     await settle(tester);
     expect(find.textContaining('will not create a formal Agreement'), findsOneWidget);
-    expect(find.text('City / Country: Oslo, Norway'), findsOneWidget);
+    expect(find.text('Oslo, Norway'), findsOneWidget);
+    expect(find.textContaining('City / Country:'), findsNothing);
     expect(find.text('Open in Google Maps'), findsNothing);
     await unmount(tester);
   });
