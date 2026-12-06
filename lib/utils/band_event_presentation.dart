@@ -12,6 +12,57 @@ String? bandEventSpecificTypeLabel(String value) {
   };
 }
 
+String? bandEventScheduleItemTitle(EventRehearsal item, String mainTitle) {
+  final title = item.title.trim();
+  return title.isEmpty || title == mainTitle.trim() ? null : title;
+}
+
+/// Sort a copy for display. Incomplete dates/times come last and ties keep
+/// their saved order.
+List<EventRehearsal> sortedBandEventSchedule(List<EventRehearsal> schedule) {
+  final slots = [
+    for (final (index, item) in schedule.indexed)
+      (
+        index: index,
+        item: item,
+        day: DateTime.tryParse(item.date.trim()),
+        minutes: _scheduleStartMinutes(item.startTime),
+      ),
+  ];
+  slots.sort((a, b) {
+    final dayA = a.day;
+    final dayB = b.day;
+    if (dayA == null || dayB == null) {
+      if (dayA != dayB) return dayA == null ? 1 : -1;
+      return a.index.compareTo(b.index);
+    }
+    final dayOrder = DateTime.utc(dayA.year, dayA.month, dayA.day)
+        .compareTo(DateTime.utc(dayB.year, dayB.month, dayB.day));
+    if (dayOrder != 0) return dayOrder;
+    final timeOrder = a.minutes.compareTo(b.minutes);
+    return timeOrder == 0 ? a.index.compareTo(b.index) : timeOrder;
+  });
+  return slots.map((slot) => slot.item).toList();
+}
+
+int _scheduleStartMinutes(String value) {
+  final time = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
+  if (time == null) return 24 * 60;
+  final hour = int.parse(time[1]!);
+  final minute = int.parse(time[2]!);
+  return hour < 24 && minute < 60 ? hour * 60 + minute : 24 * 60;
+}
+
+/// A missing or ambiguous saved ID cannot identify a response to write.
+Set<String> bandEventRsvpScheduleIds(List<EventRehearsal> schedule) {
+  final ids = <String>{};
+  final duplicates = <String>{};
+  for (final item in schedule) {
+    if (item.id.trim().isNotEmpty && !ids.add(item.id)) duplicates.add(item.id);
+  }
+  return ids..removeAll(duplicates);
+}
+
 String? formatBandEventVenueAddress(String venue, String address) {
   final name = venue.trim();
   final street = address.trim();

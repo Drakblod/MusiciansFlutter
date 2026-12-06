@@ -70,6 +70,7 @@ class MockGigsInfoFirebaseService extends FirebaseService {
   StreamController<List<BandEvent>>? eventUpdates;
   bool denyRsvpWrite = false;
   Completer<void>? publishReply;
+  Completer<void>? scheduleRsvpReply;
 
   @override
   String generateEventId(String bandId) => 'new-event';
@@ -145,6 +146,7 @@ class MockGigsInfoFirebaseService extends FirebaseService {
     String status, {
     String? uncertainReason,
   }) async {
+    await scheduleRsvpReply?.future;
     testEventsList = [
       for (final event in testEventsList)
         if (event.id == eventId && bandId == 'band_feed_test')
@@ -514,6 +516,7 @@ void main() {
       final day = DateTime(now.year, now.month + 1, 8);
       final nextDay = DateTime(day.year, day.month, day.day + 2);
       final secondDay = differentDays ? nextDay : day;
+      final secondIsEarlier = itemCount > 1 && !differentDays;
       final mainStart = itemCount == 0 ? day : day.subtract(const Duration(days: 1));
       final mainEnd = itemCount == 0 ? day : nextDay;
       final iso = DateFormat('yyyy-MM-dd');
@@ -578,7 +581,8 @@ void main() {
         expect(find.descendant(
           of: find.byType(RsvpReminderDialog),
           matching: find.text('Rock Band'),
-        ), findsNothing);
+        ), findsOneWidget);
+        expect(find.text('View Schedule'), findsOneWidget);
       }
       await _dismissReminder(tester);
       await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
@@ -634,8 +638,8 @@ void main() {
           final dateLabel = DateFormat('EEEE, MMMM d, yyyy').format(date);
           var previous = tester.getTopLeft(band).dy;
           for (final label in [
-            if (typeLabel != null) 'Event Type: $typeLabel',
-            'Date & Time: $dateLabel • ${item.startTime} - ${item.endTime}',
+            if (typeLabel != null) typeLabel,
+            '$dateLabel • ${item.startTime} - ${item.endTime}',
             'Venue / Address: ${item.venue} · ${item.location}',
             'Description / Details',
             item.description,
@@ -649,7 +653,7 @@ void main() {
         }
         expect(tester.widget<OpenEventAddressButton>(
           find.byType(OpenEventAddressButton),
-        ).address, 'Cedar Road 12');
+        ).address, secondIsEarlier ? 'Park Road 34' : 'Cedar Road 12');
       } else {
         expect(find.text('Event Type: Event'), findsNothing);
         expect(find.text('Date & Time: $expected'), findsOneWidget);
@@ -673,8 +677,10 @@ void main() {
       if (itemCount == 0) {
         expect(saved.responses['member_1']?.status, 'Yes');
       } else {
-        expect(saved.scheduleResponses['first-set']?['member_1']?.status, 'Yes');
-        expect(saved.scheduleResponses['second-set'], isNull);
+        final answeredId = secondIsEarlier ? 'second-set' : 'first-set';
+        final otherId = secondIsEarlier ? 'first-set' : 'second-set';
+        expect(saved.scheduleResponses[answeredId]?['member_1']?.status, 'Yes');
+        expect(saved.scheduleResponses[otherId], isNull);
         expect(saved.responses['member_1'], isNull);
       }
 
@@ -685,7 +691,7 @@ void main() {
       expect(reopened.eventId, 'recipient-event');
       if (itemCount > 0) {
         final item = find.ancestor(
-          of: find.text('Evening set'),
+          of: find.text(secondIsEarlier ? 'Second set' : 'Evening set'),
           matching: find.byType(InkWell),
         ).first;
         expect(find.descendant(of: item, matching: find.text('YES')), findsOneWidget);
@@ -735,7 +741,7 @@ void main() {
     await _tapBandRoom(tester, find.text('Event Details'));
 
     expect(find.text('FULL EVENT DESCRIPTION'), findsNothing);
-    expect(find.text('Date & Time: 16:00 - 17:00'), findsOneWidget);
+    expect(find.text('16:00 - 17:00'), findsOneWidget);
     expect(find.textContaining('Parent Road 10'), findsNothing);
     expect(find.textContaining('Venue / Address:'), findsNothing);
     expect(tester.widget<Text>(find.text(description)).maxLines, isNull);
@@ -743,7 +749,7 @@ void main() {
     expect(find.text('Save RSVP'), findsNothing);
   });
 
-  testWidgets('A saved main RSVP stays dismissed on reload and each performance can be answered separately',
+  testWidgets('Schedule reminder survives a saved main RSVP and tracks each response on reload',
       (tester) async {
     final now = DateTime.now();
     final day = DateFormat('yyyy-MM-dd').format(now.add(const Duration(days: 3)));
@@ -754,60 +760,144 @@ void main() {
       ..role = 'Member'
       ..eventUpdates = updates
       ..testEventsList = [
-        _event(now, 'two-shows', 'Winter programme', 3, rehearsals: [
+        _event(now, 'two-shows', 'Winter programme', 3, responses: {
+          'member_1': EventResponse(status: 'Yes', timestamp: now),
+        }, rehearsals: [
           EventRehearsal(
-            id: 'first',
-            title: 'First performance',
+            id: 'later',
+            title: 'Evening performance',
             date: day,
             startTime: '19:00',
             endTime: '21:00',
+            location: 'Cedar Road 12',
           ),
           EventRehearsal(
-            id: 'second',
-            title: 'Second performance',
+            id: 'earlier',
+            title: 'Afternoon performance',
             date: day,
             startTime: '15:30',
             endTime: '17:00',
+            location: 'Birch Lane 4',
           ),
         ]),
       ];
 
-    Future<void> reopenDetails() async {
+    Future<void> reopenRoom() async {
       await tester.pumpWidget(const SizedBox.shrink());
-      await _mountBandRoom(tester, service);
-      expect(find.byType(RsvpReminderDialog), findsNothing);
-      await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
-      await _tapBandRoom(tester, find.text('Event Details'));
+      await _mountBandRoom(tester, service, clock: () => now);
     }
 
-    await _mountBandRoom(tester, service);
-    expect(find.byType(RsvpReminderDialog), findsOneWidget);
-    await _tapBandRoom(tester, find.text('YES'));
-    expect(find.text('ATTENDING (YES)'), findsOneWidget);
-    await _tapBandRoom(tester, find.text('DONE'));
-    expect(service.testEventsList.single.responses['member_1']?.status, 'Yes');
-    expect(service.testEventsList.single.scheduleResponses, isEmpty);
+    Future<void> openReminderSchedule() async {
+      final reminder = find.byType(RsvpReminderDialog);
+      expect(reminder, findsOneWidget);
+      expect(find.descendant(of: reminder, matching: find.text('Rock Band')), findsOneWidget);
+      expect(find.descendant(of: reminder, matching: find.text('Winter programme')), findsOneWidget);
+      expect(find.descendant(of: reminder, matching: find.text('YES')), findsNothing);
+      await _tapBandRoom(tester, find.text('View Schedule'));
+      final page = tester.widget<EventDetailsPage>(find.byType(EventDetailsPage));
+      expect(page.eventId, 'two-shows');
+      expect(page.bandId, 'band_feed_test');
+    }
 
-    await reopenDetails();
+    await reopenRoom();
+    await openReminderSchedule();
+    final earlierCard = find.byKey(const ValueKey('earlier'));
+    final laterCard = find.byKey(const ValueKey('later'));
+    expect(tester.getTopLeft(earlierCard).dy, lessThan(tester.getTopLeft(laterCard).dy));
+    expect(find.descendant(of: earlierCard, matching: find.textContaining('Birch Lane 4')), findsOneWidget);
+    expect(find.descendant(of: laterCard, matching: find.textContaining('Cedar Road 12')), findsOneWidget);
     expect(find.text('Unanswered'), findsNWidgets(2));
     await _tapBandRoom(tester, find.text('YES'));
     await _tapBandRoom(tester, find.text('Save RSVP'));
-    await reopenDetails();
+    await reopenRoom();
+    await openReminderSchedule();
 
-    final firstHeader = find.ancestor(
-      of: find.text('First performance'),
-      matching: find.byType(InkWell),
-    ).first;
-    expect(find.descendant(of: firstHeader, matching: find.text('YES')), findsOneWidget);
-    expect(find.text('Unanswered'), findsOneWidget);
-    expect(service.testEventsList.single.scheduleResponses['second'], isNull);
-    await _tapBandRoom(tester, find.text('NO'));
+    expect(find.descendant(of: earlierCard, matching: find.text('YES')), findsOneWidget);
+    expect(find.descendant(of: laterCard, matching: find.text('Unanswered')), findsOneWidget);
+    expect(service.testEventsList.single.scheduleResponses['later'], isNull);
+    await _tapBandRoom(tester, find.descendant(of: laterCard, matching: find.text('NO')));
     await _tapBandRoom(tester, find.text('Save RSVP'));
     final saved = service.testEventsList.single;
+    expect(saved.rehearsals.map((item) => item.id), ['later', 'earlier']);
     expect(saved.responses['member_1']?.status, 'Yes');
-    expect(saved.scheduleResponses['first']?['member_1']?.status, 'Yes');
-    expect(saved.scheduleResponses['second']?['member_1']?.status, 'No');
-    expect(service.updatedResponses, hasLength(1));
+    expect(saved.scheduleResponses['earlier']?['member_1']?.status, 'Yes');
+    expect(saved.scheduleResponses['later']?['member_1']?.status, 'No');
+    expect(service.updatedResponses, isEmpty);
+    await reopenRoom();
+    expect(find.byType(RsvpReminderDialog), findsNothing);
+
+    final leaderService = MockGigsInfoFirebaseService()
+      ..testEventsList = [saved]
+      ..testMembers = [BandMember(userId: 'member_1', role: 'Member')];
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _mountBandRoom(tester, leaderService, clock: () => now);
+    if (find.byType(RsvpReminderDialog).evaluate().isNotEmpty) {
+      await _dismissReminder(tester);
+    }
+    await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+    await _tapBandRoom(tester, find.text('RSVPs'));
+    expect(find.byType(EventResultsPage), findsOneWidget);
+    final earlierResult = find.byKey(const ValueKey('earlier'));
+    final laterResult = find.byKey(const ValueKey('later'));
+    expect(tester.getTopLeft(earlierResult).dy, lessThan(tester.getTopLeft(laterResult).dy));
+    expect(find.descendant(of: earlierResult, matching: find.text('YES (1)')), findsOneWidget);
+    expect(find.descendant(of: earlierResult, matching: find.text('NO (0)')), findsOneWidget);
+    expect(find.descendant(of: laterResult, matching: find.text('YES (0)')), findsOneWidget);
+    expect(find.descendant(of: laterResult, matching: find.text('NO (1)')), findsOneWidget);
+  });
+
+  testWidgets('An open RSVP draft, note and pending save follow the item after a live re-sort',
+      (tester) async {
+    final now = DateTime.now();
+    final day = DateFormat('yyyy-MM-dd').format(now.add(const Duration(days: 3)));
+    final updates = StreamController<List<BandEvent>>.broadcast();
+    addTearDown(updates.close);
+    final early = EventRehearsal(id: 'a', title: 'Questions', date: day,
+        startTime: '15:00', endTime: '16:00');
+    final late = EventRehearsal(id: 'b', title: 'Concert', date: day,
+        startTime: '19:00', endTime: '21:00');
+    final fixture = _event(now, 'draft-sort', 'Schedule updates', 3,
+        rehearsals: [early, late]);
+    final service = MockGigsInfoFirebaseService()
+      ..userId = 'member_1'
+      ..role = 'Member'
+      ..eventUpdates = updates
+      ..testEventsList = [fixture];
+    await _mountBandRoom(tester, service, clock: () => now);
+    await _tapBandRoom(tester, find.text('View Schedule'));
+    final first = find.byKey(const ValueKey('a'));
+    final second = find.byKey(const ValueKey('b'));
+    Finder inCard(Finder card, Finder item) => find.descendant(of: card, matching: item);
+    final note = inCard(first, find.byType(TextField));
+    await _tapBandRoom(tester, inCard(first, find.text('UNCERTAIN')));
+    await tester.enterText(note, 'Train arrival is unconfirmed');
+
+    final laterDate = DateFormat('yyyy-MM-dd').format(now.add(const Duration(days: 4)));
+    service.testEventsList = [BandEvent.fromJson({
+      ...fixture.toJson(),
+      'rehearsals': [early.copyWith(date: laterDate).toJson(), late.toJson()],
+    }, fixture.id!)];
+    updates.add(service.testEventsList);
+    await pumpUiTransitions(tester);
+    expect(tester.getTopLeft(second).dy, lessThan(tester.getTopLeft(first).dy));
+    expect(tester.widget<TextField>(note).controller!.text, 'Train arrival is unconfirmed');
+    expect(inCard(second, find.byType(TextField)), findsNothing);
+
+    service.scheduleRsvpReply = Completer<void>();
+    await _tapBandRoom(tester, inCard(first, find.text('Save RSVP')));
+    expect(inCard(first, find.byType(CircularProgressIndicator)), findsOneWidget);
+    service.testEventsList = [fixture];
+    updates.add(service.testEventsList);
+    await pumpUiTransitions(tester);
+    expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(second).dy));
+    expect(inCard(first, find.byType(CircularProgressIndicator)), findsOneWidget);
+    expect(inCard(second, find.byType(CircularProgressIndicator)), findsNothing);
+    service.scheduleRsvpReply!.complete();
+    await pumpUiTransitions(tester);
+    final saved = service.testEventsList.single.scheduleResponses;
+    expect(saved['a']?['member_1']?.status, 'Uncertain');
+    expect(saved['a']?['member_1']?.uncertainReason, 'Train arrival is unconfirmed');
+    expect(saved['b'], isNull);
   });
 
   testWidgets('Events keeps unanswered and answered RSVPs after save, failure and reload', (tester) async {

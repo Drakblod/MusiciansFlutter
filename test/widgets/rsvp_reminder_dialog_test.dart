@@ -17,6 +17,8 @@ class MockRsvpFirebaseService extends FirebaseService {
   String? lastUserId;
   String? lastStatus;
   String? lastComment;
+  String? lastScheduleItemId;
+  int mainResponseWrites = 0;
 
   @override
   Future<void> updateEventResponseAsync(
@@ -26,11 +28,29 @@ class MockRsvpFirebaseService extends FirebaseService {
     String status, {
     String? comment,
   }) async {
+    mainResponseWrites++;
     lastBandId = bandId;
     lastEventId = eventId;
     lastUserId = userId;
     lastStatus = status;
     lastComment = comment;
+  }
+
+  @override
+  Future<void> updateScheduleItemResponseAsync(
+    String bandId,
+    String eventId,
+    String scheduleItemId,
+    String userId,
+    String status, {
+    String? uncertainReason,
+  }) async {
+    lastBandId = bandId;
+    lastEventId = eventId;
+    lastScheduleItemId = scheduleItemId;
+    lastUserId = userId;
+    lastStatus = status;
+    lastComment = uncertainReason;
   }
 }
 
@@ -148,7 +168,7 @@ void main() {
       ('two items on different days', [encore, gig], 'December 8–10, 2026'),
       ('legacy midnight', <EventRehearsal>[], 'Tuesday 8 December, 00:00'),
     ]) {
-      testWidgets('Date and time in prompt and receipt: $scenario', (tester) async {
+      testWidgets('Schedule or direct RSVP overview: $scenario', (tester) async {
         final firebase = MockRsvpFirebaseService();
         await tester.pumpWidget(createTestWidget(
           event: createTestEvent(
@@ -161,12 +181,12 @@ void main() {
         ));
         await tester.pumpAndSettle();
 
-        void expectOverview({required bool receipt}) {
+        void expectOverview() {
           expect(find.text(expected), findsOneWidget);
           expect(find.text('Summer Festival Gig'), findsOneWidget);
           expect(find.text('Main festival stage performance'), findsNothing);
           if (schedule.length > 1) {
-            expect(find.text('Demo Band'), receipt ? findsOneWidget : findsNothing);
+            expect(find.text('Demo Band'), findsOneWidget);
             expect(find.textContaining('Venue / Address:'), findsNothing);
             expect(find.byWidgetPredicate((widget) {
               if (widget is! Text || widget.data == null) return false;
@@ -182,16 +202,27 @@ void main() {
           }
         }
 
-        expectOverview(receipt: false);
+        expectOverview();
         expect(find.text('RSVP RECEIPT'), findsNothing);
+        if (schedule.length > 1) {
+          expect(find.text('View Schedule'), findsOneWidget);
+          expect(find.text('YES'), findsNothing);
+          expect(find.text('NO'), findsNothing);
+          expect(find.text('UNCERTAIN'), findsNothing);
+          expect(firebase.lastStatus, isNull);
+          return;
+        }
+        expect(find.text('View Schedule'), findsNothing);
         await tester.tap(find.text('YES'));
         await tester.pumpAndSettle();
 
         expect(firebase.lastStatus, 'Yes');
         expect(firebase.lastEventId, 'evt_100');
         expect(firebase.lastUserId, 'user_me');
+        expect(firebase.lastScheduleItemId, schedule.firstOrNull?.id);
+        expect(firebase.mainResponseWrites, schedule.isEmpty ? 1 : 0);
         expect(find.text('RSVP RECEIPT'), findsOneWidget);
-        expectOverview(receipt: true);
+        expectOverview();
       });
     }
 

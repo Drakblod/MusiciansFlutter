@@ -30,7 +30,9 @@ class BandEventOverviewCard extends StatelessWidget {
         ? null
         : bandEventSpecificTypeLabel(event.eventType);
     final date = formatBandEventRsvpDate(event);
-    final venueAddress = bandEventOverviewVenueAddress(event);
+    final venueAddress = event.rehearsals.length <= 1
+        ? bandEventOverviewVenueAddress(event)
+        : null;
 
     return Container(
       padding: const EdgeInsets.all(16),

@@ -757,7 +757,7 @@ void main() {
                 location: 'Second address',
                 description: 'Second set description',
               ),
-          ],
+          ].reversed.toList(),
           scheduleResponses: {
             'first': {'elli': EventResponse(status: 'Yes', timestamp: responseTime)},
           },
@@ -794,20 +794,32 @@ void main() {
         expect(summaryText(summaryDate), findsOneWidget);
         expect(find.textContaining('Winter programme'), findsOneWidget);
         expect(find.text('Gig'), findsNothing);
+        final secondFirst = count > 1 && secondDate == '2026-12-08';
+        final eveningNumber = secondFirst ? 2 : 1;
+        final secondNumber = secondFirst ? 1 : 2;
         expect(
-          find.text(firstTitle == 'Evening set' ? 'EVENT 1 · "Evening set"' : 'EVENT 1'),
+          find.text(firstTitle == 'Evening set'
+              ? 'EVENT $eveningNumber · "Evening set"'
+              : 'EVENT $eveningNumber'),
           findsOneWidget,
         );
         expect(find.text('Tuesday, December 8, 2026 • 19:00 - 21:00'), findsOneWidget);
-        expect(find.text('Description / Details'), findsNothing);
+        expect(summaryText('Description / Details'), findsNothing);
         expect(find.text('Venue / Address: Winter venue · Winter address'),
             count == 1 ? findsNWidgets(2) : findsOneWidget);
-        expect(find.text('First set description'), findsNothing);
-        expect(find.text('Second set description'), findsNothing);
+        final firstCard = find.byKey(const ValueKey('first'));
+        final secondCard = find.byKey(const ValueKey('second'));
+        expect(find.text('First set description'), findsOneWidget);
+        expect(find.descendant(of: firstCard, matching: find.text('First set description')), findsOneWidget);
+        expect(find.text('Second set description'), count > 1 ? findsOneWidget : findsNothing);
         if (count > 1) {
           expect(find.descendant(of: summary, matching: find.byType(Text)), findsNWidgets(3));
           expect(find.text('Finalized'), findsOneWidget);
-          expect(find.text('EVENT 2 · CONCERT · "Second set"'), findsOneWidget);
+          expect(find.text('EVENT $secondNumber · CONCERT · "Second set"'), findsOneWidget);
+          expect(find.descendant(of: secondCard, matching: find.text('Second set description')), findsOneWidget);
+          expect(tester.getTopLeft(firstCard).dy, secondFirst
+              ? greaterThan(tester.getTopLeft(secondCard).dy)
+              : lessThan(tester.getTopLeft(secondCard).dy));
           expect(find.text('Venue / Address: Second address'), findsOneWidget);
           expect(find.text(
             secondDate == '2026-12-08'

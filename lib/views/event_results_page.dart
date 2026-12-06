@@ -53,9 +53,10 @@ class _EventResultScheduleItem {
   final bool isMain;
   final String? scheduleItemId;
   final String type;
-  final String title;
+  final String? title;
   final String dateTime;
   final String? venueAddress;
+  final String description;
   final List<MemberResultItem> yesMembers;
   final List<MemberResultItem> noMembers;
   final List<MemberResultItem> uncertainMembers;
@@ -70,6 +71,7 @@ class _EventResultScheduleItem {
     required this.title,
     this.dateTime = '',
     this.venueAddress,
+    this.description = '',
     required this.yesMembers,
     required this.noMembers,
     required this.uncertainMembers,
@@ -107,8 +109,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
   bool _isLoading = true;
   String? _errorMessage;
 
-  // Active expanded group key across schedule items (e.g. '0_YES', '1_UNCERTAIN')
-  String? _activeGroupKey;
+  (Object?, String)? _activeGroupKey;
 
   @override
   void initState() {
@@ -520,7 +521,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
           isMain: true,
           scheduleItemId: null,
           type: event.eventType.isNotEmpty && event.eventType.toLowerCase() != 'event' ? event.eventType : 'Main Event',
-          title: event.title,
+          title: null,
           yesMembers: mainYes,
           noMembers: mainNo,
           uncertainMembers: mainUncertain,
@@ -530,8 +531,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
       );
     } else {
       // 2. Process Attached Schedule Items (1..N) — parent container is NOT Event 1
-      for (int i = 0; i < event.rehearsals.length; i++) {
-        final rehearsal = event.rehearsals[i];
+      for (final (index, rehearsal) in sortedBandEventSchedule(event.rehearsals).indexed) {
         final schedYes = <MemberResultItem>[];
         final schedNo = <MemberResultItem>[];
         final schedUncertain = <MemberResultItem>[];
@@ -576,13 +576,14 @@ class _EventResultsPageState extends State<EventResultsPage> {
 
         items.add(
           _EventResultScheduleItem(
-            index: i + 1,
+            index: index + 1,
             isMain: false,
             scheduleItemId: rehearsal.id,
             type: rehearsal.type,
-            title: rehearsal.title,
+            title: bandEventScheduleItemTitle(rehearsal, event.title),
             dateTime: formatBandEventScheduleItemDateTime(rehearsal),
             venueAddress: formatBandEventVenueAddress(rehearsal.venue, rehearsal.location),
+            description: rehearsal.description,
             yesMembers: schedYes,
             noMembers: schedNo,
             uncertainMembers: schedUncertain,
@@ -655,6 +656,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
 
     final scheduleItems = _buildResultScheduleItems(event);
     final hasSchedule = event.rehearsals.isNotEmpty;
+    final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
     final showOverviewMetadata = event.rehearsals.length <= 1;
     return SafeArea(
       child: ListView(
@@ -741,26 +743,26 @@ class _EventResultsPageState extends State<EventResultsPage> {
           ),
 
           // Render Results for Schedule Items (Single Event or Multi-Schedule)
-          ...List.generate(scheduleItems.length, (itemIndex) {
-            final item = scheduleItems[itemIndex];
+          ...scheduleItems.map((item) {
             final specificType = bandEventSpecificTypeLabel(item.type);
             final itemType = specificType == null
                 ? ''
                 : ' · ${specificType.toUpperCase()}';
             final venueAddress = item.venueAddress;
-            final itemTitle = item.title.trim();
-            final titleSuffix = itemTitle.isEmpty || itemTitle == event.title.trim()
-                ? ''
-                : ' · "$itemTitle"';
+            final itemTitle = item.title;
+            final titleSuffix = itemTitle == null ? '' : ' · "$itemTitle"';
             final itemHeader = hasSchedule
                 ? 'EVENT ${item.index}$itemType$titleSuffix'
                 : 'ATTENDANCE RESPONSES';
 
-            final yesKey = '${itemIndex}_YES';
-            final noKey = '${itemIndex}_NO';
-            final uncertainKey = '${itemIndex}_UNCERTAIN';
-            final noAnswerKey = '${itemIndex}_NO_ANSWER';
-            final subsKey = '${itemIndex}_SUBSTITUTES';
+            final Object? responseKey = responseIds.contains(item.scheduleItemId)
+                ? item.scheduleItemId
+                : item.index;
+            final yesKey = (responseKey, 'YES');
+            final noKey = (responseKey, 'NO');
+            final uncertainKey = (responseKey, 'UNCERTAIN');
+            final noAnswerKey = (responseKey, 'NO_ANSWER');
+            final subsKey = (responseKey, 'SUBSTITUTES');
 
             final isYesActive = _activeGroupKey == yesKey;
             final isNoActive = _activeGroupKey == noKey;
@@ -769,6 +771,9 @@ class _EventResultsPageState extends State<EventResultsPage> {
             final isSubsActive = _activeGroupKey == subsKey;
 
             return Container(
+              key: responseKey is String
+                  ? ValueKey<String>(responseKey)
+                  : ValueKey<int>(item.index),
               margin: const EdgeInsets.only(bottom: 14),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -799,6 +804,21 @@ class _EventResultsPageState extends State<EventResultsPage> {
                     const SizedBox(height: 4),
                     Text(
                       '$bandEventVenueAddressLabel: $venueAddress',
+                      style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                  if (item.description.trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Description / Details',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      item.description,
                       style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],

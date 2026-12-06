@@ -2929,11 +2929,12 @@ class FirebaseService {
     StreamSubscription<User?>? authSub;
     Object? base,own;
     bool baseReady=false;
+    bool ownReady=false;
     bool activeMember=true;
     void emit() {
       if(controller.isClosed)return;
       if(currentUserId!=uid || !activeMember){controller.add(null);return;}
-      if(!baseReady)return;
+      if(!baseReady || !ownReady)return;
       controller.add(base is Map ? _eventFromReadModel(base as Map,own,eventId) : null);
     }
     controller=StreamController<BandEvent?>(onListen:(){
@@ -2950,7 +2951,7 @@ class FirebaseService {
         baseReady=true;base=event.snapshot.value;emit();
       },onError:(Object error){controller.add(null);controller.addError(error);});
       userSub=_dbRef('userEventReadModels/$uid/$bandId/$eventId').onValue.listen((event){
-        own=event.snapshot.value;emit();
+        ownReady=true;own=event.snapshot.value;emit();
       },onError:(Object error){controller.add(null);controller.addError(error);});
       authSub=_auth.authStateChanges().listen((user){
         if(user?.uid!=uid && !controller.isClosed)controller.add(null);

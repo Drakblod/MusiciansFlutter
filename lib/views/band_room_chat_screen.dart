@@ -4,6 +4,7 @@ import '../utils/private_file_download.dart';
 import '../utils/membership_mutation_feedback.dart';
 import '../utils/band_membership_policy.dart';
 import '../utils/band_member_role_label.dart';
+import '../utils/band_event_presentation.dart';
 import '../utils/rsvp_deadline_utils.dart';
 import '../widgets/band_musical_role_picker.dart';
 import 'dart:async';
@@ -28,6 +29,7 @@ import '../widgets/message_date_divider.dart';
 import '../widgets/authorized_band_gate.dart';
 import '../widgets/rsvp_reminder_dialog.dart';
 import 'create_event_page.dart';
+import 'event_details_page.dart';
 import 'event_room_chat_screen.dart';
 import 'edit_band_info_screen.dart';
 import 'inbox_screen.dart';
@@ -103,10 +105,11 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
 
       final now = widget.clock();
       for (final event in _bandEvents) {
-        if (!event.requireResponse ||
+        if (event.id == null ||
+            event.id!.isEmpty ||
+            !event.requireResponse ||
             event.isLocked ||
             event.excludedMemberIds.contains(userId) ||
-            event.responses.containsKey(userId) ||
             RsvpDeadlineUtils.hasRsvpDeadlinePassed(
               event, nowMs: now.millisecondsSinceEpoch,
             )) {
@@ -116,18 +119,44 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
         final end = DateTime.tryParse(event.endDateTime)?.toLocal() ?? start;
         if (end?.isAfter(now) != true && start?.isAfter(now) != true) continue;
 
+        final schedule = event.rehearsals;
+        final needsResponse = schedule.isEmpty
+            ? !event.responses.containsKey(userId)
+            : bandEventRsvpScheduleIds(schedule).any((id) =>
+                classifyEventResponse(event.scheduleResponses[id]?[userId]?.status) ==
+                    EventResponseStatus.noAnswer);
+        if (!needsResponse) continue;
+
         _hasPromptedRsvpReminder = true;
-        RsvpReminderDialog.show(
-          context: context,
-          event: event,
-          bandId: bandId,
-          bandName: _activeBand?.name,
-          currentUserId: userId,
-          clock: widget.clock,
-        );
+        unawaited(_showRsvpReminder(appState, event, bandId, userId));
         return;
       }
     });
+  }
+
+  Future<void> _showRsvpReminder(
+      AppState appState, BandEvent event, String bandId, String userId) async {
+    final openSchedule = await RsvpReminderDialog.show(
+      context: context,
+      event: event,
+      bandId: bandId,
+      bandName: _activeBand?.name,
+      currentUserId: userId,
+      clock: widget.clock,
+    );
+    if (openSchedule != true ||
+        !mounted ||
+        appState.currentUserId != userId ||
+        appState.activeBandId != bandId) {
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => EventDetailsPage(
+        bandId: bandId,
+        eventId: event.id!,
+        initialEvent: event,
+      ),
+    ));
   }
   String? _loadedBandId;
 

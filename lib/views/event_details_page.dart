@@ -85,11 +85,12 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
   String? _observedBandId;
   bool _isDescriptionExpanded = false;
 
-  // Sequential RSVP state
-  int? _expandedEventIndex;
-  final Map<int, String?> _draftSelectedStatus = {};
-  final Map<int, TextEditingController> _draftCommentControllers = {};
-  final Set<int> _savingIndices = {};
+  // The null key is the legacy response on an event without a schedule.
+  String? _expandedScheduleItemId;
+  final Map<String?, String> _draftSelectedStatus = {};
+  final Map<String?, TextEditingController> _draftCommentControllers = {};
+  final Map<String?, String> _savedComments = {};
+  final Set<String?> _savingItems = {};
   bool _hasInitializedExpansion = false;
 
   List<BandEvent> _linkedSubEvents = [];
@@ -145,7 +146,9 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       _linkedSubEvents = [];
       _draftCommentControllers.clear();
       _draftSelectedStatus.clear();
-      _savingIndices.clear();
+      _savedComments.clear();
+      _savingItems.clear();
+      _expandedScheduleItemId = null;
       _hasInitializedExpansion = false;
     });
   }
@@ -200,31 +203,29 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     if (currentUserId == null) return;
 
     final items = _buildScheduleItems(event, currentUserId);
-
-    for (int i = 0; i < items.length; i++) {
-      final item = items[i];
-      if (!_draftSelectedStatus.containsKey(i) || _draftSelectedStatus[i] == null) {
-        if (item.status != null) {
-          _draftSelectedStatus[i] = item.status;
-        }
+    final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
+    String? firstUnanswered;
+    for (final item in items) {
+      final id = item.scheduleItemId;
+      if (!item.isMain && !responseIds.contains(id)) continue;
+      if (_draftSelectedStatus[id] == item.status) _draftSelectedStatus.remove(id);
+      final savedComment = item.comment ?? '';
+      final controller = _draftCommentControllers.putIfAbsent(
+        id, () => TextEditingController(text: savedComment),
+      );
+      if (controller.text == (_savedComments[id] ?? '') &&
+          controller.text != savedComment) {
+        controller.text = savedComment;
       }
-      if (!_draftCommentControllers.containsKey(i)) {
-        _draftCommentControllers[i] = TextEditingController(text: item.comment ?? '');
-      } else if (_draftCommentControllers[i]!.text.isEmpty && item.comment != null) {
-        _draftCommentControllers[i]!.text = item.comment!;
+      _savedComments[id] = savedComment;
+      if (classifyEventResponse(item.status) == EventResponseStatus.noAnswer) {
+        firstUnanswered ??= id;
       }
     }
 
     if (!_hasInitializedExpansion) {
       _hasInitializedExpansion = true;
-      int? firstUnanswered;
-      for (int i = 0; i < items.length; i++) {
-        if (classifyEventResponse(items[i].status) == EventResponseStatus.noAnswer) {
-          firstUnanswered = i;
-          break;
-        }
-      }
-      _expandedEventIndex = firstUnanswered;
+      _expandedScheduleItemId = firstUnanswered;
     }
   }
 
@@ -336,10 +337,8 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final List<_EventScheduleItemModel> list = [];
 
     if (event.rehearsals.isNotEmpty) {
-      for (int i = 0; i < event.rehearsals.length; i++) {
-        final rehearsal = event.rehearsals[i];
+      for (final (index, rehearsal) in sortedBandEventSchedule(event.rehearsals).indexed) {
         final dateTime = formatBandEventScheduleItemDateTime(rehearsal);
-        final titleFormatted = rehearsal.title.isNotEmpty ? rehearsal.title : event.title;
 
         String? schedStatus;
         String? schedComment;
@@ -350,11 +349,11 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         }
 
         list.add(_EventScheduleItemModel(
-          sequenceIndex: i + 1,
+          sequenceIndex: index + 1,
           isMain: false,
           scheduleItemId: rehearsal.id,
           type: rehearsal.type.trim(),
-          title: titleFormatted,
+          title: bandEventScheduleItemTitle(rehearsal, event.title) ?? '',
           description: rehearsal.description,
           dateTime: dateTime,
           location: rehearsal.location,
@@ -399,10 +398,17 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     return list;
   }
 
-  Future<void> _saveRsvpForIndex(int itemIndex, _EventScheduleItemModel item) async {
+  Future<void> _saveRsvpForItem(_EventScheduleItemModel item) async {
     final appState = Provider.of<AppState>(context, listen: false);
     final userId = appState.currentUserId;
-    if (userId == null || _event == null) return;
+    final selectedBand = appState.activeBandId;
+    final event = _event;
+    if (userId == null || event == null) return;
+
+    final itemId = item.scheduleItemId;
+    if (!item.isMain && !bandEventRsvpScheduleIds(event.rehearsals).contains(itemId)) {
+      return;
+    }
 
     final startLocal = DateTime.tryParse(_event!.startDateTime)?.toLocal();
     final endLocal = DateTime.tryParse(_event!.endDateTime)?.toLocal() ?? startLocal;
@@ -421,11 +427,11 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       return;
     }
 
-    final selectedStatus = _draftSelectedStatus[itemIndex];
+    final selectedStatus = _draftSelectedStatus[itemId] ?? item.status;
     if (selectedStatus == null) return;
 
     final statusEnum = classifyEventResponse(selectedStatus);
-    final comment = _draftCommentControllers[itemIndex]?.text ?? '';
+    final comment = _draftCommentControllers[itemId]?.text ?? '';
 
     if (statusEnum == EventResponseStatus.uncertain && comment.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -437,10 +443,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       return;
     }
 
-    if (_savingIndices.contains(itemIndex)) return; // Prevent duplicate saves
+    if (_savingItems.contains(itemId)) return;
 
     setState(() {
-      _savingIndices.add(itemIndex);
+      _savingItems.add(itemId);
     });
 
     try {
@@ -485,14 +491,18 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         await appState.firebaseService.updateScheduleItemResponseAsync(
           widget.bandId,
           widget.eventId,
-          item.scheduleItemId!,
+          itemId!,
           userId,
           normalizedStatus,
           uncertainReason: cleanComment,
         );
       }
 
-      if (!mounted) return;
+      if (!mounted ||
+          appState.currentUserId != userId ||
+          appState.activeBandId != selectedBand) {
+        return;
+      }
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -502,30 +512,26 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         ),
       );
 
-      // Determine next unanswered item after itemIndex
-      final items = _buildScheduleItems(_event!, userId);
-      int? nextUnanswered;
-      for (int i = 0; i < items.length; i++) {
-        if (i != itemIndex) {
-          final isAnswered = i < itemIndex
-              ? classifyEventResponse(items[i].status) != EventResponseStatus.noAnswer
-              : (classifyEventResponse(items[i].status) != EventResponseStatus.noAnswer);
-          if (!isAnswered) {
-            nextUnanswered = i;
-            break;
-          }
-        }
-      }
+      final currentEvent = _event;
+      final responseIds = bandEventRsvpScheduleIds(currentEvent?.rehearsals ?? []);
+      final nextUnanswered = currentEvent == null
+          ? null
+          : _buildScheduleItems(currentEvent, userId).where((candidate) =>
+              candidate.scheduleItemId != itemId &&
+              responseIds.contains(candidate.scheduleItemId) &&
+              classifyEventResponse(candidate.status) == EventResponseStatus.noAnswer
+          ).firstOrNull?.scheduleItemId;
 
       setState(() {
-        _savingIndices.remove(itemIndex);
-        _expandedEventIndex = nextUnanswered;
+        _savingItems.remove(itemId);
+        _expandedScheduleItemId = nextUnanswered;
       });
     } catch (e) {
       debugPrint("Error saving RSVP: $e");
-      if (mounted) {
+      if (mounted && appState.currentUserId == userId &&
+          appState.activeBandId == selectedBand) {
         setState(() {
-          _savingIndices.remove(itemIndex);
+          _savingItems.remove(itemId);
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -612,17 +618,13 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
     final scheduleItems = _buildScheduleItems(event, currentUserId);
     final hasSchedule = event.rehearsals.isNotEmpty;
-    final seenScheduleIds = <String>{};
-    final duplicateScheduleIds = {
-      for (final item in event.rehearsals)
-        if (!seenScheduleIds.add(item.id)) item.id,
-    };
+    final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
     final legacyDetails = hasSchedule ? null : scheduleItems.single;
     final canReplyToSchedule = event.requireResponse && !isRsvpDisabled;
 
-    final allEventsAnswered = scheduleItems.every(
-      (item) => classifyEventResponse(item.status) != EventResponseStatus.noAnswer,
-    );
+    final needsScheduleResponse = scheduleItems.any((item) =>
+        responseIds.contains(item.scheduleItemId) &&
+        classifyEventResponse(item.status) == EventResponseStatus.noAnswer);
 
     return GradientScaffold(
       appBar: const CustomTopBar(
@@ -734,15 +736,14 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 // Single-Event Direct RSVP Controls
                 Builder(builder: (context) {
                   final item = scheduleItems[0];
-                  final isSaving = _savingIndices.contains(0);
-                  final draftStatus = _draftSelectedStatus[0] ?? item.status;
+                  final isSaving = _savingItems.contains(null);
+                  final draftStatus = _draftSelectedStatus[null] ?? item.status;
                   final draftEnum = classifyEventResponse(draftStatus);
                   final isDraftYes = draftEnum == EventResponseStatus.yes;
                   final isDraftNo = draftEnum == EventResponseStatus.no;
                   final isDraftUncertain = draftEnum == EventResponseStatus.uncertain;
 
-                  final commentController = _draftCommentControllers[0] ?? TextEditingController();
-                  _draftCommentControllers[0] = commentController;
+                  final commentController = _draftCommentControllers[null];
 
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -766,7 +767,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                   ? null
                                   : () {
                                       setState(() {
-                                        _draftSelectedStatus[0] = 'Yes';
+                                        _draftSelectedStatus[null] = 'Yes';
                                       });
                                     },
                               child: Container(
@@ -812,7 +813,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                   ? null
                                   : () {
                                       setState(() {
-                                        _draftSelectedStatus[0] = 'No';
+                                        _draftSelectedStatus[null] = 'No';
                                       });
                                     },
                               child: Container(
@@ -858,7 +859,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                   ? null
                                   : () {
                                       setState(() {
-                                        _draftSelectedStatus[0] = 'Uncertain';
+                                        _draftSelectedStatus[null] = 'Uncertain';
                                       });
                                     },
                               child: Container(
@@ -932,7 +933,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                 child: ElevatedButton(
                                   onPressed: draftStatus == null
                                       ? null
-                                      : () => _saveRsvpForIndex(0, item),
+                                      : () => _saveRsvpForItem(item),
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: AppTheme.primaryAccent,
                                     foregroundColor: Colors.white,
@@ -952,7 +953,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 }),
               ] else ...[
                 // Warning banner if RSVP response is needed
-                if (!allEventsAnswered && canReplyToSchedule) ...[
+                if (needsScheduleResponse && canReplyToSchedule) ...[
                   Container(
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -981,33 +982,35 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 ],
 
                 // Sequential RSVP Cards for Each Event in Schedule
-                ...List.generate(scheduleItems.length, (index) {
-                  final item = scheduleItems[index];
-                  final isExpanded = event.requireResponse && _expandedEventIndex == index;
-                  final isSaving = _savingIndices.contains(index);
+                ...scheduleItems.map((item) {
+                  final scheduleItemId = item.scheduleItemId;
+                  final canReplyToItem = canReplyToSchedule && responseIds.contains(scheduleItemId);
+                  final isExpanded = canReplyToItem && _expandedScheduleItemId == scheduleItemId;
+                  final isSaving = _savingItems.contains(scheduleItemId);
 
                   final savedStatusEnum = classifyEventResponse(item.status);
-                  final draftStatus = _draftSelectedStatus[index] ?? item.status;
+                  final draftStatus = _draftSelectedStatus[scheduleItemId] ?? item.status;
                   final draftEnum = classifyEventResponse(draftStatus);
                   final isDraftYes = draftEnum == EventResponseStatus.yes;
                   final isDraftNo = draftEnum == EventResponseStatus.no;
                   final isDraftUncertain = draftEnum == EventResponseStatus.uncertain;
 
-                  final commentController = _draftCommentControllers[index] ?? TextEditingController();
-                  _draftCommentControllers[index] = commentController;
+                  final commentController = _draftCommentControllers[scheduleItemId];
 
-                  final eventHeaderPrefix = 'EVENT ${index + 1}';
+                  final eventHeaderPrefix = 'EVENT ${item.sequenceIndex}';
                   final eventType = item.displayType;
                   final venueAddress = item.venueAddress;
-                  final scheduleItemId = item.scheduleItemId;
                   final canRequestForItem = canRequestOwnSubstitute &&
                       scheduleItemId != null &&
                       scheduleItemId.isNotEmpty &&
                       scheduleItemId == scheduleItemId.trim() &&
                       !RegExp(r'^\d+$').hasMatch(scheduleItemId) &&
-                      !duplicateScheduleIds.contains(scheduleItemId);
+                      responseIds.contains(scheduleItemId);
 
                   return Container(
+                    key: responseIds.contains(scheduleItemId)
+                        ? ValueKey<String>(scheduleItemId!)
+                        : null,
                     margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
                       color: AppTheme.cardBackground,
@@ -1027,11 +1030,11 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                         // Card Header (Always visible, tap to toggle when unlocked)
                         InkWell(
                           borderRadius: BorderRadius.circular(14),
-                          onTap: !canReplyToSchedule
+                          onTap: !canReplyToItem
                               ? null
                               : () {
                                   setState(() {
-                                    _expandedEventIndex = isExpanded ? null : index;
+                                    _expandedScheduleItemId = isExpanded ? null : scheduleItemId;
                                   });
                                 },
                           child: Padding(
@@ -1063,15 +1066,17 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                           ),
                                         ],
                                       ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        item.title,
-                                        style: GoogleFonts.inter(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
+                                      if (item.title.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          item.title,
+                                          style: GoogleFonts.inter(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white,
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                       if (eventType != null) ...[
                                         const SizedBox(height: 4),
                                         Text(
@@ -1132,7 +1137,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       _buildSavedStatusBadge(savedStatusEnum),
-                                      if (canReplyToSchedule) ...[
+                                      if (canReplyToItem) ...[
                                         const SizedBox(height: 6),
                                         Icon(
                                           isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
@@ -1155,7 +1160,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                           ),
 
                         // Expanded RSVP Controls Area
-                        if (isExpanded && canReplyToSchedule) ...[
+                        if (isExpanded) ...[
                           const Divider(height: 1, color: Color(0xFF2E2A4E)),
                           Padding(
                             padding: const EdgeInsets.all(14),
@@ -1181,7 +1186,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                       child: GestureDetector(
                                         onTap: () {
                                           setState(() {
-                                            _draftSelectedStatus[index] = 'Yes';
+                                            _draftSelectedStatus[scheduleItemId] = 'Yes';
                                           });
                                         },
                                         child: Container(
@@ -1225,7 +1230,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                       child: GestureDetector(
                                         onTap: () {
                                           setState(() {
-                                            _draftSelectedStatus[index] = 'No';
+                                            _draftSelectedStatus[scheduleItemId] = 'No';
                                           });
                                         },
                                         child: Container(
@@ -1269,7 +1274,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                       child: GestureDetector(
                                         onTap: () {
                                           setState(() {
-                                            _draftSelectedStatus[index] = 'Uncertain';
+                                            _draftSelectedStatus[scheduleItemId] = 'Uncertain';
                                           });
                                         },
                                         child: Container(
@@ -1349,7 +1354,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                         child: ElevatedButton(
                                           onPressed: draftStatus == null
                                               ? null
-                                              : () => _saveRsvpForIndex(index, item),
+                                              : () => _saveRsvpForItem(item),
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: AppTheme.primaryAccent,
                                             foregroundColor: Colors.white,

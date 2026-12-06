@@ -31,7 +31,7 @@ class RsvpReminderDialog extends StatefulWidget {
     this.clock,
   });
 
-  static Future<void> show({
+  static Future<bool?> show({
     required BuildContext context,
     required BandEvent event,
     required String bandId,
@@ -40,7 +40,7 @@ class RsvpReminderDialog extends StatefulWidget {
     VoidCallback? onResponded,
     DateTime Function()? clock,
   }) {
-    return showGeneralDialog(
+    return showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'RSVP Reminder',
@@ -84,6 +84,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   Timer? _deadlineTimer;
 
   int get _nowMs => (widget.clock ?? DateTime.now)().millisecondsSinceEpoch;
+  bool get _hasMultipleItems => widget.event.rehearsals.length > 1;
 
   int? get _remainingMs {
     final deadline = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(widget.event);
@@ -112,12 +113,16 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     _controller.forward();
 
     // Set initial user status if previously responded
-    final userResp = widget.event.responses[widget.currentUserId];
+    final schedule = widget.event.rehearsals;
+    EventResponse? userResp;
+    if (schedule.isEmpty) {
+      userResp = widget.event.responses[widget.currentUserId];
+    } else if (schedule.length == 1) {
+      userResp = widget.event.scheduleResponses[schedule.single.id]?[widget.currentUserId];
+    }
     if (userResp != null) {
       _selectedStatus = userResp.status;
-      if (userResp.comment != null && userResp.comment!.isNotEmpty) {
-        _uncertainController.text = userResp.comment!;
-      }
+      _uncertainController.text = userResp.uncertainReason ?? userResp.comment ?? '';
     }
   }
 
@@ -158,7 +163,12 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   }
 
   Future<void> _submitRsvp(String status, {String? comment}) async {
-    if (_isSubmitting) return;
+    final schedule = widget.event.rehearsals;
+    if (_isSubmitting ||
+        _hasMultipleItems ||
+        (schedule.isNotEmpty && schedule.single.id.trim().isEmpty)) {
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -169,13 +179,24 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
 
     try {
       final appState = Provider.of<AppState>(context, listen: false);
-      await appState.firebaseService.updateEventResponseAsync(
-        widget.bandId,
-        widget.event.id ?? '',
-        widget.currentUserId,
-        status,
-        comment: cleanComment,
-      );
+      if (schedule.isEmpty) {
+        await appState.firebaseService.updateEventResponseAsync(
+          widget.bandId,
+          widget.event.id ?? '',
+          widget.currentUserId,
+          status,
+          comment: cleanComment,
+        );
+      } else {
+        await appState.firebaseService.updateScheduleItemResponseAsync(
+          widget.bandId,
+          widget.event.id ?? '',
+          schedule.single.id,
+          widget.currentUserId,
+          status,
+          uncertainReason: cleanComment,
+        );
+      }
 
       if (widget.onResponded != null) {
         widget.onResponded!();
@@ -212,9 +233,6 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     if (minutes == 0) return '${hours}h';
     return '${hours}h ${minutes}m';
   }
-
-  String? get _overviewBandName =>
-      widget.event.rehearsals.length > 1 ? widget.bandName : null;
 
   String _formatEventDate() {
     if (widget.event.rehearsals.isNotEmpty) {
@@ -334,7 +352,9 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   Widget _buildPromptContent() {
     final remainingMs = _remainingMs;
     final dateFormatted = _formatEventDate();
-    final venueAddress = bandEventOverviewVenueAddress(widget.event);
+    final venueAddress = _hasMultipleItems
+        ? null
+        : bandEventOverviewVenueAddress(widget.event);
 
     return Container(
       width: double.infinity,
@@ -389,6 +409,14 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                 ),
           const SizedBox(height: 14),
 
+          if (_hasMultipleItems)
+            Text(
+              (widget.bandName?.trim().isNotEmpty ?? false)
+                  ? widget.bandName!.trim()
+                  : 'Band',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(fontSize: 13, color: Colors.black87),
+            ),
           // Event Title
           Text(
             widget.event.title,
@@ -422,7 +450,12 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
           ),
           const SizedBox(height: 20),
 
-          if (_isSubmitting)
+          if (_hasMultipleItems)
+            ElevatedButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('View Schedule'),
+            )
+          else if (_isSubmitting)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Center(
@@ -641,7 +674,6 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
             : 'Your tentative status has been noted.');
 
     final dateFormatted = _formatEventDate();
-    final bandName = _overviewBandName;
     final venueAddress = bandEventOverviewVenueAddress(widget.event);
     final recordedTimeStr = _submittedAt != null
         ? DateFormat('yyyy-MM-dd HH:mm').format(_submittedAt!)
@@ -823,11 +855,6 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (bandName != null && bandName.isNotEmpty)
-                  Text(
-                    bandName,
-                    style: GoogleFonts.inter(fontSize: 12, color: Colors.black87),
-                  ),
                 Text(
                   widget.event.title,
                   style: GoogleFonts.outfit(
