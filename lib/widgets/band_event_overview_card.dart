@@ -12,6 +12,7 @@ class BandEventOverviewCard extends StatelessWidget {
     required this.event,
     this.bandName,
     this.trailing,
+    this.legacyRoleOrInstrument,
     this.legacyAddressLink,
     this.legacyDescription,
   });
@@ -19,6 +20,7 @@ class BandEventOverviewCard extends StatelessWidget {
   final BandEvent event;
   final String? bandName;
   final Widget? trailing;
+  final String? legacyRoleOrInstrument;
   final Widget? legacyAddressLink;
   final Widget? legacyDescription;
 
@@ -75,6 +77,14 @@ class BandEventOverviewCard extends StatelessWidget {
               if (trailing != null) trailing!,
             ],
           ),
+          if (!hasSchedule &&
+              legacyRoleOrInstrument?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 8),
+            Text(
+              legacyRoleOrInstrument!,
+              style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+            ),
+          ],
           if (type != null) ...[
             const SizedBox(height: 12),
             Text(

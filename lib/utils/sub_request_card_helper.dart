@@ -123,6 +123,26 @@ String resolveSingleRole(SubRequest req) {
   return 'Musician';
 }
 
+String? savedSubstituteRequestType(SubRequest req) =>
+    (req.hasStoredRequestType &&
+            req.requestType?.trim().toLowerCase() == 'substitute') ||
+            req.role?.trim().toLowerCase() == 'substitute'
+        ? 'Substitute'
+        : null;
+
+String? savedRequestRoleOrInstrument(SubRequest req) {
+  const placeholders = {
+    'substitute', 'new member', 'new band member', 'other', 'musician',
+  };
+  for (final rawValue in [req.voicePart, req.role]) {
+    final value = rawValue?.trim() ?? '';
+    if (value.isNotEmpty && !placeholders.contains(value.toLowerCase())) {
+      return value;
+    }
+  }
+  return null;
+}
+
 /// Checks if the given user is the creator of the SubRequest.
 bool isCreatorOfSubRequest(SubRequest item, String? currentUserId) {
   if (currentUserId == null || currentUserId.trim().isEmpty) return false;
@@ -162,9 +182,10 @@ String? formatSubRequestPaymentDisplay(SubRequest req) {
 }
 
 /// Formats just the value for a row that already has a Payment heading.
-String? formatSubRequestPaymentAmount(SubRequest req) {
-  if (!req.isPaid) return null;
+String? formatSubRequestPaymentAmount(SubRequest req) =>
+    req.isPaid ? formatSubRequestStoredAmount(req) : null;
 
+String? formatSubRequestStoredAmount(SubRequest req) {
   num? amount;
   if (req.payAmountMinor != null && req.payAmountMinor! > 0) {
     amount = req.payAmountMinor! / 100.0;

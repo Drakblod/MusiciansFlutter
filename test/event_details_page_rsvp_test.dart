@@ -13,13 +13,19 @@ import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/event_details_page.dart';
 import 'package:musicians_flutter/views/event_results_page.dart';
 import 'package:musicians_flutter/widgets/animated_tap_detector.dart';
+import 'package:musicians_flutter/widgets/compact_recipient_details.dart';
 
 class MockEventDetailsFirebaseService extends FirebaseService {
   BandEvent? mockEvent;
   Band? mockBand;
   List<BandMember> mockMembers = [];
   Map<String, UserProfile> mockProfiles = {};
+  String? ownBandMusicalRole;
   final lockedEvents = <(String, String)>[];
+
+  @override
+  Future<String?> getOwnBandMusicalRoleAsync(String bandId) async =>
+      ownBandMusicalRole;
 
   @override
   Future<void> lockBandEventAsync(String bandId, String eventId) async {
@@ -432,6 +438,7 @@ void main() {
     testWidgets('10. Multi-part events: no EVENT SCHEDULE badge in overview header, schedule part cards render and function', (tester) async {
       final mockFb = MockEventDetailsFirebaseService();
       mockFb.mockBand = Band(id: 'band_1', name: 'Multi Band');
+      mockFb.ownBandMusicalRole = 'Trumpet';
       final event = BandEvent(
         id: 'evt_multi',
         title: 'Tour 2026',
@@ -451,7 +458,9 @@ void main() {
             date: '2026-09-17',
             startTime: '18:00',
             endTime: '20:00',
-            location: 'Venue B',
+            location: 'Testgatan 12, Stockholm',
+            venue: 'Venue B',
+            description: 'Bring a stand.',
             type: 'Rehearsal',
             title: 'Rehearsal 1',
           ),
@@ -460,7 +469,9 @@ void main() {
             date: '2026-09-18',
             startTime: '19:00',
             endTime: '22:00',
-            location: 'Venue C',
+            location: 'Demovägen 34, Uppsala',
+            venue: 'Venue C',
+            description: 'Use the side door.',
             type: 'Gig',
             title: 'Live Gig',
           ),
@@ -489,6 +500,20 @@ void main() {
           findsOneWidget);
       expect(find.textContaining('Event Type:'), findsNothing);
       expect(find.textContaining('Date & Time:'), findsNothing);
+      final details = tester.widgetList<CompactRecipientDetails>(
+        find.byType(CompactRecipientDetails),
+      ).toList();
+      expect(details.map((item) => item.roleOrInstrument), ['Trumpet', 'Trumpet']);
+      expect(details.map((item) => item.venueAddress), [
+        'Venue B · Testgatan 12, Stockholm',
+        'Venue C · Demovägen 34, Uppsala',
+      ]);
+      expect(details.map((item) => item.description), [
+        'Bring a stand.',
+        'Use the side door.',
+      ]);
+      expect(details.every((item) => item.paymentStatus == null && item.payment == null), isTrue);
+      expect(find.text('Multi event series'), findsNothing);
     });
   });
 }

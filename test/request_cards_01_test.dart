@@ -331,7 +331,7 @@ void main() {
       expect(formatted, isNot(contains('21:00')));
     });
 
-    testWidgets('6. Details show Request Type, Event Type and Role / Instrument in adjacent sections', (tester) async {
+    testWidgets('6. Details show Request Type and Role / Instrument before Event Type', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -357,22 +357,20 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      final fReqType = find.text('Request Type');
-      final fRole = find.text('Role / Instrument');
-      final fEventType = find.text('Event Type');
+      final sheet = find.byType(BottomSheet);
+      final typeAndRole = find.descendant(of: sheet, matching: find.text('Substitute · Tenor Sax'));
+      final eventType = find.descendant(of: sheet, matching: find.text('Festival'));
+      expect(typeAndRole, findsOneWidget);
+      expect(eventType, findsOneWidget);
+      expect(tester.getTopLeft(typeAndRole).dy, lessThan(tester.getTopLeft(eventType).dy));
 
-      expect(fReqType, findsOneWidget);
-      expect(fRole, findsOneWidget);
-      expect(fEventType, findsOneWidget);
-
-      final section = find.ancestor(of: fReqType, matching: find.byType(Column)).first;
+      final section = find.ancestor(of: typeAndRole, matching: find.byType(Column)).first;
       final labelsAndValues = tester.widget<Column>(section).children.whereType<Text>().map((text) => text.data).toList();
-      final start = labelsAndValues.indexOf('Request Type');
-      expect(labelsAndValues.skip(start).take(5), [
-        'Request Type', 'Substitute', 'Event Type', 'Festival', 'Role / Instrument',
-      ]);
-      expect(tester.getTopLeft(fReqType).dy, lessThan(tester.getTopLeft(fEventType).dy));
-      expect(tester.getTopLeft(fEventType).dy, lessThan(tester.getTopLeft(fRole).dy));
+      expect(labelsAndValues.take(2), ['Substitute · Tenor Sax', 'Festival']);
+      expect(labelsAndValues[2], formatFindGigsDateTime(
+        mockService.requests.single,
+        showSavedEventDetails: true,
+      ));
     });
 
     // 7. Role / Instrument contains no Date & Time
@@ -494,7 +492,7 @@ void main() {
       expect(find.text('Jam Session'), findsOneWidget);
     });
 
-    testWidgets('13. Gig details order Description, Payment, and Payment Details', (tester) async {
+    testWidgets('13. Individual Substitute details pair Payment and Payment Details before Description', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -528,8 +526,9 @@ void main() {
       expect(payment, findsOneWidget);
       expect(paymentDetails, findsOneWidget);
       expect(find.text('1,800 SEK'), findsOneWidget);
-      expect(tester.getTopLeft(description).dy, lessThan(tester.getTopLeft(payment).dy));
-      expect(tester.getTopLeft(payment).dy, lessThan(tester.getTopLeft(paymentDetails).dy));
+      expect(tester.getTopLeft(payment).dy, tester.getTopLeft(paymentDetails).dy);
+      expect(tester.getTopLeft(payment).dx, lessThan(tester.getTopLeft(paymentDetails).dx));
+      expect(tester.getTopLeft(paymentDetails).dy, lessThan(tester.getTopLeft(description).dy));
       expect(find.text('Travel and hotel compensated'), findsOneWidget);
     });
 
@@ -562,8 +561,7 @@ void main() {
       expect(find.text(fullDesc), findsOneWidget);
     });
 
-    // 15. Location / Venue uses the standardized label
-    testWidgets('15. Location / Venue uses the standardized label in details and header', (tester) async {
+    testWidgets('15. Venue / Address labels the stored place in details', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -585,7 +583,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.text('Location / Venue'), findsOneWidget);
+      expect(find.text('Venue / Address: Stockholm Cathedral'), findsOneWidget);
     });
 
     // 16. Canonical New Member displays as New Band Member

@@ -2092,6 +2092,65 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
         assert.strictEqual(audience.val(), true);
       });
 
+      it('publishSubRequestGroup keeps explicit unpaid distinct from omitted payment in the recipient feed', async () => {
+        const publish = httpsCallable(functionsUserA, 'publishSubRequestGroup');
+        const cases = [
+          ['compact_paid', { IsPaid: true, PayAmountMinor: 150000, Currency: 'SEK', PayDetails: 'Travel included.' }],
+          ['compact_unpaid', { IsPaid: false }],
+          ['compact_unknown', {}],
+          ['compact_no_currency', { IsPaid: true, PayAmountMinor: 55000 }],
+        ];
+        const result = await publish({
+          requestGroupId: 'grp_compact_recipient',
+          slots: cases.map(([slotId, payment]) => ({
+            slotId,
+            voicePart: 'Bass',
+            requestType: 'Substitute',
+            type: 'direct_invitation',
+            targetUserIds: ['user_b'],
+            ...payment,
+          })),
+        });
+        assert.strictEqual(result.data.success, true);
+
+        const { readFileSync } = require('node:fs');
+        const { join } = require('node:path');
+        const { initializeTestEnvironment, assertFails } = require('@firebase/rules-unit-testing');
+        const rulesEnv = await initializeTestEnvironment({
+          projectId: PROJECT_ID,
+          database: {
+            host: DB_HOST,
+            port: DB_PORT,
+            rules: readFileSync(join(__dirname, '../../database.rules.json'), 'utf8'),
+          },
+        });
+        try {
+          const recipient = rulesEnv.authenticatedContext('user_b').database();
+          const other = rulesEnv.authenticatedContext('user_c').database();
+          const rows = await Promise.all(cases.map(async ([id]) => {
+            const snapshot = await recipient.ref('userSubRequestFeed/user_b/' + id).get();
+            assert(snapshot.exists(), 'Expected a projected row for ' + id);
+            return snapshot.val();
+          }));
+          const [paid, unpaid, unknown, noCurrency] = rows;
+          assert.strictEqual(paid.isPaid, true);
+          assert.strictEqual(paid.payAmountMinor, 150000);
+          assert.strictEqual(paid.currency, 'SEK');
+          assert.strictEqual(paid.payDetails, 'Travel included.');
+          assert.strictEqual(paid.explicitlyUnpaid, undefined);
+          assert.strictEqual(unpaid.isPaid, false);
+          assert.strictEqual(unpaid.explicitlyUnpaid, true);
+          assert.strictEqual(unknown.isPaid, false);
+          assert.strictEqual(unknown.explicitlyUnpaid, undefined);
+          assert.strictEqual(unknown.payDetails, undefined);
+          assert.strictEqual(noCurrency.currency, undefined);
+          await assertFails(other.ref('userSubRequestFeed/user_b/compact_paid').get());
+          await assertFails(recipient.ref('SubRequests/compact_paid').get());
+        } finally {
+          await rulesEnv.cleanup();
+        }
+      });
+
       it('57. publishSubRequestGroup: Favorites-only without targetUserIds restricts to favorites, NEVER leaks to public', async () => {
         await adminDb.ref('users/user_a/Favorites/user_b').set(true);
 

@@ -204,7 +204,18 @@ void main() {
       ],
     } : {
       'kind': 'request',
-      'request': {'id': slot, 'Description': 'Authorized Description', 'Status': 'published'},
+      'request': {
+        'id': slot,
+        'Description': 'Authorized Description',
+        'Status': 'published',
+        'requestType': 'Substitute',
+        'voicePart': 'Bass',
+        'eventType': 'Concert',
+        'isPaid': false,
+        'explicitlyUnpaid': true,
+        'venue': 'QA Studio',
+        'location': 'Testgatan 12, Stockholm',
+      },
     };
     await router.open(id);
     await tester.pumpAndSettle();
@@ -214,6 +225,10 @@ void main() {
     final details = tester.widget<SubRequestDetailsScreen>(find.byType(SubRequestDetailsScreen));
     expect(details.subRequest.id, 'two');
     expect(details.subRequest.description, 'Authorized Description');
+    expect(find.text('Substitute · Bass'), findsOneWidget);
+    expect(find.text('Concert · Unpaid'), findsOneWidget);
+    expect(find.text('Venue / Address: QA Studio · Testgatan 12, Stockholm'), findsOneWidget);
+    expect(find.text('18:00 - 21:00'), findsNothing);
     expect(service.calls.last, ('a', id, 'two', false));
     service.switchTo('b');
     await tester.pump();

@@ -6,6 +6,8 @@ import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
+import '../utils/sub_request_card_helper.dart';
+import '../widgets/compact_recipient_details.dart';
 import '../widgets/open_event_address_button.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
@@ -46,6 +48,8 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
     final appState = Provider.of<AppState>(context);
     final currentUserId = appState.currentUserId;
     final gig = widget.subRequest;
+    final compact =
+        !gig.isNewMember && resolveRequestTypeLabel(gig) == 'Substitute';
     final allowsStreet = !gig.isNewMember &&
         gig.locationPrecision != LocationPrecision.city;
     final venue = allowsStreet ? gig.venue?.trim() ?? '' : '';
@@ -92,7 +96,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  if (!compact) Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Expanded(
@@ -128,7 +132,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  if (!compact) const SizedBox(height: 8),
                   Text(
                     gig.bandName ?? 'Freelance Gig',
                     style: GoogleFonts.inter(
@@ -157,7 +161,18 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                       ),
                     ),
                   ],
-                  if (gig.payDetails != null && gig.payDetails!.trim().isNotEmpty) ...[
+                  if (compact) ...[
+                    const SizedBox(height: 12),
+                    CompactSubstituteDetails(
+                      request: gig,
+                      venue: venue,
+                      location: allowsStreet
+                          ? gig.location ?? gig.city
+                          : gig.city,
+                      allowsStreet: allowsStreet,
+                    ),
+                  ],
+                  if (!compact && gig.payDetails != null && gig.payDetails!.trim().isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Text(
                       'Details',
@@ -179,6 +194,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                 ],
               ),
             ),
+            if (!compact) ...[
             const SizedBox(height: 24),
 
             // Gig Logistics Section
@@ -354,6 +370,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                 ),
               ),
             ),
+            ],
             const SizedBox(height: 40),
 
             // Action Apply Button

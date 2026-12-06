@@ -334,7 +334,7 @@ void main() {
       expect(find.text('$displayedDate · 19.45'), findsOneWidget);
       await tester.tap(find.text(bandName));
       await pumpUiTransitions(tester);
-      expect(detailText(fullAddress), findsOneWidget);
+      expect(detailText('Venue / Address: $fullAddress'), findsOneWidget);
       expect(detailText('$displayedDate · 19.45'), findsOneWidget);
       Navigator.of(tester.element(find.byType(BottomSheet))).pop();
       await pumpUiTransitions(tester);
@@ -408,32 +408,22 @@ void main() {
 
       await tester.tap(address);
       await pumpUiTransitions(tester);
-      final requestType = detailText('Request Type');
-      final fields = tester.widget<Column>(
-        find.ancestor(of: requestType, matching: find.byType(Column)).first,
-      ).children.whereType<Text>().map((text) => text.data).toList();
-      expect(fields.skip(fields.indexOf('Request Type')).take(5), [
-        'Request Type',
-        'Substitute',
-        'Event Type',
-        'Concert',
-        'Role / Instrument',
-      ]);
-      expect(detailText(fullAddress), findsOneWidget);
-      expect(detailText('Venue'), findsOneWidget);
-      expect(detailText('Address'), findsOneWidget);
+      final typeAndRole = detailText('Substitute · Trumpet');
+      final eventType = detailText('Concert');
+      final place = detailText('Venue / Address: Main Stage · $fullAddress');
+      expect(typeAndRole, findsOneWidget);
+      expect(eventType, findsOneWidget);
+      expect(place, findsOneWidget);
       expect(
-        tester.getTopLeft(detailText('Venue')).dy,
-        lessThan(tester.getTopLeft(detailText('Address')).dy),
+        tester.getTopLeft(typeAndRole).dy,
+        lessThan(tester.getTopLeft(eventType).dy),
       );
       final mapLink = find.descendant(
         of: find.byType(BottomSheet),
         matching: find.byType(OpenEventAddressButton),
       );
       expect(tester.widget<OpenEventAddressButton>(mapLink).address, street);
-      expect(detailText('Main Stage'), findsOneWidget);
       expect(detailText('Use the side entrance.'), findsOneWidget);
-      expect(detailText('Trumpet'), findsOneWidget);
       expect(detailText('Festival'), findsNothing);
       expect(detailText('Turistvägen 3, Järvsö'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -455,11 +445,11 @@ void main() {
 
       await tester.tap(find.text('Legacy Band'));
       await pumpUiTransitions(tester);
-      expect(detailText('Request Type'), findsOneWidget);
-      expect(detailText('Role / Instrument'), findsOneWidget);
+      expect(detailText('Substitute'), findsNothing);
+      expect(detailText('Musician'), findsNothing);
       expect(detailText('Event Type'), findsNothing);
       expect(detailText('Date & Time'), findsNothing);
-      expect(detailText('Stockholm, Sweden'), findsOneWidget);
+      expect(detailText('Venue / Address: Stockholm, Sweden'), findsOneWidget);
       expect(detailText('Open in Google Maps'), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -529,7 +519,7 @@ void main() {
       await tester.tap(find.text('Evening Band'));
       await pumpUiTransitions(tester);
       expect(detailText('19.45'), findsOneWidget);
-      expect(detailText('Turistvägen 3, Järvsö'), findsOneWidget);
+      expect(detailText('Venue / Address: Turistvägen 3, Järvsö'), findsOneWidget);
       expect(detailText('15.15–17.00'), findsNothing);
     });
 
@@ -902,21 +892,30 @@ void main() {
       expect(find.text('Event #2'), findsOneWidget);
     });
 
-    testWidgets('7 & 8. Unpaid requests show no badge/text; Paid requests retain amount and Details', (WidgetTester tester) async {
+    testWidgets('7 & 8. Details distinguish unknown, explicitly unpaid and paid requests', (WidgetTester tester) async {
       final mockFirebase = MockFindGigsFirebaseService();
       final tomorrow = DateTime.now().add(const Duration(days: 2));
       final dateStr = "${tomorrow.year}-${tomorrow.month.toString().padLeft(2, '0')}-${tomorrow.day.toString().padLeft(2, '0')}";
 
       mockFirebase.storedRequests = [
         SubRequest(
-          id: 'sub_unpaid',
-          subRequestId: 'sub_unpaid',
+          id: 'sub_unknown',
+          subRequestId: 'sub_unknown',
           bandName: 'Acoustic Jam',
           role: 'Substitute',
           voicePart: 'Flute',
           date: dateStr,
           isPaid: false,
         ),
+        SubRequest.fromJson({
+          'bandName': 'Volunteer Band',
+          'requestType': 'Substitute',
+          'eventType': 'Concert',
+          'voicePart': 'Drums',
+          'date': dateStr,
+          'isPaid': false,
+          'explicitlyUnpaid': true,
+        }, 'sub_unpaid'),
         SubRequest(
           id: 'sub_paid',
           subRequestId: 'sub_paid',
@@ -945,16 +944,29 @@ void main() {
       );
       await pumpUiTransitions(tester);
 
-      // No Unpaid text anywhere
-      expect(find.text('Unpaid'), findsNothing);
-      expect(find.textContaining('Unpaid'), findsNothing);
-
       // Paid badge appears with formatted currency
       expect(find.textContaining('Paid · 3,500 SEK'), findsOneWidget);
 
-      // Open paid gig details
+      await tester.tap(find.text('Acoustic Jam'));
+      await pumpUiTransitions(tester);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.textContaining('Unpaid'), findsNothing);
+      expect(detailText('Payment'), findsNothing);
+      expect(detailText('Payment Details'), findsNothing);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await pumpUiTransitions(tester);
+
+      await tester.tap(find.text('Volunteer Band'));
+      await pumpUiTransitions(tester);
+      expect(detailText('Concert · Unpaid'), findsOneWidget);
+      expect(detailText('Payment'), findsNothing);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await pumpUiTransitions(tester);
+
       await tester.tap(find.text('Paid Band'));
       await pumpUiTransitions(tester);
+      expect(detailText('Paid'), findsOneWidget);
+      expect(detailText('3,500 SEK'), findsOneWidget);
 
       expect(find.text('Payment Details'), findsOneWidget);
       expect(find.text('Dinner and drinks provided'), findsOneWidget);

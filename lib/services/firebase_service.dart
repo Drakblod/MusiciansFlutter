@@ -684,6 +684,20 @@ class FirebaseService {
     return members;
   });
 
+  Future<String?> getOwnBandMusicalRoleAsync(String bandId) =>
+      _forCurrentSession(() async {
+        final uid = currentUserId;
+        if (uid == null || !BandMembershipPolicy.isRealId(bandId)) return null;
+        final path = 'Bands/$bandId/Members_band/$uid';
+        final read = _membershipRead;
+        final value = read != null ? await read(path) : (await _dbRef(path).get()).value;
+        if (value is! Map ||
+            !BandMembershipPolicy.isValidStatus(value['Status'] ?? value['status'])) {
+          return null;
+        }
+        return BandMember.fromJson(value, uid).musicalRole?.trim();
+      });
+
   // ==========================================
   // 5. Substitute Requests
   // ==========================================

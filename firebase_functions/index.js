@@ -893,6 +893,7 @@ function buildSanitizedFeedItem(subRequest) {
 
   const description = (subRequest.Description || subRequest.description || subRequest.Notes || subRequest.notes || '').toString().trim();
   const payDetails = (subRequest.PayDetails || subRequest.payDetails || '').toString().trim() || null;
+  const isPaid = subRequest.IsPaid ?? subRequest.isPaid;
 
   return {
     id: subRequest.SubRequestId || subRequest.subRequestId || subRequest.id || subRequest.slotId || '',
@@ -921,8 +922,11 @@ function buildSanitizedFeedItem(subRequest) {
     locationPrecision: isCityPrecision ? 'city' : (subRequest.LocationPrecision || subRequest.locationPrecision || 'exact'),
     payAmount: subRequest.PayAmount ?? subRequest.payAmount ?? null,
     payAmountMinor: subRequest.PayAmountMinor ?? subRequest.payAmountMinor ?? null,
-    currency: subRequest.Currency || subRequest.currency || 'SEK',
-    isPaid: subRequest.IsPaid ?? subRequest.isPaid ?? false,
+    currency: subRequest.Currency || subRequest.currency || null,
+    isPaid: isPaid ?? false,
+    // Older feed rows defaulted to false even when the request omitted payment.
+    ...(!isNewMember && isPaid === false && subRequest.isPaid !== true
+      ? { explicitlyUnpaid: true } : {}),
     payDetails: payDetails,
     description: description,
     genre: subRequest.Genre || subRequest.genre || '',

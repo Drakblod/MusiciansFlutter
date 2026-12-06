@@ -19,6 +19,7 @@ import 'event_results_page.dart';
 import '../utils/date_parser.dart';
 import '../utils/band_event_presentation.dart';
 import '../widgets/band_event_overview_card.dart';
+import '../widgets/compact_recipient_details.dart';
 
 class _EventScheduleItemModel {
   final int sequenceIndex; // 0 for main, 1..N for attached
@@ -77,6 +78,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
   bool _eventResolved = false;
   StreamSubscription<BandEvent?>? _eventSubscription;
   String? _bandName;
+  String? _ownBandMusicalRole;
   Map<String, UserProfile> _cachedProfiles = {};
   bool _canManageEvent = false;
   bool _isActiveEventMember = false;
@@ -142,6 +144,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       _eventResolved = true;
       _canManageEvent = false;
       _isActiveEventMember = false;
+      _ownBandMusicalRole = null;
       _cachedProfiles = {};
       _linkedSubEvents = [];
       _draftCommentControllers.clear();
@@ -186,7 +189,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
             }
           }
         });
-        if (firstLoad) unawaited(_loadMembersAndProfiles());
+        if (firstLoad) {
+          unawaited(_loadMembersAndProfiles());
+          unawaited(_loadOwnBandMusicalRole(appState, uid, selectedBand));
+        }
       }
     },onError:(_){
       if (mounted) {
@@ -195,6 +201,27 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         });
       }
     });
+  }
+
+  Future<void> _loadOwnBandMusicalRole(
+    AppState appState,
+    String? uid,
+    String? selectedBand,
+  ) async {
+    if (uid == null) return;
+    try {
+      final role =
+          await appState.firebaseService.getOwnBandMusicalRoleAsync(widget.bandId);
+      if (mounted &&
+          _event != null &&
+          appState.currentUserId == uid &&
+          appState.activeBandId == selectedBand &&
+          role != _ownBandMusicalRole) {
+        setState(() => _ownBandMusicalRole = role);
+      }
+    } catch (_) {
+      // The RSVP view can still load without the optional musical role.
+    }
   }
 
   void _syncDraftState(BandEvent event) {
@@ -611,6 +638,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
     final appState = Provider.of<AppState>(context);
     final currentUserId = appState.currentUserId;
+    final ownRole = currentUserId == null ||
+            event.excludedMemberIds.contains(currentUserId)
+        ? null
+        : _ownBandMusicalRole;
     final canRequestOwnSubstitute = !_isAdmin && currentUserId != null &&
         _isActiveEventMember &&
         !event.excludedMemberIds.contains(currentUserId) &&
@@ -722,6 +753,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
             BandEventOverviewCard(
               event: event,
               bandName: _bandName,
+              legacyRoleOrInstrument: hasSchedule ? null : ownRole,
               legacyAddressLink: legacyDetails == null || legacyDetails.address.isEmpty
                   ? null
                   : OpenEventAddressButton.forLocation(address: legacyDetails.address),
@@ -1077,57 +1109,17 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                           ),
                                         ),
                                       ],
-                                      if (eventType != null) ...[
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          eventType,
-                                          style: GoogleFonts.inter(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppTheme.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                      if (item.dateTime.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          item.dateTime,
-                                          style: GoogleFonts.inter(
-                                            fontSize: 11,
-                                            color: AppTheme.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                      if (venueAddress != null) ...[
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          '$bandEventVenueAddressLabel: $venueAddress',
-                                          style: GoogleFonts.inter(
-                                            fontSize: 11,
-                                            color: AppTheme.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                      if (isExpanded && item.address.isNotEmpty)
-                                        OpenEventAddressButton.forLocation(address: item.address),
-                                      if (item.description.trim().isNotEmpty) ...[
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          'Description / Details',
-                                          style: GoogleFonts.inter(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppTheme.textSecondary,
-                                          ),
-                                        ),
-                                        Text(
-                                          item.description,
-                                          style: GoogleFonts.inter(
-                                            fontSize: 11.5,
-                                            color: Colors.white70,
-                                          ),
-                                        ),
-                                      ],
+                                      const SizedBox(height: 4),
+                                      CompactRecipientDetails(
+                                        roleOrInstrument: ownRole,
+                                        eventType: eventType,
+                                        dateTime: item.dateTime,
+                                        venueAddress: venueAddress,
+                                        addressAction: isExpanded && item.address.isNotEmpty
+                                            ? OpenEventAddressButton.forLocation(address: item.address)
+                                            : null,
+                                        description: item.description,
+                                      ),
                                     ],
                                   ),
                                 ),

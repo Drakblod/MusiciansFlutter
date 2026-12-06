@@ -18,6 +18,7 @@ class SubRequest {
   final String? role;
   final String? eventType;
   final String? requestType;
+  final bool hasStoredRequestType;
   final bool isPaid;
   final String? bandName;
   final String? rehearsalDayOfWeek;
@@ -70,6 +71,7 @@ class SubRequest {
     this.role,
     this.eventType,
     this.requestType,
+    this.hasStoredRequestType = true,
     this.isPaid = false,
     this.bandName,
     this.rehearsalDayOfWeek,
@@ -240,11 +242,12 @@ class SubRequest {
     final effectiveMinor = parsedPayAmountMinor ?? (parsedLegacyPayAmount != null ? parsedLegacyPayAmount * 100 : null);
 
     final isNewMember = SubRequest.isNewMemberRecord(json);
+    final rawRequestType =
+        json['RequestType']?.toString() ?? json['requestType']?.toString();
     final String derivedRequestType;
     if (isNewMember) {
       derivedRequestType = 'New Member';
     } else {
-      final rawRequestType = json['RequestType']?.toString() ?? json['requestType']?.toString();
       if (rawRequestType != null && rawRequestType.trim().isNotEmpty) {
         final norm = rawRequestType.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
         if (norm == 'other') {
@@ -283,6 +286,7 @@ class SubRequest {
       role: json['Role']?.toString() ?? json['role']?.toString(),
       eventType: parsedEventType,
       requestType: derivedRequestType,
+      hasStoredRequestType: rawRequestType?.trim().isNotEmpty == true,
       isPaid: json['IsPaid'] == true || json['isPaid'] == true,
       bandName: json['BandName']?.toString() ?? json['bandName']?.toString(),
       rehearsalDayOfWeek: json['RehearsalDayOfWeek']?.toString() ?? json['rehearsalDayOfWeek']?.toString(),
@@ -328,7 +332,7 @@ class SubRequest {
               : int.tryParse(json['EventSequence']?.toString() ?? json['eventSequence']?.toString() ?? '')),
       eventTitle: json['EventTitle']?.toString() ?? json['eventTitle']?.toString(),
       payAmountMinor: effectiveMinor,
-      currency: json['Currency']?.toString() ?? json['currency']?.toString() ?? (json['IsPaid'] == true || json['isPaid'] == true ? 'SEK' : null),
+      currency: json['Currency']?.toString() ?? json['currency']?.toString(),
       payDetails: json['PayDetails']?.toString() ?? json['payDetails']?.toString(),
       extraFields: extra,
     );
@@ -345,6 +349,8 @@ class SubRequest {
     );
     return 'Paid · $formatted';
   }
+
+  bool get isExplicitlyUnpaid => !isPaid && extraFields['explicitlyUnpaid'] == true;
 
   String? get resolvedEventType =>
       eventType ??
@@ -487,6 +493,7 @@ class SubRequest {
       role: role ?? this.role,
       eventType: eventType ?? this.eventType,
       requestType: requestType ?? this.requestType,
+      hasStoredRequestType: requestType != null || hasStoredRequestType,
       isPaid: isPaid ?? this.isPaid,
       bandName: bandName ?? this.bandName,
       rehearsalDayOfWeek: rehearsalDayOfWeek ?? this.rehearsalDayOfWeek,

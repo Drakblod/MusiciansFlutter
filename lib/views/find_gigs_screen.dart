@@ -10,6 +10,7 @@ import '../models/canonical_location.dart';
 import '../widgets/open_event_address_button.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
+import '../widgets/compact_recipient_details.dart';
 import '../config/feature_toggles.dart';
 import '../utils/event_address_map.dart';
 import '../utils/sub_request_card_helper.dart';
@@ -694,6 +695,9 @@ class _FindGigsScreenState extends State<FindGigsScreen>
               showSavedEventDetails: showSavedEventDetails,
             );
             final firstRequest = group.requests.first;
+            final compact = showSavedEventDetails &&
+                group.requests.length == 1 &&
+                presentation.requestType == 'Substitute';
             final allowsStreet = group.requests.every((request) =>
                 !request.isNewMember &&
                 request.locationPrecision != LocationPrecision.city);
@@ -770,6 +774,15 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       ),
                       const SizedBox(height: 16),
 
+                      if (compact) ...[
+                        CompactSubstituteDetails(
+                          request: firstRequest,
+                          venue: venue,
+                          location: location,
+                          allowsStreet: allowsStreet,
+                        ),
+                        const SizedBox(height: 16),
+                      ] else ...[
                       // 2. Request Type
                       Text(
                         'Request Type',
@@ -820,6 +833,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         ),
                       ),
                       const SizedBox(height: 10),
+                      ],
 
                       ...group.requests.expand((req) {
                         final reqId = req.subRequestId ?? req.id ?? '';
@@ -857,15 +871,16 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      resolveSingleRole(req),
-                                      style: GoogleFonts.inter(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
+                                    if (!compact)
+                                      Text(
+                                        resolveSingleRole(req),
+                                        style: GoogleFonts.inter(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
                                     if (req.replacedMemberName != null && req.replacedMemberName!.trim().isNotEmpty) ...[
                                       const SizedBox(height: 2),
                                       Text(
@@ -873,7 +888,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                                         style: GoogleFonts.inter(fontSize: 11, color: Colors.white60),
                                       ),
                                     ],
-                                    if (requestLocation != null &&
+                                    if (!compact && requestLocation != null &&
                                         requestLocation != location) ...[
                                       const SizedBox(height: 2),
                                       Text(
@@ -884,7 +899,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                                         ),
                                       ),
                                     ],
-                                    if (requestVenue.isNotEmpty && requestVenue != venue)
+                                    if (!compact && requestVenue.isNotEmpty && requestVenue != venue)
                                       Text('Venue: $requestVenue', style: GoogleFonts.inter(
                                         fontSize: 12, color: AppTheme.textSecondary,
                                       )),
@@ -1068,7 +1083,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         paymentSection(paymentText),
 
                       // 5. Date & Time (omit for New Band Member or if missing)
-                      if (presentation.requestType != 'New Band Member' && presentation.formattedDateTime != null && presentation.formattedDateTime!.trim().isNotEmpty) ...[
+                      if (!compact && presentation.requestType != 'New Band Member' && presentation.formattedDateTime != null && presentation.formattedDateTime!.trim().isNotEmpty) ...[
                         Text(
                           'Date & Time',
                           style: GoogleFonts.outfit(
@@ -1089,7 +1104,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       ],
 
                       // 6. Venue and address (clean omission if missing)
-                      if (venue.isNotEmpty) ...[
+                      if (!compact && venue.isNotEmpty) ...[
                         Text('Venue', style: GoogleFonts.outfit(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -1100,7 +1115,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         )),
                         const SizedBox(height: 16),
                       ],
-                      if (location != null) ...[
+                      if (!compact && location != null) ...[
                         Text(
                           venue.isEmpty ? 'Location / Venue' : 'Address',
                           style: GoogleFonts.outfit(
@@ -1128,7 +1143,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       ],
 
                       // 7. Description / Details (clean omission if missing)
-                      if (presentation.description != null && presentation.description!.trim().isNotEmpty) ...[
+                      if (!compact && presentation.description != null && presentation.description!.trim().isNotEmpty) ...[
                         Text(
                           'Description / Details',
                           style: GoogleFonts.outfit(
@@ -1149,11 +1164,11 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                         const SizedBox(height: 16),
                       ],
 
-                      if (showSavedEventDetails && paymentText != null)
+                      if (!compact && showSavedEventDetails && paymentText != null)
                         paymentSection(paymentText),
 
                       // Payment Details, when present.
-                      if (presentation.payDetails != null && presentation.payDetails!.trim().isNotEmpty) ...[
+                      if (!compact && presentation.payDetails != null && presentation.payDetails!.trim().isNotEmpty) ...[
                         Text(
                           'Payment Details',
                           style: GoogleFonts.outfit(
