@@ -10,6 +10,7 @@ import '../widgets/custom_top_bar.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/audio_snippet_player.dart';
 import '../widgets/secondary_skills_badge.dart';
+import '../widgets/collapsible_genre_list.dart';
 
 class MusicianProfileScreen extends StatefulWidget {
   final UserProfile musician;
@@ -440,33 +441,9 @@ class _MusicianProfileScreenState extends State<MusicianProfileScreen> {
                   ),
                   const SizedBox(height: 8),
                   if (widget.musician.genres.isNotEmpty)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: widget.musician.genres.map((genre) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.cardBackground,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: AppTheme.primaryAccent.withValues(alpha: 0.4),
-                              width: 1,
-                            ),
-                          ),
-                          child: Text(
-                            genre,
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              color: Colors.white,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        );
-                      }).toList(),
+                    CollapsibleGenreList(
+                      key: ValueKey(widget.musician.userId),
+                      genres: widget.musician.genres,
                     )
                   else
                     Text(

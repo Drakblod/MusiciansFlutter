@@ -12,6 +12,7 @@ import '../widgets/animated_tap_detector.dart';
 import '../widgets/searchable_category_multi_select_sheet.dart';
 import '../data/skills_taxonomy.dart';
 import '../widgets/secondary_skills_badge.dart';
+import '../widgets/collapsible_genre_list.dart';
 
 class BrowseMusiciansScreen extends StatefulWidget {
   final bool favoritesOnly;
@@ -727,26 +728,10 @@ class _BrowseMusiciansScreenState extends State<BrowseMusiciansScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: user.genres.map((genre) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF1E1A3A),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              genre,
-                              style: GoogleFonts.inter(
-                                fontSize: 10,
-                                color: AppTheme.secondaryAccent,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          );
-                        }).toList(),
+                      CollapsibleGenreList(
+                        key: ValueKey(user.userId),
+                        genres: user.genres,
+                        compact: true,
                       ),
                     ],
                   ),

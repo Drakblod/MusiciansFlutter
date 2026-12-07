@@ -53,6 +53,37 @@ void main() {
     await Firebase.initializeApp();
   });
 
+  for (final own in [true, false]) {
+    testWidgets('Genre preview expands and collapses on a narrow ${own ? 'own' : 'public'} profile', (tester) async {
+      tester.view.physicalSize = const Size(430, 920);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const long = 'Very long acoustic progressive improvised chamber and orchestral folk jazz';
+      final musician = UserProfile(userId: 'genre-member', displayName: 'Genre member',
+        genres: [long, 'Jazz', 'Soul', 'Bebop', 'Electronic']);
+      final state = MockAppStateForProfile(user: musician);
+      addTearDown(state.dispose);
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: MaterialApp(home: own
+            ? const ProfileTabScreen()
+            : MusicianProfileScreen(musician: musician)),
+      ));
+      await pumpUiTransitions(tester);
+      expect(find.text('Electronic'), findsNothing);
+      await tester.ensureVisible(find.text('Show all (5)'));
+      await tester.tap(find.text('Show all (5)'));
+      await pumpUiTransitions(tester);
+      expect(find.text('Electronic'), findsOneWidget);
+      expect(tester.widget<Text>(find.text(long)).maxLines, isNull);
+      await tester.ensureVisible(find.text('Show less'));
+      await tester.tap(find.text('Show less'));
+      await pumpUiTransitions(tester);
+      expect(find.text('Electronic'), findsNothing);
+    });
+  }
+
   group('PROFILES-01 — MusicianProfileScreen', () {
     testWidgets('Displays PRIMARY SKILL/TALENT (singular) and not plural variant', (tester) async {
       final musician = UserProfile(

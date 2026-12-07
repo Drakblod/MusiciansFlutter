@@ -410,6 +410,35 @@ void main() {
       await unmount(tester);
     },
   );
+  testWidgets('Browse expands long musician genres at 320px and leaves short lists visible', (tester) async {
+    tester.view.physicalSize = const Size(320, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final state = CatalogueState();
+    const long = 'Very long acoustic progressive improvised chamber and orchestral folk jazz';
+    state.catalogue.users = {
+      'long': {'DisplayName': 'Long list', 'Genres': [long, 'Jazz', 'Soul', 'Folk', 'Disco']},
+      'short': {'DisplayName': 'Short list', 'Genres': ['Blues', 'Pop', 'Rock']},
+    };
+    await mount(tester, state, const BrowseMusiciansScreen());
+    expect(find.text('Blues'), findsOneWidget);
+    expect(find.text('Pop'), findsOneWidget);
+    expect(find.text('Rock'), findsOneWidget);
+    expect(find.text('Disco'), findsNothing);
+    await tester.ensureVisible(find.text('Show all (5)'));
+    await tester.tap(find.text('Show all (5)'));
+    await authority.pump(tester);
+    expect(find.text('Disco'), findsOneWidget);
+    expect(tester.widget<Text>(find.text(long)).maxLines, isNull);
+    await tester.ensureVisible(find.text('Show less'));
+    await tester.tap(find.text('Show less'));
+    await authority.pump(tester);
+    expect(find.text('Disco'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await unmount(tester);
+  });
+
   testWidgets('Browse 320px keeps full-band count and has no overflow', (
     tester,
   ) async {

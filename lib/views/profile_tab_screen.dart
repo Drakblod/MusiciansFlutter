@@ -11,6 +11,7 @@ import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/audio_snippet_player.dart';
 import '../widgets/secondary_skills_badge.dart';
+import '../widgets/collapsible_genre_list.dart';
 import 'edit_band_info_screen.dart';
 
 class ProfileTabScreen extends StatefulWidget {
@@ -472,27 +473,9 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
           ),
           const SizedBox(height: 8),
           if (user.genres.isNotEmpty)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: user.genres.map((genre) {
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBackground,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTheme.primaryAccent.withValues(alpha: 0.4), width: 1),
-                  ),
-                  child: Text(
-                    genre,
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                );
-              }).toList(),
+            CollapsibleGenreList(
+              key: ValueKey(user.userId),
+              genres: user.genres,
             )
           else
             Text(
