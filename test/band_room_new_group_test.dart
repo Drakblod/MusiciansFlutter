@@ -261,6 +261,21 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('Files explains the sharing audience above the upload button', (tester) async {
+    await mount(tester, GroupService());
+    await tester.tap(find.text('Files'));
+    await pumpUiTransitions(tester);
+
+    final notice = find.text(
+      'Only upload files you have permission to share. '
+      'Files are shared with band members who have access to Band Room.',
+    );
+    final upload = find.text('Upload a File');
+    expect(notice, findsOneWidget);
+    expect(upload, findsOneWidget);
+    expect(tester.getBottomLeft(notice).dy, lessThan(tester.getTopLeft(upload).dy));
+  });
+
   testWidgets('Members menu opens Create New Group in the current band', (tester) async {
     final service = GroupService();
     await mount(tester, service);

@@ -1598,8 +1598,19 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
             ],
           ),
         ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: Text(
+              'Only upload files you have permission to share. '
+              'Files are shared with band members who have access to Band Room.',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ),
+        ),
         Padding(
-          padding: const EdgeInsets.all(16.0),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: AnimatedTapDetector(
             onTap: () => _pickAndUploadBandFile(bandId),
             child: Container(
