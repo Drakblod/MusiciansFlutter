@@ -17,6 +17,7 @@ import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
 import 'package:musicians_flutter/views/find_gigs_screen.dart';
 import 'package:musicians_flutter/widgets/open_event_address_button.dart';
+import 'package:musicians_flutter/widgets/show_sub_request_on_map_button.dart';
 
 class MockFindGigsFirebaseService extends FirebaseService {
   List<SubRequest> storedRequests = [];
@@ -423,6 +424,11 @@ void main() {
         matching: find.byType(OpenEventAddressButton),
       );
       expect(tester.widget<OpenEventAddressButton>(mapLink).address, street);
+      final pinAction = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(ShowSubRequestOnMapButton),
+      );
+      expect(tester.widget<ShowSubRequestOnMapButton>(pinAction).request.subRequestId, 'selected');
       expect(detailText('Use the side entrance.'), findsOneWidget);
       expect(detailText('Festival'), findsNothing);
       expect(detailText('Turistvägen 3, Järvsö'), findsNothing);

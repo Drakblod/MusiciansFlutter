@@ -11,6 +11,7 @@ import '../widgets/open_event_address_button.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/compact_recipient_details.dart';
+import '../widgets/show_sub_request_on_map_button.dart';
 import '../config/feature_toggles.dart';
 import '../utils/event_address_map.dart';
 import '../utils/sub_request_card_helper.dart';
@@ -1074,6 +1075,8 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                             const SizedBox(height: 8),
                           ],
                           positionCard,
+                          if (showSavedEventDetails)
+                            ShowSubRequestOnMapButton(request: req),
                         ];
                       }),
                       const SizedBox(height: 16),

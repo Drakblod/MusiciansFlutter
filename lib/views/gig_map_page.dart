@@ -32,6 +32,7 @@ import '../widgets/searchable_category_multi_select_sheet.dart';
 import '../utils/map_crosshair_targeting.dart';
 import '../utils/map_event_activity_helper.dart';
 import '../utils/map_view_unified_feed_helper.dart';
+import '../utils/sub_request_map_target.dart';
 import '../widgets/map_pin_details_card.dart';
 import '../models/live_broadcast.dart';
 import '../services/live_broadcast_service.dart';
@@ -463,6 +464,7 @@ class MapEventTypeHelper {
 
 
 class GigMapPage extends StatefulWidget {
+  final SubRequestMapTarget? requestTarget;
   final ILiveBroadcastService? liveBroadcastService;
   final LiveKitAudioController? liveKitAudioController;
   final MockRehearsalAudioController? mockRehearsalAudioController;
@@ -472,6 +474,7 @@ class GigMapPage extends StatefulWidget {
     this.liveBroadcastService,
     this.liveKitAudioController,
     this.mockRehearsalAudioController,
+    this.requestTarget,
   });
 
   @visibleForTesting
@@ -485,7 +488,47 @@ class GigMapPage extends StatefulWidget {
   }
 
   @override
-  State<GigMapPage> createState() => GigMapPageState();
+  State<GigMapPage> createState() =>
+      requestTarget == null ? GigMapPageState() : _RequestMapState();
+}
+
+class _RequestMapState extends State<GigMapPage> {
+  @override
+  Widget build(BuildContext context) {
+    final request = widget.requestTarget!;
+    final position = LatLng(request.latitude, request.longitude);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Map View')),
+      body: Column(
+        children: [
+          if (request.approximate)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('Approximate city location'),
+            ),
+          Expanded(
+            child: GoogleMap(
+              initialCameraPosition: CameraPosition(
+                target: position,
+                zoom: request.approximate ? 10 : 16,
+              ),
+              markers: {
+                Marker(
+                  markerId: MarkerId(request.id),
+                  position: position,
+                  infoWindow: InfoWindow(
+                    title: request.approximate ? 'Approximate location' : 'Request location',
+                  ),
+                ),
+              },
+              myLocationButtonEnabled: false,
+              mapToolbarEnabled: false,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, RouteAware {

@@ -32,6 +32,7 @@ import 'views/sub_request_response_details_screen.dart';
 import 'views/receipt_screen.dart';
 import 'views/producer_search_screen.dart';
 import 'views/gig_map_page.dart';
+import 'utils/sub_request_map_target.dart';
 import 'views/sub_request_details_screen.dart';
 import 'views/marketplace_page.dart';
 import 'views/create_listing_page.dart';
@@ -109,6 +110,13 @@ class MyApp extends StatelessWidget {
         name == '/live-broadcast' ||
         (name?.startsWith('/live-broadcast/') ?? false);
     if (!isMap && !isLive) return null;
+    final target = settings.arguments;
+    if (isMap && target is SubRequestMapTarget) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => GigMapPage(requestTarget: target),
+      );
+    }
 
     final enabled = FeatureToggles.enableMapView &&
         (isMap || FeatureFlags.enableRealLiveBroadcasts);

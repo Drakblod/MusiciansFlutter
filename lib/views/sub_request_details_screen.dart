@@ -8,6 +8,7 @@ import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../widgets/compact_recipient_details.dart';
+import '../widgets/show_sub_request_on_map_button.dart';
 import '../widgets/open_event_address_button.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
@@ -373,6 +374,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
             ],
             const SizedBox(height: 40),
 
+            ShowSubRequestOnMapButton(request: gig),
             // Action Apply Button
             _isApplying
                 ? const Center(
