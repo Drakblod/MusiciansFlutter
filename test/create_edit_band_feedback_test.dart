@@ -710,7 +710,7 @@ void main() {
       expect(rehearsalLocFinder, findsOneWidget);
       expect(scheduleFinder, findsOneWidget);
       expect(mapViewFinder,
-          FeatureToggles.enableMapView ? findsOneWidget : findsNothing);
+          FeatureToggles.enableMapAuthoringInForms ? findsOneWidget : findsNothing);
       expect(find.byType(SpinningGlobeIcon),
           FeatureToggles.enableMapView && FeatureToggles.showMapInTopBar
               ? findsOneWidget
@@ -720,14 +720,14 @@ void main() {
       final scheduleY = tester.getTopLeft(scheduleFinder).dy;
 
       expect(rehearsalLocY, lessThan(scheduleY), reason: 'Rehearsal Location must be above Schedule');
-      if (FeatureToggles.enableMapView) {
+      if (FeatureToggles.enableMapAuthoringInForms) {
         final mapViewY = tester.getTopLeft(mapViewFinder).dy;
         expect(scheduleY, lessThan(mapViewY),
             reason: 'Schedule must be above Map View location');
       }
     });
 
-    testWidgets('8. Both band forms show the exact disclaimer only when Map View is enabled', (tester) async {
+    testWidgets('8. Both band forms show the disclaimer only when map authoring is enabled', (tester) async {
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -741,7 +741,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       final disclaimerMatcher =
-          FeatureToggles.enableMapView ? findsOneWidget : findsNothing;
+          FeatureToggles.enableMapAuthoringInForms ? findsOneWidget : findsNothing;
       expect(find.text(expectedHeading), disclaimerMatcher);
       expect(find.text(expectedBody), disclaimerMatcher);
 

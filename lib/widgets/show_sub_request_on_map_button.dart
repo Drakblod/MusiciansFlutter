@@ -19,7 +19,9 @@ class ShowSubRequestOnMapButton extends StatelessWidget {
               context: context,
               builder: (context) => AlertDialog(
                 title: const Text('Map location unavailable'),
-                content: const Text('This request has no location that can be shown on the map.'),
+                content: const Text(
+                  'An exact location is unavailable because this request has no verified coordinates.',
+                ),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(context),

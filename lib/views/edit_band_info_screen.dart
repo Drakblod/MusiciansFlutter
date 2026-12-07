@@ -273,7 +273,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
         location: _cityLocation?.label,
         publicLocation: _cityLocation,
         rehearsalLocation: _rehearsalLocationController.text.trim(),
-        address: FeatureToggles.enableMapView
+        address: FeatureToggles.enableMapAuthoringInForms
             ? _mapViewLocationController.text.trim()
             : widget.band.address,
         rehearsalDayOfWeek: _hasRegularRehearsal ? _rehearsalDay : null,
@@ -1549,7 +1549,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
               ],
               const SizedBox(height: 20),
 
-              if (FeatureToggles.enableMapView) ...[
+              if (FeatureToggles.enableMapAuthoringInForms) ...[
                 // Map View Location (if other than Rehearsal Location)
                 Text.rich(
                   TextSpan(

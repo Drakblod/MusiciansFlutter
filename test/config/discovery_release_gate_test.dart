@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:musicians_flutter/config/feature_toggles.dart';
 import 'package:musicians_flutter/main.dart';
 import 'package:musicians_flutter/views/gig_map_page.dart';
 
 void main() {
-  const mapEnabled = bool.fromEnvironment('ENABLE_MAP_VIEW');
+  const mapEnabled = bool.fromEnvironment('ENABLE_MAP_VIEW', defaultValue: true);
   const liveEnabled = bool.fromEnvironment('ENABLE_LIVE_BROADCASTS');
+
+  test('Map View availability does not opt forms into map authoring', () {
+    const formAuthoring = bool.fromEnvironment('ENABLE_MAP_AUTHORING_IN_FORMS');
+    expect(FeatureToggles.enableMapAuthoringInForms, mapEnabled && formAuthoring);
+  });
 
   for (final path in ['/gig-map', '/live', '/go-live', '/live-broadcast/old-id']) {
     testWidgets('$path resolves through the discovery availability gate',

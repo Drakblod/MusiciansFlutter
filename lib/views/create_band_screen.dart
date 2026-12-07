@@ -934,7 +934,7 @@ class _CreateBandScreenState extends State<CreateBandScreen> {
               ],
               const SizedBox(height: 20),
 
-              if (FeatureToggles.enableMapView) ...[
+              if (FeatureToggles.enableMapAuthoringInForms) ...[
                 // Map View Location (if other than Rehearsal Location)
                 Text.rich(
                   TextSpan(

@@ -1102,7 +1102,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   CanonicalLocation? _substituteLocation(EventStaffingSection section) {
     final address = section.locationController.text.trim();
     final selected = section.canonicalLocation;
-    if (!FeatureToggles.enableMapView) {
+    if (!FeatureToggles.enableMapAuthoringInForms) {
       if (address.isEmpty) return null;
       return CanonicalLocation.unresolved(address);
     }
@@ -1231,11 +1231,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
         final rawInputLoc = section.locationController.text.trim();
         final canonLoc = _substituteLocation(section);
-        if (!FeatureToggles.enableMapView && canonLoc == null) {
+        if (!FeatureToggles.enableMapAuthoringInForms && canonLoc == null) {
           _showMissingGigAddress();
           return;
         }
-        if (canonLoc == null || (FeatureToggles.enableMapView &&
+        if (canonLoc == null || (FeatureToggles.enableMapAuthoringInForms &&
             (!canonLoc.hasValidCoordinates || canonLoc.precision == LocationPrecision.city))) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -2299,7 +2299,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                         ? FloatingLabelBehavior.always
                         : FloatingLabelBehavior.auto,
                     helperText: isSubstitute ? null : 'Street No. Required',
-                    addressTextOnly: !FeatureToggles.enableMapView,
+                    addressTextOnly: !FeatureToggles.enableMapAuthoringInForms,
                   ),
                   EventAddressFieldLink(controller: section.locationController),
                   const SizedBox(height: 14),
@@ -3790,7 +3790,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
           ? sec.descriptionController.text.trim()
           : _messageController.text.trim();
       final enteredLocation = sec?.locationController.text.trim() ?? '';
-      if (!FeatureToggles.enableMapView && enteredLocation.isEmpty) {
+      if (!FeatureToggles.enableMapAuthoringInForms && enteredLocation.isEmpty) {
         _showMissingGigAddress();
         return;
       }
@@ -3799,7 +3799,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
           : (_locationController.text.trim().isNotEmpty
               ? _locationController.text.trim()
               : (profile?.location ?? 'Stockholm, Sweden'));
-      final oCanon = FeatureToggles.enableMapView
+      final oCanon = FeatureToggles.enableMapAuthoringInForms
           ? sec?.canonicalLocation ?? _otherCanonicalLocation
           : CanonicalLocation.unresolved(locStr);
       double? oLat = oCanon?.latitude;
@@ -3807,7 +3807,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       LocationPrecision? oPrec = oCanon?.hasValidCoordinates == true ? oCanon?.precision : null;
       String? oPlaceId = oCanon?.placeId;
       LocationResolutionStatus? oStatus = oCanon?.status;
-      if (FeatureToggles.enableMapView && oLat == null && locStr.isNotEmpty) {
+      if (FeatureToggles.enableMapAuthoringInForms && oLat == null && locStr.isNotEmpty) {
         final resolved = LocationService.resolveKnownCity(locStr);
         if (resolved != null) {
           oLat = resolved.latitude;
@@ -3817,12 +3817,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
           oStatus = resolved.status;
         }
       }
-      if (FeatureToggles.enableMapView && oLat == null && sec != null && sec.event.latitude != null && sec.event.longitude != null) {
+      if (FeatureToggles.enableMapAuthoringInForms && oLat == null && sec != null && sec.event.latitude != null && sec.event.longitude != null) {
         oLat = sec.event.latitude;
         oLng = sec.event.longitude;
         oPrec = LocationPrecision.exact;
       }
-      if (FeatureToggles.enableMapView && (oLat == null || oLng == null)) {
+      if (FeatureToggles.enableMapAuthoringInForms && (oLat == null || oLng == null)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Please confirm a valid location with coordinates before publishing.'),

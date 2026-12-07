@@ -55,21 +55,8 @@ void main() {
     testWidgets('an unmatched location is explained without opening the map [$address]', (tester) async {
       await openMap(tester, SubRequest(id: 'missing', location: address));
       expect(find.text('Map location unavailable'), findsOneWidget);
+      expect(find.textContaining('An exact location is unavailable'), findsOneWidget);
       expect(find.byType(GoogleMap), findsNothing);
     });
   }
-
-  testWidgets('the general Map View route remains behind its feature flag', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      onGenerateRoute: MyApp.buildDiscoveryRoute,
-      home: Builder(builder: (context) => TextButton(
-        onPressed: () => Navigator.pushNamed(context, '/gig-map'),
-        child: const Text('Open'),
-      )),
-    ));
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    expect(find.text('Map View currently unavailable.'), findsOneWidget);
-    expect(find.byType(GoogleMap), findsNothing);
-  });
 }

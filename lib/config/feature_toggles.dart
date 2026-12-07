@@ -4,8 +4,12 @@ class FeatureToggles {
   // Set to 'false' to instantly rollback the experimental dynamic home view design
   static const bool useExperimentalHomeView = true;
 
-  // Map View is off in the default release build.
-  static const bool enableMapView = bool.fromEnvironment('ENABLE_MAP_VIEW');
+  static const bool enableMapView =
+      bool.fromEnvironment('ENABLE_MAP_VIEW', defaultValue: true);
+
+  // Opening Map View does not change location inputs or publishing requirements.
+  static const bool enableMapAuthoringInForms =
+      enableMapView && bool.fromEnvironment('ENABLE_MAP_AUTHORING_IN_FORMS');
 
   // When Map View is enabled, this selects the top bar or Find Gigs entry.
   static const bool showMapInTopBar = true;

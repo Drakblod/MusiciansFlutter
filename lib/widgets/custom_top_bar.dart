@@ -93,24 +93,16 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   Widget _buildMapGlobe(BuildContext context) {
-    return AnimatedTapDetector(
-      onTap: () {
-        if (ModalRoute.of(context)?.settings.name == '/gig-map') {
-          return;
-        }
+    return IconButton(
+      tooltip: 'Map View',
+      onPressed: () {
+        if (ModalRoute.of(context)?.settings.name == '/gig-map') return;
         Navigator.pushNamed(context, '/gig-map');
       },
-      child: Center(
-        child: SizedBox(
-          width: 26,
-          height: 26,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              const SpinningGlobeIcon(),
-            ],
-          ),
-        ),
+      icon: const SizedBox(
+        width: 26,
+        height: 26,
+        child: SpinningGlobeIcon(),
       ),
     );
   }
