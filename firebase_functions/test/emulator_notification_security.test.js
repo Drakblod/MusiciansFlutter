@@ -650,6 +650,51 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       });
     });
 
+    it('clears only the confirmed account feed across types, keeps sources and suppresses retries', async () => {
+      const owner = await client();
+      const other = await client();
+      const conversationId = 'clear-message-' + suffix;
+      const subRequestId = 'clear-request-' + suffix;
+      const conversation = { participants: { [owner.uid]: true, [other.uid]: true },
+        messages: { message: { text: 'Still available' } } };
+      const request = { Status: 'published', RequestType: 'Substitute', BandName: 'Test band' };
+      const sources = {
+        ['conversations/' + conversationId]: conversation,
+        ['SubRequests/' + subRequestId]: request,
+      };
+      await db.ref().update({
+        ...sources,
+        ['userConversations/' + owner.uid + '/' + conversationId]: { otherUserId: other.uid },
+        ['userConversations/' + other.uid + '/' + conversationId]: { otherUserId: owner.uid },
+        ['publicSubRequests/' + subRequestId]: { id: subRequestId },
+      });
+      const messaging = { send: async () => assert.fail('Unexpected push') };
+      const publish = (recipient, type, key, route) =>
+        delivery.publish(db, messaging, recipient.uid, type, key, route, { suppressPush: true });
+      const { id: read } = await publish(owner, 'direct_message', 'clear-read', { conversationId });
+      const { id: unread } = await publish(owner, 'sub_request_invite', 'clear-unread', { subRequestId });
+      const { id: otherId } = await publish(other, 'direct_message', 'clear-other', { conversationId });
+      await owner.call('markNotificationRead', { notificationId: read });
+      assert.deepEqual((await owner.call('listNotificationFeed')).map(row => row.id).sort(), [read, unread].sort());
+      await assert.rejects(() => owner.call('clearNotificationFeed', { accountUid: other.uid }),
+        error => error.code === 'functions/permission-denied');
+      const signalPath = 'notificationFeedSignals/' + owner.uid;
+      const previousSignal = await get(db, signalPath);
+      assert.equal((await owner.call('clearNotificationFeed')).success, true);
+      assert.notEqual(await get(db, signalPath), previousSignal);
+      assert.deepEqual(await owner.call('listNotificationFeed'), []);
+      assert.deepEqual((await other.call('listNotificationFeed')).map(row => row.id), [otherId]);
+      await assert.rejects(() => owner.call('resolveNotification', { notificationId: unread }), notFound);
+      for (const [source, value] of Object.entries(sources)) {
+        assert.deepEqual(await get(db, source), value);
+      }
+      assert.equal((await publish(owner, 'direct_message', 'clear-read', { conversationId })).duplicate, true);
+      assert.deepEqual(await owner.call('listNotificationFeed'), []);
+      assert.equal((await owner.call('clearNotificationFeed')).success, true);
+      const { id: next } = await publish(owner, 'direct_message', 'clear-new', { conversationId });
+      assert.deepEqual((await owner.call('listNotificationFeed')).map(row => [row.id, row.isRead]), [[next, false]]);
+    });
+
     it('publishes Band Room messages only to currently authorized recipients and denies a stale route', async () => {
       const band = `room_${suffix}`, messageId = `message_${suffix}`;
       const room = `bandconversations/${band}`;

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/app_notification.dart';
 import '../providers/app_state.dart';
+import '../services/firebase_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
@@ -175,6 +177,10 @@ class NotificationPanelContent extends StatefulWidget {
 
 class _NotificationPanelContentState extends State<NotificationPanelContent> {
   bool _isMarkingAll = false;
+  bool _isClearing = false;
+  String? _feedUid;
+  FirebaseService? _feedService;
+  Stream<List<AppNotification>>? _feed;
 
   Future<void> _handleNotificationTap(
     BuildContext context,
@@ -191,7 +197,7 @@ class _NotificationPanelContentState extends State<NotificationPanelContent> {
   }
 
   Future<void> _markAllAsRead(AppState appState) async {
-    if (_isMarkingAll) return;
+    if (_isMarkingAll || _isClearing) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isMarkingAll = true);
     try {
@@ -220,13 +226,60 @@ class _NotificationPanelContentState extends State<NotificationPanelContent> {
     }
   }
 
+  Future<void> _clearAll(AppState appState) async {
+    final uid = appState.currentUserId;
+    if (uid == null || _isClearing || _isMarkingAll) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isClearing = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Clear all notifications?'),
+          content: const Text(
+            'This clears all read and unread notifications in every category. '
+            'Your events, requests and messages stay in place.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Clear all'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted || appState.currentUserId != uid) return;
+      await appState.firebaseService.clearNotificationFeedAsync(uid);
+      if (mounted && appState.currentUserId == uid && messenger.mounted) {
+        messenger.showSnackBar(const SnackBar(content: Text('Notifications cleared.')));
+      }
+    } catch (_) {
+      if (mounted && appState.currentUserId == uid && messenger.mounted) {
+        messenger.showSnackBar(const SnackBar(content: Text('Could not clear notifications. Try again.')));
+      }
+    } finally {
+      if (mounted) setState(() => _isClearing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = Provider.of<AppState>(context);
     final uid = appState.currentUserId;
+    final service = appState.firebaseService;
+    if (_feedUid != uid || _feedService != service || _feed == null) {
+      _feedUid = uid;
+      _feedService = service;
+      _feed = service.subscribeToUserNotifications(uid);
+    }
 
     return StreamBuilder<List<AppNotification>>(
-      stream: appState.firebaseService.subscribeToUserNotifications(uid),
+      key: ValueKey(uid),
+      stream: _feed,
       builder: (context, snapshot) {
         final notifications = snapshot.data ?? [];
         final unreadCount = notifications.where((n) => !n.isRead).length;
@@ -236,8 +289,10 @@ class _NotificationPanelContentState extends State<NotificationPanelContent> {
           isLoading: snapshot.connectionState == ConnectionState.waiting && notifications.isEmpty,
           unreadCount: unreadCount,
           isMarkingAll: _isMarkingAll,
+          isClearing: _isClearing,
           onClose: widget.onClose,
           onMarkAllRead: () => _markAllAsRead(appState),
+          onClearAll: uid == null ? null : () => _clearAll(appState),
           onNotificationTap: (notification) => _handleNotificationTap(context, appState, notification),
         );
       },
@@ -251,8 +306,10 @@ class NotificationCenterView extends StatefulWidget {
   final bool isLoading;
   final int unreadCount;
   final bool isMarkingAll;
+  final bool isClearing;
   final VoidCallback? onClose;
   final VoidCallback onMarkAllRead;
+  final VoidCallback? onClearAll;
   final void Function(AppNotification notification) onNotificationTap;
 
   const NotificationCenterView({
@@ -261,8 +318,10 @@ class NotificationCenterView extends StatefulWidget {
     this.isLoading = false,
     required this.unreadCount,
     this.isMarkingAll = false,
+    this.isClearing = false,
     this.onClose,
     required this.onMarkAllRead,
+    this.onClearAll,
     required this.onNotificationTap,
   });
 
@@ -404,7 +463,9 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
               if (widget.unreadCount > 0) ...[
                 const SizedBox(width: 8),
                 AnimatedTapDetector(
-                  onTap: widget.isMarkingAll ? () {} : widget.onMarkAllRead,
+                  onTap: widget.isMarkingAll || widget.isClearing
+                      ? () {}
+                      : widget.onMarkAllRead,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
@@ -456,6 +517,20 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
             ],
           ),
         ),
+
+        if (widget.notifications.isNotEmpty && widget.onClearAll != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: TextButton(
+                onPressed: widget.isClearing || widget.isMarkingAll
+                    ? null
+                    : widget.onClearAll,
+                child: Text(widget.isClearing ? 'Clearing…' : 'Clear all'),
+              ),
+            ),
+          ),
 
         // Category Filter / Shortcut Pills
         SingleChildScrollView(
@@ -643,6 +718,7 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                   Row(
                     children: [
                       Expanded(
+                        flex: 2,
                         child: Text(
                           item.title,
                           style: GoogleFonts.outfit(
@@ -655,11 +731,15 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        _formatTimestamp(item.createdAt),
-                        style: GoogleFonts.inter(
-                          color: isUnread ? AppTheme.textSecondary : AppTheme.textSecondary.withValues(alpha: 0.7),
-                          fontSize: 11,
+                      Flexible(
+                        child: Text(
+                          _formatTimestamp(item.createdAt),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            color: isUnread ? AppTheme.textSecondary : AppTheme.textSecondary.withValues(alpha: 0.7),
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     ],

@@ -4013,6 +4013,14 @@ exports.markNotificationRead = onCall({ region: 'europe-west1' }, async request 
 exports.markAllNotificationsRead = onCall({ region: 'europe-west1' }, request =>
   notificationAccess.markRead(admin.database(), notificationUid(request), () => true));
 
+exports.clearNotificationFeed = onCall({ region: 'europe-west1' }, request => {
+  const uid = notificationUid(request);
+  if (request.data?.accountUid !== uid) {
+    throw new HttpsError('permission-denied', 'Your account changed.');
+  }
+  return notificationAccess.clearFeed(admin.database(), uid);
+});
+
 exports.markFeatureNotificationsRead = onCall({ region: 'europe-west1' }, request => {
   const uid = notificationUid(request);
   const rawFeature = request.data?.featureId;

@@ -1959,6 +1959,13 @@ class FirebaseService {
     await _functions.httpsCallable('markAllNotificationsRead').call();
   }
 
+  Future<void> clearNotificationFeedAsync(String userId) async {
+    if (userId != currentUserId) throw const PrivateDataAccessException();
+    await _forCurrentSession(() async {
+      await _functions.httpsCallable('clearNotificationFeed').call({'accountUid': userId});
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getActiveConversationsAsync() =>
       _getConversationThreads();
 

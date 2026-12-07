@@ -23,11 +23,14 @@ class MockNotificationFirebaseService extends FirebaseService {
 
   final List<String> markedReadIds = [];
   int markAllReadCalls = 0;
+  final List<String> clearedAccounts = [];
+  void Function(int)? onFeedCount;
   String _mockUserId = 'user_test_123';
 
   void emitNotifications(List<AppNotification> list) {
     _currentList = list;
     _notifController.add(list);
+    onFeedCount?.call(list.where((row) => !row.isRead).length);
   }
 
   void emitUnreadCount(int count) {
@@ -71,6 +74,12 @@ class MockNotificationFirebaseService extends FirebaseService {
   @override
   Future<void> markAllNotificationsReadAsync() async {
     markAllReadCalls++;
+  }
+
+  @override
+  Future<void> clearNotificationFeedAsync(String userId) async {
+    clearedAccounts.add(userId);
+    emitNotifications([]);
   }
 
   @override
@@ -459,6 +468,67 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  for (final compact in [true, false]) {
+    testWidgets('Clear all confirms and clears read and unread rows in ${compact ? 'the panel' : 'fullscreen'}', (tester) async {
+      tester.view.physicalSize = const Size(340, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final service = MockNotificationFirebaseService();
+      final appState = MockNotificationAppState(service);
+      service.onFeedCount = appState.setUnreadNotificationCountForTest;
+      AppNotification row(String title, String category, {bool read = false}) =>
+          AppNotification(id: title, type: 'event_invite', title: title, body: '',
+            category: category, createdAt: 1, isRead: read, data: {});
+      service.emitNotifications([
+        row('Read message', 'messages', read: true),
+        row('Unread request', 'requests'),
+      ]);
+      addTearDown(() {
+        appState.dispose();
+        service.dispose();
+      });
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: appState,
+        child: MaterialApp(
+          home: compact
+              ? Scaffold(body: Builder(builder: (context) => TextButton(
+                  onPressed: () => showNotificationPanel(context),
+                  child: const Text('Open panel'),
+                )))
+              : const NotificationCenterScreen(),
+        ),
+      ));
+      if (compact) await tester.tap(find.text('Open panel'));
+      await pumpUiTransitions(tester);
+      expect(find.text('Unread request'), findsOneWidget);
+      expect(find.text('Read message'), findsOneWidget);
+      expect(appState.unreadNotificationCount, 1);
+      await tester.tap(find.text('Clear all'));
+      await pumpUiTransitions(tester);
+      expect(find.textContaining('read and unread'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await pumpUiTransitions(tester);
+      expect(service.clearedAccounts, isEmpty);
+      await tester.tap(find.text('Clear all'));
+      await pumpUiTransitions(tester);
+      await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('Clear all'),
+      ));
+      await pumpUiTransitions(tester);
+      expect(service.clearedAccounts, [service.currentUserId]);
+      expect(find.text('Unread request'), findsNothing);
+      expect(find.text('Read message'), findsNothing);
+      expect(appState.unreadNotificationCount, 0);
+
+      service.emitNotifications([row('New event after clear', 'events')]);
+      await pumpUiTransitions(tester);
+      expect(find.text('New event after clear'), findsOneWidget);
+      expect(appState.unreadNotificationCount, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   group('CustomTopBar Notification Bell & Badge Tests', () {
     testWidgets('1. Bell icon is present in CustomTopBar without badge when unread is 0', (tester) async {

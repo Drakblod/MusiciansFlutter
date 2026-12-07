@@ -235,6 +235,7 @@ async function list(db, uid, options) {
   if (await isAccountRevoked(db, uid)) return [];
   const rows = await at(db, `${feedPath}/${uid}`) || {};
   const views = await Promise.all(Object.entries(rows).map(async ([id, row]) => {
+    if (!row || row.cleared === true) return null;
     try {
       const route = await at(db, `${routesPath}/${uid}/${id}`);
       if (!route) return null;
@@ -254,8 +255,11 @@ async function list(db, uid, options) {
 async function resolve(db, uid, id, slotId, options, preview = false) {
   if (!safeKey(id) || (slotId != null && !safeKey(slotId))) throw unavailable();
   if (await isAccountRevoked(db, uid)) throw unavailable();
-  const route = await at(db, `${routesPath}/${uid}/${id}`);
-  if (!route) throw unavailable();
+  const [route, cleared] = await Promise.all([
+    at(db, `${routesPath}/${uid}/${id}`),
+    at(db, `${feedPath}/${uid}/${id}/cleared`),
+  ]);
+  if (!route || cleared === true) throw unavailable();
   try {
     return { type: route.type, ...(await resolveRoute(db, uid, route, options, { slotId, preview })) };
   } catch (error) {
@@ -287,4 +291,23 @@ async function markRead(db, uid, accepts, id, writeAsRecipient = withNotificatio
   return result;
 }
 
-module.exports = { activeRequest, list, resolve, markRead, authorizedEvent, currentMember };
+async function clearFeed(db, uid) {
+  const result = await withNotificationWriter(db, uid, async writer => {
+    const userFeed = `${feedPath}/${uid}`;
+    const rows = await at(writer, userFeed) || {};
+    const pending = Object.entries(rows).filter(([, row]) => row && row.cleared !== true);
+    if (pending.length) {
+      // Keep tombstones so a retry of the original delivery cannot restore a
+      // dismissed notification. Atomically invalidate subscribers' feed view.
+      const updates = Object.fromEntries(pending.map(([id]) =>
+        [`${userFeed}/${id}`, { cleared: true, isRead: true }]));
+      updates[`${signalPath}/${uid}`] = randomUUID();
+      await writer.ref().update(updates);
+    }
+    return { success: true };
+  });
+  if (!result) throw unavailable();
+  return result;
+}
+
+module.exports = { activeRequest, list, resolve, markRead, clearFeed, authorizedEvent, currentMember };
