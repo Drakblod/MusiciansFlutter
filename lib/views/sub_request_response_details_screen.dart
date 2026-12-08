@@ -507,12 +507,31 @@ class __AuthorizedSubRequestResponseDetailsScreenState
   }
 
   Widget _buildRequestSummaryHeader() {
+    final request = widget.subRequest;
     final presentation = SubRequestCardPresentation.fromSubRequest(
-      widget.subRequest,
+      request,
       forManagement: true,
     );
-    final memberCity = manageRecruitmentCity(widget.subRequest);
-    final location = memberCity ?? presentation.locationVenue;
+    final memberCity = manageRecruitmentCity(request);
+    final venue = request.venue?.trim() ?? '';
+    final address = [
+      request.extraFields['Address'],
+      request.extraFields['address'],
+      request.location,
+    ].whereType<String>()
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .firstOrNull;
+    final city = request.city?.trim() ?? '';
+    final locationLines = <String>{
+      if (memberCity != null)
+        memberCity
+      else ...[
+        if (venue.isNotEmpty) venue,
+        if (address != null) address,
+        if (venue.isEmpty && address == null && city.isNotEmpty) city,
+      ],
+    };
 
     return Container(
       width: double.infinity,
@@ -581,29 +600,34 @@ class __AuthorizedSubRequestResponseDetailsScreenState
             ),
           ],
 
-          if (location != null) ...[
+          if (locationLines.isNotEmpty) ...[
             const SizedBox(height: 6),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Icon(Icons.location_on_outlined, color: AppTheme.textSecondary, size: 14),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(
-                    memberCity != null
-                        ? location
-                        : 'Location / Venue: $location',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: AppTheme.textSecondary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final line in locationLines)
+                        Text(
+                          line,
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
             ),
-            if (!isManageMemberRecruitment(widget.subRequest) &&
-                (widget.subRequest.locationPrecision != LocationPrecision.city ||
-                    widget.subRequest.hasApproximateMapAddress))
-              OpenEventAddressButton.forLocation(address: widget.subRequest.location),
+            if (address != null && !isManageMemberRecruitment(request) &&
+                (request.locationPrecision != LocationPrecision.city ||
+                    request.hasApproximateMapAddress))
+              OpenEventAddressButton.forLocation(address: address),
           ],
           if (!widget.subRequest.isMapOnlyPin &&
               widget.subRequest.assignedUserId == null &&

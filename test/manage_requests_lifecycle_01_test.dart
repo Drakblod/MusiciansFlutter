@@ -344,6 +344,7 @@ void main() {
     expect(find.text('Concert · Paid'), findsOneWidget);
     expect(find.textContaining('18.30–21.15'), findsOneWidget);
     expect(find.text('Main Hall · 12 Music Street'), findsOneWidget);
+    expect(find.text('Use the stage entrance after soundcheck.'), findsOneWidget);
     expect(find.text('View Responses (3)'), findsOneWidget);
     expectVisibleTabLabels(tester, ['Subs (2)', 'Member (1)']);
     expect(find.textContaining('City / Country:'), findsNothing);
@@ -353,7 +354,13 @@ void main() {
     await settle(tester);
     expect(find.text('Concert · Paid'), findsOneWidget);
     expect(find.textContaining('18.30–21.15'), findsOneWidget);
-    expect(find.text('Location / Venue: Main Hall · 12 Music Street'), findsOneWidget);
+    final venue = find.text('Main Hall');
+    final address = find.text('12 Music Street');
+    expect(venue, findsOneWidget);
+    expect(address, findsOneWidget);
+    expect(tester.getTopLeft(venue).dx, tester.getTopLeft(address).dx);
+    expect(tester.getTopLeft(address).dy, greaterThan(tester.getTopLeft(venue).dy));
+    expect(find.textContaining('Location / Venue'), findsNothing);
     expect(find.text('Description / Details'), findsOneWidget);
     expect(find.text('Use the stage entrance after soundcheck.'), findsOneWidget);
     expect(find.text('Bank transfer after the show'), findsOneWidget);
@@ -381,7 +388,9 @@ void main() {
     await tester.tap(card('legacy'));
     await settle(tester);
     expect(find.text('21.15'), findsOneWidget);
-    expect(find.text('Location / Venue: Main Hall · 7 Jazz Lane'), findsOneWidget);
+    expect(find.text('Main Hall'), findsOneWidget);
+    expect(find.text('7 Jazz Lane'), findsOneWidget);
+    expect(find.textContaining('Location / Venue'), findsNothing);
     expect(find.text('Description / Details'), findsNothing);
     expect(find.textContaining('Paid'), findsNothing);
     expect(find.text('No responses received yet.'), findsOneWidget);
@@ -402,9 +411,29 @@ void main() {
     await tester.tap(card('stored-legacy'));
     await settle(tester);
     expect(find.text('19.00–21.30'), findsOneWidget);
-    expect(find.text('Location / Venue: Strandvägen 12, Stockholm'), findsOneWidget);
+    expect(find.text('Strandvägen 12, Stockholm'), findsOneWidget);
+    expect(find.textContaining('Location / Venue'), findsNothing);
     expect(find.text('Description / Details'), findsNothing);
     expect(find.text('No responses received yet.'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('A venue alone is shown and a blank description adds no preview', (tester) async {
+    final service = ManageService();
+    service.requests.add(SubRequest.fromJson({
+      'BandId': 'band', 'Role': 'Substitute', 'Status': 'published',
+      'Venue': '  Fasching  ', 'Address': '  ', 'Description': '  \n  ',
+    }, 'venue-only'));
+    await mount(tester, service, openRealDetails: true);
+    expect(find.text('Fasching'), findsOneWidget);
+    expect(find.byKey(const ValueKey('request_description_venue-only')), findsNothing);
+
+    await tester.tap(card('venue-only'));
+    await settle(tester);
+    expect(find.text('Fasching'), findsOneWidget);
+    expect(find.textContaining('Location / Venue'), findsNothing);
+    expect(find.text('Open in Google Maps'), findsNothing);
+    expect(find.text('Description / Details'), findsNothing);
     await unmount(tester);
   });
 
@@ -419,6 +448,7 @@ void main() {
         UserProfile(userId: 'jo', displayName: 'Jo Bass');
     await mount(tester, service, openRealDetails: true);
     expect(find.text('Legacy Band'), findsOneWidget);
+    expect(find.byKey(const ValueKey('request_description_bare-legacy')), findsNothing);
     expect(find.byIcon(Icons.location_on_outlined), findsNothing);
     expect(find.textContaining(RegExp(r'\d{1,2}[.:]\d{2}')), findsNothing);
 
@@ -457,7 +487,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('Long request details and responses are reachable on a narrow phone', (tester) async {
+  testWidgets('A long description previews on one line and opens full details on a narrow phone', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 568);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -466,10 +496,22 @@ void main() {
     final service = ManageService();
     service.requests.add(request(id: 'long-details').copyWith(description: description));
     await mount(tester, service, openRealDetails: true);
-    await tester.tap(card('long-details'));
+    final preview = find.byKey(const ValueKey('request_description_long-details'));
+    final previewText = tester.widget<Text>(find.descendant(
+      of: preview,
+      matching: find.text(description),
+    ));
+    expect(previewText.maxLines, 1);
+    expect(previewText.overflow, TextOverflow.ellipsis);
+    expect(preview.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(preview);
     await settle(tester);
     expect(tester.takeException(), isNull);
     expect(find.text(description), findsOneWidget);
+    expect(tester.widget<Text>(find.text(description)).maxLines, isNull);
+    expect(service.responseReads, ['long-details']);
     final emptyResponses = find.text('No responses received yet.');
     await tester.scrollUntilVisible(
       emptyResponses,

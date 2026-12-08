@@ -586,6 +586,7 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
             forManagement: true,
           );
           final locationLine = manageRecruitmentCity(req) ?? presentation.locationVenue;
+          final description = presentation.description;
 
           return Container(
             margin: const EdgeInsets.only(bottom: 16),
@@ -672,6 +673,35 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
                         ),
                       ),
                     ],
+                  ),
+                ],
+
+                if (description != null) ...[
+                  const SizedBox(height: 4),
+                  InkWell(
+                    key: ValueKey('request_description_$reqId'),
+                    onTap: () => _openRequestDetails(req),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              description,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.chevron_right, size: 16, color: AppTheme.textSecondary),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
 
