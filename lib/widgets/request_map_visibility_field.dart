@@ -11,12 +11,14 @@ class RequestMapVisibilityField extends StatelessWidget {
     required this.location,
     required this.onChanged,
     this.resolvesOnPublish = false,
+    this.scopeLabel,
   });
 
   final bool enabled;
   final CanonicalLocation? location;
   final ValueChanged<bool>? onChanged;
   final bool resolvesOnPublish;
+  final String? scopeLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +33,7 @@ class RequestMapVisibilityField extends StatelessWidget {
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: const Text('Show this request on Map View'),
-      subtitle: Text(message),
+      subtitle: Text(scopeLabel == null ? message : '$scopeLabel\n$message'),
       value: enabled,
       onChanged: onChanged,
     );

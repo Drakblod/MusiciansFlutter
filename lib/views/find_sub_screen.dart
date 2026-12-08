@@ -1152,12 +1152,14 @@ class _FindSubScreenState extends State<_FindSubForm> {
     required bool enabled,
     required ValueChanged<bool> onChanged,
     bool cityOnly = false,
+    String? scopeLabel,
   }) => ValueListenableBuilder<TextEditingValue>(
     valueListenable: section.locationController,
     builder: (context, _, _) => RequestMapVisibilityField(
       enabled: enabled,
       location: _draftMapLocation(section, cityOnly: cityOnly),
       resolvesOnPublish: !cityOnly,
+      scopeLabel: scopeLabel,
       onChanged: _isSubmitting ? null : (value) {
         if (value && cityOnly && _draftMapLocation(section, cityOnly: true) == null) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -2364,12 +2366,23 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     helperText: isSubstitute ? null : 'Street No. Required',
                     addressTextOnly: !FeatureToggles.enableMapAuthoringInForms,
                   ),
-                  EventAddressFieldLink(controller: section.locationController),
-                  if (!isSubstitute)
+                  if (isSubstitute)
+                    for (final (index, slot) in section.slots.indexed)
+                      if (slot.status == 'draft')
+                        _mapVisibilityField(
+                          section,
+                          enabled: slot.showOnMapView,
+                          onChanged: (value) => setState(() => slot.showOnMapView = value),
+                          scopeLabel: section.slots.length > 1
+                              ? 'Substitute ${index + 1} · ${slot.instrument}'
+                              : null,
+                        ),
+                  if (!isSubstitute && identical(section, _eventSections.first))
                     _mapVisibilityField(section,
                       enabled: _showOtherOnMap,
                       onChanged: (value) => setState(() => _showOtherOnMap = value),
                     ),
+                  EventAddressFieldLink(controller: section.locationController),
                   const SizedBox(height: 14),
 
                   // 5. Description / Details
@@ -2689,10 +2702,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
           // 4. Source Selector (Favorites List | Search All - Favorites List on the left)
           if (isDraft) ...[
-            _mapVisibilityField(section,
-              enabled: slot.showOnMapView,
-              onChanged: (value) => setState(() => slot.showOnMapView = value),
-            ),
             Row(
               children: [
                 Expanded(

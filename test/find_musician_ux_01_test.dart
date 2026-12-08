@@ -503,7 +503,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      final locationState = tester.state<LocationPickerFieldState>(find.byType(LocationPickerField));
+      final city = find.byType(LocationPickerField);
+      final mapSwitch = find.byType(RequestMapVisibilityField);
+      expect(mapSwitch, findsOneWidget);
+      expect(tester.getTopLeft(mapSwitch).dy, tester.getBottomLeft(city).dy);
+
+      final locationState = tester.state<LocationPickerFieldState>(city);
       locationState.confirmLocationForTesting(
         const CanonicalLocation(
           latitude: 59.3293,
@@ -658,6 +663,8 @@ void main() {
       await tester.enterText(address, 'Ljusdal, Sweden');
       await tester.pump();
       final mapSwitch = find.byType(RequestMapVisibilityField);
+      expect(mapSwitch, findsOneWidget);
+      expect(tester.getTopLeft(mapSwitch).dy, tester.getBottomLeft(find.byType(LocationPickerField)).dy);
       await tester.ensureVisible(mapSwitch);
       expect(find.text('Approximate city pin available.'), findsOneWidget);
       await tester.enterText(address, 'Torggatan 14, Ljusdal');
@@ -682,6 +689,51 @@ void main() {
       expect(stored.isLive, isTrue);
       expect(stored.hasValidCoordinates, isFalse);
       expect(stored.extraFields['resolveMapLocationOnPublish'], isTrue);
+    });
+
+    testWidgets('Each substitute position has its own switch beside the address at 320 px', (tester) async {
+      await _pumpFindSubScreen(tester, appState, size: const Size(320, 740));
+      final type = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
+      await tester.ensureVisible(type);
+      await tester.tap(type);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('Concert').last);
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final address = find.widgetWithText(TextFormField, 'Address');
+      await tester.ensureVisible(address);
+      await tester.enterText(address, 'Torggatan 14, Ljusdal');
+      await tester.pump();
+      final add = find.text('+ Add Substitute');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pump();
+
+      final switches = find.byType(RequestMapVisibilityField);
+      expect(switches, findsNWidgets(2));
+      expect(tester.getTopLeft(switches.first).dy, tester.getBottomLeft(find.byType(LocationPickerField)).dy);
+      expect(tester.getBottomLeft(switches.last).dy, lessThan(tester.getTopLeft(find.text('Description / Details')).dy));
+      expect(find.textContaining('Substitute 1 · Electric Guitar'), findsOneWidget);
+      expect(find.textContaining('Substitute 2 · Electric Guitar'), findsOneWidget);
+
+      await tester.ensureVisible(switches.first);
+      await tester.tap(switches.first);
+      await tester.pump();
+      expect(tester.widgetList<RequestMapVisibilityField>(switches).map((field) => field.enabled), [true, false]);
+      expect(find.byType(AlertDialog), findsNothing);
+      final publish = find.text('PUBLISH SUBSTITUTE REQUESTS (2)');
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(appState.mockService.publishCalls, 1);
+      final published = appState.mockService.savedBatchRequests;
+      expect(published.map((request) => request.location), everyElement('Torggatan 14, Ljusdal'));
+      expect(published.map((request) => request.showOnMapView), [true, false]);
+      expect(published.map((request) => request.extraFields['resolveMapLocationOnPublish']), [true, null]);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('An unresolved address keeps the edited draft and permits a list-only retry', (tester) async {
@@ -971,6 +1023,8 @@ void main() {
 
       // Tap PUBLISH REQUEST
       final mapSwitch = find.byType(RequestMapVisibilityField);
+      expect(mapSwitch, findsOneWidget);
+      expect(tester.getTopLeft(mapSwitch).dy, tester.getBottomLeft(find.byType(LocationPickerField)).dy);
       await tester.ensureVisible(mapSwitch);
       await tester.tap(mapSwitch);
       await tester.pump();
