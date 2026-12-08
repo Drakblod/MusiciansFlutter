@@ -15,6 +15,7 @@ import '../config/feature_toggles.dart';
 import '../models/user_profile.dart';
 import '../models/band.dart';
 import '../models/sub_request.dart';
+import '../models/canonical_location.dart';
 import '../models/request_management_access.dart';
 import '../models/message.dart';
 import '../models/calendar_event.dart';
@@ -1630,12 +1631,18 @@ class FirebaseService {
 
   Future<void> setSubRequestMapVisibilityAsync(
     String subRequestId,
-    bool showOnMapView,
-  ) => _forCurrentSession(() async {
+    bool showOnMapView, {
+    CanonicalLocation? pin,
+  }) => _forCurrentSession(() async {
     await _functions.httpsCallable('publishSubRequestGroup').call({
       'action': 'setMapVisibility',
       'subRequestId': subRequestId,
       'showOnMapView': showOnMapView,
+      if (pin != null) 'pin': {
+        'address': pin.locationLabel,
+        'latitude': pin.latitude,
+        'longitude': pin.longitude,
+      },
     });
   });
 

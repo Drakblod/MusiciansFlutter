@@ -17,7 +17,7 @@ const cityGate = require('./city_verification');
 const eventReadModels = require('./event_read_models');
 const eventMutations = require('./event_mutations');
 const selfEventSubstitute = require('./self_event_substitute');
-const { mapVisibilityFields, setMapVisibility } = require('./sub_request_map_visibility');
+const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
 exports.storageMedia = onRequest({region:'europe-west1', cors:true, timeoutSeconds:540},
   require('./storage_media').handler(admin));
 exports.mutateBandEvent = onCall({
@@ -1060,7 +1060,7 @@ exports.publishSubRequestGroup = onCall({
   const callerId = request.auth.uid;
   const data = request.data || {};
   const db = admin.database();
-  if (data.action === 'setMapVisibility') return setMapVisibility(db, callerId, data);
+  if (data.action === 'setMapVisibility') return setMapVisibility(db, callerId, data, isNewMemberRequest);
   const mode = data.ownEventSubstitute;
   let ownScope;
   let { bandId: requestedBandId, requestGroupId, eventId, slots, bandName } = data;
@@ -1117,7 +1117,7 @@ exports.publishSubRequestGroup = onCall({
         await membershipAuthority.authorizeRequest(db,callerId,existing,bandId);
         const status = membershipAuthority.normalize(existing.Status ?? existing.status);
         if (status !== 'draft' || slot.showOnMapView === undefined) {
-          existingMapVisibility.set(id, mapVisibilityFields(existing));
+          existingMapVisibility.set(id, existing);
         }
       }
     }
@@ -1167,10 +1167,11 @@ exports.publishSubRequestGroup = onCall({
     }
     const slotEventId = slot.eventId || slot.EventId || eventId;
     const linkedEv = slotEventId ? linkedEventsMap[slotEventId] : null;
-    const locationResolvedSlot = resolveSubRequestLocation(slot, linkedEv);
-    const mapVisibility = existingMapVisibility.get(rawKey) ?? mapVisibilityFields({
-      showOnMapView: slot.showOnMapView,
-    });
+    const existing = existingMapVisibility.get(rawKey);
+    const incomingLocation = resolveSubRequestLocation(slot, linkedEv);
+    delete incomingLocation.mapPinConfirmedByManager;
+    const locationResolvedSlot = preserveExactPoint(existing, incomingLocation, isNewMemberRequest);
+    const mapVisibility = mapVisibilityFields(existing ?? { showOnMapView: slot.showOnMapView });
     delete locationResolvedSlot.showOnMapView;
     delete locationResolvedSlot.mapVisibilityRevision;
 

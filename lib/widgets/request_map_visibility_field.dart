@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../models/canonical_location.dart';
+import '../services/location_service.dart';
 
 class RequestMapVisibilityField extends StatelessWidget {
   const RequestMapVisibilityField({
@@ -31,4 +33,64 @@ class RequestMapVisibilityField extends StatelessWidget {
       onChanged: onChanged,
     );
   }
+}
+
+Future<CanonicalLocation?> showRequestMapPinPicker(
+  BuildContext context,
+  String address,
+) {
+  final city = LocationService.resolveKnownCity(LocationService.extractCityLabel(address));
+  final camera = city == null
+      ? const CameraPosition(target: LatLng(62.5, 16.0), zoom: 4)
+      : CameraPosition(target: LatLng(city.latitude!, city.longitude!), zoom: 14);
+  LatLng? point;
+  return showDialog<CanonicalLocation>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+        title: const Text('Set map pin'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(address),
+              const Text('Tap the venue on the map to place the pin.'),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: 420,
+                height: 260,
+                child: GoogleMap(
+                  initialCameraPosition: camera,
+                  myLocationButtonEnabled: false,
+                  onTap: (value) => update(() => point = value),
+                  markers: {
+                    if (point case final LatLng selected)
+                      Marker(markerId: const MarkerId('request_pin'), position: selected),
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: point == null ? null : () => Navigator.pop(
+              context,
+              CanonicalLocation.exact(
+                locationLabel: address,
+                latitude: point!.latitude,
+                longitude: point!.longitude,
+              ),
+            ),
+            child: const Text('Use this pin'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

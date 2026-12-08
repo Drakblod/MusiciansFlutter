@@ -3,16 +3,19 @@ import 'tab_label_expectations.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
+import 'package:musicians_flutter/models/canonical_location.dart';
 import 'package:musicians_flutter/models/request_management_access.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/models/app_notification.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/utils/sub_request_card_helper.dart';
+import 'package:musicians_flutter/utils/sub_request_map_target.dart';
 import 'package:musicians_flutter/views/sub_request_responses_screen.dart';
 import 'package:musicians_flutter/views/sub_request_response_details_screen.dart';
 import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
@@ -83,10 +86,15 @@ class ManageService extends Fake implements FirebaseService {
   }
 
   @override
-  Future<void> setSubRequestMapVisibilityAsync(String id, bool enabled) async {
+  Future<void> setSubRequestMapVisibilityAsync(String id, bool enabled, {
+    CanonicalLocation? pin,
+  }) async {
     mapUpdates.add((id, enabled));
     requests = requests.map((r) =>
-        r.subRequestId == id ? r.copyWith(showOnMapView: enabled) : r).toList();
+        r.subRequestId == id ? r.copyWith(showOnMapView: enabled,
+          latitude: pin?.latitude, longitude: pin?.longitude,
+          locationPrecision: pin?.precision, locationStatus: pin?.status,
+        ) : r).toList();
   }
 
   @override
@@ -234,6 +242,72 @@ void main() {
       await unmount(tester);
     }
     expect(service.mapUpdates, [('selected', true), ('selected', false)]);
+  });
+
+  testWidgets('Published Ljusdal request can get an explicitly placed pin without republishing', (tester) async {
+    tester.view.physicalSize = const Size(430, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const address = 'Torggatan 14, Ljusdal';
+    const selected = LatLng(61.8271, 16.0984);
+    final service = ManageService()
+      ..requests = [
+        request(id: 'selected').copyWith(location: address, showOnMapView: true),
+        request(id: 'other').copyWith(showOnMapView: true),
+      ];
+    expect(SubRequestMapTarget.forDiscovery(service.requests.first), isNull);
+
+    Future<void> openEditor() async {
+      await mount(tester, service, openRealDetails: true);
+      await tester.tap(card('selected'));
+      await settle(tester);
+      final edit = find.text('Edit map visibility');
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await settle(tester);
+    }
+
+    await openEditor();
+    await tester.tap(find.text('Set map pin'));
+    await settle(tester);
+    final usePin = find.widgetWithText(FilledButton, 'Use this pin');
+    expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
+    final map = find.byType(GoogleMap);
+    expect(tester.widget<GoogleMap>(map).markers, isEmpty);
+    tester.widget<GoogleMap>(map).onTap!(selected);
+    await settle(tester);
+    expect(tester.widget<GoogleMap>(map).markers.single.position, selected);
+    await tester.tap(usePin);
+    await settle(tester);
+    expect(service.mapUpdates, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await settle(tester);
+    expect(service.mapUpdates, isEmpty);
+    await unmount(tester);
+
+    await openEditor();
+    await tester.tap(find.text('Set map pin'));
+    await settle(tester);
+    tester.widget<GoogleMap>(map).onTap!(selected);
+    await settle(tester);
+    await tester.tap(usePin);
+    await settle(tester);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(service.mapUpdates, [('selected', true)]);
+    final saved = service.requests.first;
+    expect(saved.location, address);
+    expect(saved.status, 'published');
+    expect(service.requests.last.hasValidCoordinates, isFalse);
+    final marker = SubRequestMapTarget.forDiscovery(saved)!;
+    expect([marker.latitude, marker.longitude], [selected.latitude, selected.longitude]);
+    await unmount(tester);
+
+    await openEditor();
+    expect(find.text('Exact pin available.'), findsOneWidget);
+    expect(find.text('Set map pin'), findsNothing);
+    await unmount(tester);
   });
 
   testWidgets('Manage shows saved details and opens only the selected request responses', (tester) async {

@@ -502,6 +502,78 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
     ['final', 'database.rules.json'],
     ['transitional', 'database.transitional.rules.json'],
   ]) {
+    it(`${variant}: confirms a missing street pin without changing the saved address or audience`, async () => {
+      const env = await initializeTestEnvironment({
+        projectId: PROJECT_ID,
+        database: {
+          host: DB_HOST, port: DB_PORT,
+          rules: fs.readFileSync(path.join(__dirname, '../..', rulesFile), 'utf8'),
+        },
+      });
+      try {
+        const publish = httpsCallable(clientFunctionsAlice, 'publishSubRequestGroup');
+        const editAsBob = httpsCallable(clientFunctionsBob, 'publishSubRequestGroup');
+        const outsider = env.authenticatedContext(userCarol).database();
+        const recipient = env.authenticatedContext(userBob).database();
+        const subRequestId = 'street_pin_favorite_' + variant;
+        const cityId = 'city_without_street_' + variant;
+        const address = 'Torggatan 14, Ljusdal';
+        const pin = { address, latitude:61.8271, longitude:16.0984 };
+        const edit = { action:'setMapVisibility', subRequestId, showOnMapView:true, pin };
+        const upcoming = new Date(Date.now() + 7 * 86400000).toISOString().slice(0,10);
+        const group = { requestGroupId:'street_pin_' + variant, slots:[
+          { slotId:subRequestId, VoicePart:'Drums', Date:upcoming, Location:address,
+            LocationStatus:'unresolved', showOnMapView:true, searchSource:'favorites', targetUserIds:[userBob] },
+          { slotId:cityId, VoicePart:'Drums', Date:upcoming, Location:'Ljusdal, Sweden',
+            LocationPrecision:'city', showOnMapView:true, searchSource:'search_all' },
+        ]};
+        await adminDb.ref(`users/${userAlice}/Favorites/${userBob}`).set(true);
+        await publish(group);
+        const canonical = adminDb.ref(`SubRequests/${subRequestId}`);
+        const favorite = recipient.ref(`userSubRequestFeed/${userBob}/${subRequestId}`);
+        const before = (await canonical.get()).val();
+        assert.strictEqual(before.Latitude,undefined);
+        const publications = (await adminDb.ref('subRequestPublications').get()).val();
+
+        await assert.rejects(editAsBob(edit), error => error.code === 'functions/permission-denied');
+        await assert.rejects(publish({ ...edit, pin:{...pin,address:'Other Street 4, Ljusdal'} }),
+          error => error.code === 'functions/failed-precondition');
+        await assert.rejects(publish({ ...edit, pin:{address,latitude:0,longitude:0} }),
+          error => error.code === 'functions/invalid-argument');
+        await assert.rejects(publish({ ...edit, subRequestId:cityId, pin:{...pin,address:'Ljusdal, Sweden'} }),
+          error => error.code === 'functions/failed-precondition');
+        assert.deepStrictEqual((await canonical.get()).val(),before);
+
+        await publish(edit);
+        const saved = (await canonical.get()).val();
+        assert.strictEqual(saved.Location,address);
+        assert.strictEqual(saved.Latitude,pin.latitude);
+        assert.strictEqual(saved.Longitude,pin.longitude);
+        assert.strictEqual(saved.Status,before.Status);
+        assert.strictEqual(saved.PublicationId,before.PublicationId);
+        assert.deepStrictEqual((await adminDb.ref('subRequestPublications').get()).val(),publications);
+        const read = (await assertSucceeds(favorite.get())).val();
+        assert.strictEqual(read.location,address);
+        assert.strictEqual(read.latitude,pin.latitude);
+        assert.strictEqual(read.longitude,pin.longitude);
+        assert.strictEqual(read.locationPrecision,'exact');
+        assert.strictEqual((await outsider.ref(`publicSubRequests/${subRequestId}`).get()).exists(),false);
+        await assertFails(outsider.ref(`userSubRequestFeed/${userBob}/${subRequestId}`).get());
+
+        await publish(edit);
+        assert.deepStrictEqual((await canonical.get()).val(),saved);
+        await publish({ action:edit.action, subRequestId, showOnMapView:false });
+        const off = (await assertSucceeds(favorite.get())).val();
+        assert.strictEqual(off.showOnMapView,false);
+        assert.strictEqual(off.latitude,pin.latitude);
+        await publish(group);
+        assert.strictEqual((await canonical.get()).val().Latitude,pin.latitude);
+        assert.strictEqual((await assertSucceeds(favorite.get())).val().showOnMapView,false);
+      } finally {
+        await env.cleanup();
+      }
+    });
+
     it(`${variant}: changing request map visibility preserves the list and its exact audience`, async () => {
       const env = await initializeTestEnvironment({
         projectId: PROJECT_ID,

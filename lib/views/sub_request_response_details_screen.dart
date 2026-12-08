@@ -4,6 +4,7 @@ import '../widgets/open_event_address_button.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import '../config/feature_toggles.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../models/sub_request.dart';
@@ -15,6 +16,7 @@ import '../widgets/animated_tap_detector.dart';
 import 'chat_detail_screen.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../utils/active_manage_requests.dart';
+import '../utils/event_address_map.dart';
 import '../widgets/request_management_gate.dart';
 import '../utils/sub_request_map_target.dart';
 import '../widgets/request_map_visibility_field.dart';
@@ -59,6 +61,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
   bool _responderUnavailable = false;
   bool _isSavingMapVisibility = false;
   bool? _savedMapVisibility;
+  CanonicalLocation? _savedMapLocation;
 
   @override
   void initState() {
@@ -422,7 +425,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
     final service = context.read<AppState>().firebaseService;
     var selected = _savedMapVisibility ?? request.showOnMapView ??
         request.hasValidCoordinates;
-    final location = SubRequestMapTarget.resolveLocation(
+    final location = _savedMapLocation ?? SubRequestMapTarget.resolveLocation(
       address: request.location,
       cityLabel: request.city,
       latitude: request.latitude,
@@ -430,16 +433,41 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       cityPrecision:
           request.isNewMember || request.locationPrecision == LocationPrecision.city,
     );
-    final update = await showDialog<bool>(
+    final address = request.location?.trim() ?? '';
+    final canSetPin = FeatureToggles.enableMapView && location == null && !request.isNewMember &&
+        request.scheduleItemId == null &&
+        request.locationPrecision != LocationPrecision.city &&
+        eventLocationMapUri(address) != null;
+    CanonicalLocation? pin;
+    final update = await showDialog<(bool, CanonicalLocation?)>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, updateSwitch) => AlertDialog(
           title: const Text('Edit map visibility'),
           content: SingleChildScrollView(
-            child: RequestMapVisibilityField(
-              enabled: selected,
-              location: location,
-              onChanged: (value) => updateSwitch(() => selected = value),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RequestMapVisibilityField(
+                  enabled: selected,
+                  location: pin ?? location,
+                  onChanged: (value) => updateSwitch(() => selected = value),
+                ),
+                if (canSetPin)
+                  TextButton.icon(
+                    icon: const Icon(Icons.place_outlined),
+                    label: const Text('Set map pin'),
+                    onPressed: () async {
+                      final point = await showRequestMapPinPicker(context, address);
+                      if (point == null || !context.mounted) return;
+                      updateSwitch(() {
+                        pin = point;
+                        selected = true;
+                      });
+                    },
+                  ),
+              ],
             ),
           ),
           actions: [
@@ -448,7 +476,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, selected),
+              onPressed: () => Navigator.pop(context, (selected, pin)),
               child: const Text('Save'),
             ),
           ],
@@ -456,10 +484,16 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       ),
     );
     if (!_current || update == null) return;
+    final (showOnMapView, confirmedPin) = update;
     setState(() => _isSavingMapVisibility = true);
     try {
-      await service.setSubRequestMapVisibilityAsync(id, update);
-      if (_current) setState(() => _savedMapVisibility = update);
+      await service.setSubRequestMapVisibilityAsync(id, showOnMapView, pin: confirmedPin);
+      if (_current) {
+        setState(() {
+          _savedMapVisibility = showOnMapView;
+          if (confirmedPin != null) _savedMapLocation = confirmedPin;
+        });
+      }
     } catch (_) {
       if (mounted && _current) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(

@@ -19,11 +19,56 @@ function mapVisibilityFields(request) {
   };
 }
 
-async function setMapVisibility(db, uid, data) {
-  const { subRequestId, showOnMapView } = data;
-  const allowed = ['action', 'subRequestId', 'showOnMapView'];
+const validPoint = (latitude, longitude) =>
+  Number.isFinite(latitude) && Number.isFinite(longitude) &&
+  Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 &&
+  (latitude !== 0 || longitude !== 0);
+
+function exactStreetAddress(request, isNewMemberRequest) {
+  if (isNewMemberRequest(request) || request.ScheduleItemId || request.scheduleItemId ||
+      [request.LocationPrecision, request.locationPrecision].some(value => authority.normalize(value) === 'city')) {
+    return null;
+  }
+  const address = request.Location ?? request.location ?? request.Address ?? request.address;
+  if (typeof address !== 'string' || /[\r\n]|:\/\/|\bwww\.|@/i.test(address)) return null;
+  const street = address.split(',')[0].trim();
+  return /\p{L}/u.test(street) && /(?:^|\s)\d{1,5}\p{L}?(?:\s|$)/u.test(street) &&
+    !/^\d{3}\s?\d{2}\s+[\p{L}\p{M}\s.'-]+$/u.test(street) ? address.trim() : null;
+}
+
+function exactPoint(request) {
+  const latitude = request.Latitude ?? request.latitude;
+  const longitude = request.Longitude ?? request.longitude;
+  return validPoint(latitude, longitude) ? { latitude, longitude } : null;
+}
+
+function preserveExactPoint(previous, slot, isNewMemberRequest) {
+  if (previous?.mapPinConfirmedByManager !== true || exactPoint(slot)) return slot;
+  const address = exactStreetAddress(previous, isNewMemberRequest);
+  const point = exactPoint(previous);
+  if (!point || !address || address !== exactStreetAddress(slot, isNewMemberRequest)) return slot;
+  return { ...slot, ...coordinateFields(point) };
+}
+
+function coordinateFields(point) {
+  return {
+    ...point, Latitude: point.latitude, Longitude: point.longitude,
+    LocationPrecision: 'exact', locationPrecision: 'exact',
+    LocationStatus: 'resolved', locationStatus: 'resolved',
+    mapPinConfirmedByManager: true,
+  };
+}
+
+async function setMapVisibility(db, uid, data, isNewMemberRequest) {
+  const { subRequestId, showOnMapView, pin } = data;
+  const allowed = ['action', 'subRequestId', 'showOnMapView', 'pin'];
   if (typeof showOnMapView !== 'boolean' || Object.keys(data).some(key => !allowed.includes(key))) {
     throw new HttpsError('invalid-argument', 'Invalid map visibility update.');
+  }
+  if (pin !== undefined && (!pin || typeof pin !== 'object' || Array.isArray(pin) ||
+      Object.keys(pin).some(key => !['address', 'latitude', 'longitude'].includes(key)) ||
+      typeof pin.address !== 'string' || !validPoint(pin.latitude, pin.longitude))) {
+    throw new HttpsError('invalid-argument', 'Invalid map pin.');
   }
   authority.key(subRequestId, 'request ID');
   const ref = db.ref(`SubRequests/${subRequestId}`);
@@ -35,22 +80,32 @@ async function setMapVisibility(db, uid, data) {
   const sameAuthorization = row =>
     ['BandId','bandId','EventId','eventId','CreatorUserId','creatorUserId','UserId','userId','createdBy']
       .every(key => row[key] === before[key]);
-  // Only update the preference. Retrying a failed projection sync keeps the
-  // same revision, and concurrent edits get distinct, ordered revisions.
+  // A retry repairs projection copies at the same revision. Never replace a
+  // previously confirmed point or reuse a selection after the address changed.
   const next = await ref.transaction(current => {
     if (current === null) return null;
     if (!isOpenStaffingRequest(current) || !sameAuthorization(current)) return undefined;
+    const point = exactPoint(current);
+    if (pin && (exactStreetAddress(current, isNewMemberRequest) !== pin.address ||
+        (point && (point.latitude !== pin.latitude || point.longitude !== pin.longitude)))) {
+      return undefined;
+    }
     const previous = mapVisibilityFields(current);
-    if (previous.showOnMapView === showOnMapView) return current;
+    if (previous.showOnMapView === showOnMapView && (!pin || point)) return current;
     return {
       ...current, showOnMapView,
+      ...(pin && !point ? coordinateFields({ latitude: pin.latitude, longitude: pin.longitude }) : {}),
       mapVisibilityRevision: (previous.mapVisibilityRevision ?? 0) + 1,
     };
   });
   if (!next.committed || !next.snapshot.exists()) {
     throw new HttpsError('failed-precondition', 'This request changed. Reopen it and try again.');
   }
-  const fields = mapVisibilityFields(next.snapshot.val());
+  const saved = next.snapshot.val();
+  const fields = mapVisibilityFields(saved);
+  const confirmedAddress = saved.mapPinConfirmedByManager === true
+    ? exactStreetAddress(saved, isNewMemberRequest) : null;
+  const point = confirmedAddress && exactPoint(saved);
   const audience = (await db.ref(`subRequestAudience/${subRequestId}`).get()).val() || {};
   const copies = [
     `publicSubRequests/${subRequestId}`,
@@ -63,9 +118,15 @@ async function setMapVisibility(db, uid, data) {
     if ((current.mapVisibilityRevision ?? 0) > fields.mapVisibilityRevision) {
       return undefined;
     }
-    return { ...current, ...fields };
+    return {
+      ...current, ...fields,
+      ...(point && exactStreetAddress(current, isNewMemberRequest) === confirmedAddress ? {
+        ...point, locationPrecision: 'exact', locationStatus: 'resolved',
+        Latitude: null, Longitude: null, LocationPrecision: null, LocationStatus: null,
+      } : {}),
+    };
   })));
   return { success: true };
 }
 
-module.exports = { mapVisibilityFields, setMapVisibility };
+module.exports = { mapVisibilityFields, preserveExactPoint, setMapVisibility };
