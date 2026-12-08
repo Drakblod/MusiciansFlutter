@@ -182,7 +182,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
     final location = request.location?.trim() ?? '';
     final city = request.city?.trim() ?? '';
     if (request.isNewMember ||
-        request.locationPrecision == LocationPrecision.city) {
+        (request.locationPrecision == LocationPrecision.city && !request.hasApproximateMapAddress)) {
       if (city.isNotEmpty) return city;
       // Older city-only feed rows can use Location instead of City.
       final hasStreet = location.split(',').any(
@@ -701,7 +701,8 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                 presentation.requestType == 'Substitute';
             final allowsStreet = group.requests.every((request) =>
                 !request.isNewMember &&
-                request.locationPrecision != LocationPrecision.city);
+                (request.locationPrecision != LocationPrecision.city ||
+                    (showSavedEventDetails && request.hasApproximateMapAddress)));
             final venue = allowsStreet ? firstRequest.venue?.trim() ?? '' : '';
             final location = venue.isNotEmpty || showSavedEventDetails
                 ? group.location

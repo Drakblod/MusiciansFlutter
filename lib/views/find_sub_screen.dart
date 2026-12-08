@@ -24,7 +24,6 @@ import '../models/user_profile.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/band_event_presentation.dart';
-import '../utils/event_address_map.dart';
 import '../utils/thousands_separator_input_formatter.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
@@ -430,6 +429,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   TimeOfDay _endTime = const TimeOfDay(hour: 21, minute: 0);
   bool _isPaid = true;
   bool _isSubmitting = false;
+  String? _mapPublishError;
   bool _isLoading = true;
 
   BandEvent? _primaryEvent;
@@ -1148,29 +1148,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
     );
   }
 
-  Future<bool> _ensureDraftMapLocation(EventStaffingSection section, {bool cityOnly = false}) async {
-    if (_draftMapLocation(section, cityOnly: cityOnly) != null) return true;
-
-    final address = section.locationController.text.trim();
-    if (cityOnly || !FeatureToggles.enableMapView || eventLocationMapUri(address) == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(cityOnly
-            ? 'Confirm the city before showing this request on the map.'
-            : 'Enter a street address to place a map pin, or publish in the list only.'),
-        backgroundColor: AppTheme.danger,
-      ));
-      return false;
-    }
-
-    final pin = await showRequestMapPinPicker(context, address);
-    if (pin == null || !pin.hasValidCoordinates || !mounted ||
-        !_eventSections.contains(section) || section.locationController.text.trim() != address) {
-      return false;
-    }
-    setState(() => section.canonicalLocation = pin);
-    return true;
-  }
-
   Widget _mapVisibilityField(EventStaffingSection section, {
     required bool enabled,
     required ValueChanged<bool> onChanged,
@@ -1180,10 +1157,37 @@ class _FindSubScreenState extends State<_FindSubForm> {
     builder: (context, _, _) => RequestMapVisibilityField(
       enabled: enabled,
       location: _draftMapLocation(section, cityOnly: cityOnly),
-      onChanged: _isSubmitting ? null : (value) async {
-        if (value && !await _ensureDraftMapLocation(section, cityOnly: cityOnly)) return;
-        if (mounted && _eventSections.contains(section)) onChanged(value);
+      resolvesOnPublish: !cityOnly,
+      onChanged: _isSubmitting ? null : (value) {
+        if (value && cityOnly && _draftMapLocation(section, cityOnly: true) == null) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Confirm the city before showing this request on the map.'),
+            backgroundColor: AppTheme.danger,
+          ));
+          return;
+        }
+        setState(() => _mapPublishError = null);
+        onChanged(value);
       },
+    ),
+  );
+
+  bool _handleMapPublishError(Object error) {
+    if (error is! FirebaseFunctionsException || error.details is! Map) return false;
+    final message = switch ((error.details as Map)['reason']) {
+      'map-address-unresolved' => 'Add or correct the locality in the address, or turn off map visibility to publish in the list.',
+      _ => null,
+    };
+    if (message == null) return false;
+    setState(() => _mapPublishError = message);
+    return true;
+  }
+
+  Widget _buildMapPublishError() => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Semantics(
+      liveRegion: true,
+      child: Text(_mapPublishError!, style: const TextStyle(color: AppTheme.danger)),
     ),
   );
 
@@ -1260,7 +1264,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
       return;
     }
 
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _mapPublishError = null;
+    });
 
     try {
       final now = DateTime.now();
@@ -1287,8 +1294,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
         final startTimeStr = (section.startTime.hour.toString().padLeft(2, '0') + ':' + section.startTime.minute.toString().padLeft(2, '0'));
         final endTimeStr = (section.endTime.hour.toString().padLeft(2, '0') + ':' + section.endTime.minute.toString().padLeft(2, '0'));
 
-        final wantsMapPin = section.slots.any((slot) => slot.status == 'draft' && slot.showOnMapView);
-        if (wantsMapPin && !await _ensureDraftMapLocation(section)) return;
         final rawInputLoc = section.locationController.text.trim();
         final canonLoc = _substituteLocation(section);
         if (canonLoc == null) {
@@ -1342,6 +1347,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             extraFields: {
               'PublicationId': pubId,
               'eventType': evType,
+              if (slot.showOnMapView) 'resolveMapLocationOnPublish': true,
               if (section.venueController.text.trim().isNotEmpty)
                 'venue': section.venueController.text.trim(),
             },
@@ -1369,7 +1375,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
       await _loadDataAsync();
     } catch (e) {
-      if (mounted) {
+      if (mounted && !_handleMapPublishError(e)) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to publish requests: ' + e.toString()), backgroundColor: AppTheme.danger),
         );
@@ -1742,6 +1748,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       ..._eventSections.map((sec) => _buildSubstituteSectionCard(sec)),
                       _buildPaidGigSection(),
                       const SizedBox(height: 24),
+                      if (_mapPublishError != null) _buildMapPublishError(),
                       _buildPublishButton(publishButtonLabel),
                       const SizedBox(height: 30),
                     ],
@@ -3754,6 +3761,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         _buildPaidGigSection(),
         const SizedBox(height: 24),
 
+        if (_mapPublishError != null) _buildMapPublishError(),
         SizedBox(
           width: double.infinity,
           height: 50,
@@ -3847,7 +3855,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
       return;
     }
 
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _mapPublishError = null;
+    });
 
     try {
       final sec = _eventSections.isNotEmpty ? _eventSections.first : null;
@@ -3856,7 +3867,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
         _showMissingGigAddress();
         return;
       }
-      if (_showOtherOnMap && !await _ensureDraftMapLocation(sec)) return;
       final description = sec.descriptionController.text.trim();
       final descStr = description.isEmpty ? _messageController.text.trim() : description;
       final oCanon = _savedAddressLocation(sec) ?? CanonicalLocation.unresolved(locStr);
@@ -3907,6 +3917,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         extraFields: {
           'eventType': evType,
           'PublicationId': pubId,
+          if (_showOtherOnMap) 'resolveMapLocationOnPublish': true,
           if (sec.venueController.text.trim().isNotEmpty)
             'venue': sec.venueController.text.trim(),
         },
@@ -3926,7 +3937,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         );
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !_handleMapPublishError(e)) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to publish: ' + e.toString()), backgroundColor: AppTheme.danger),
         );

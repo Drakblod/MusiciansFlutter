@@ -502,6 +502,110 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
     ['final', 'database.rules.json'],
     ['transitional', 'database.transitional.rules.json'],
   ]) {
+    it(`${variant}: auto-places saved address and approximate city pins in the authorized Map View feeds`, async () => {
+      const env = await initializeTestEnvironment({
+        projectId: PROJECT_ID,
+        database: { host: DB_HOST, port: DB_PORT,
+          rules: fs.readFileSync(path.join(__dirname, '../..', rulesFile), 'utf8') },
+      });
+      const point = { lat: 61.8271, lng: 16.0984 };
+      const city = { lat: 61.8286, lng: 16.0958 };
+      const bandId = `auto_pin_band_${variant}`;
+      const endDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+      const slot = (id, location, fields = {}) => ({
+        slotId: `${id}_${variant}`, VoicePart: 'Drums', Date: endDate,
+        Location: location, LocationStatus: 'unresolved', showOnMapView: true,
+        resolveMapLocationOnPublish: true, searchSource: 'search_all', ...fields,
+      });
+      const publish = httpsCallable(clientFunctionsAlice, 'publishSubRequestGroup');
+      const call = (group, slots, fields = {}, callable = publish) => callable({
+        requestGroupId: `${group}_${variant}`, slots, ...fields,
+      });
+      const canonical = id => adminDb.ref(`SubRequests/${id}_${variant}`);
+      const outsider = env.authenticatedContext(userCarol).database();
+      const favorite = env.authenticatedContext(userBob).database();
+      const publicRow = async id => (await assertSucceeds(
+        outsider.ref(`publicSubRequests/${id}_${variant}`).get(),
+      )).val();
+      const pointOf = row => [row.latitude, row.longitude, row.locationPrecision];
+      const address = 'Torggatan 14, Ljusdal';
+
+      try {
+        await adminDb.ref(`Bands/${bandId}`).set({ Members_band: { [userAlice]: { Role: 'Leader' } },
+          Events: { linked: { rehearsals: [{ id: 'performance', location: 'Kyrkogatan 2, Ljusdal',
+            latitude: 61.81, longitude: 16.08 }] },
+            same_address: { Location: address, Latitude: point.lat, Longitude: point.lng },
+            linked_city_point: { Location: 'Övningsbyn', LocationPrecision: 'city',
+              Latitude: 61.2, Longitude: 16.3 },
+            multiple_cities: { rehearsals: [{ location: 'Kyrkogatan 2, Ljusdal' },
+              { location: 'Drottninggatan 3, Stockholm' }] },
+          } });
+        await adminDb.ref(`users/${userAlice}/Favorites/${userBob}`).set(true);
+        const outsiderPublish = httpsCallable(clientFunctionsCarol, 'publishSubRequestGroup');
+        await assert.rejects(call('forbidden', [slot('blocked', address)], { bandId }, outsiderPublish),
+          error => error.code === 'functions/permission-denied');
+        await call('city_pins', [slot('sub', address), slot('other', address, { RequestType: 'Other' }),
+          slot('private', address, { searchSource: 'favorites', targetUserIds: [userBob] })]);
+        for (const id of ['sub', 'other']) {
+          const row = await publicRow(id);
+          assert.deepStrictEqual(pointOf(row), [city.lat, city.lng, 'city']);
+          assert.strictEqual(row.location, address);
+          assert.strictEqual(row.showOnMapView, true);
+          assert.strictEqual(row.resolveMapLocationOnPublish, undefined);
+        }
+        assert.strictEqual((await canonical('sub').get()).val().Latitude, city.lat);
+        assert.strictEqual((await canonical('sub').get()).val().resolveMapLocationOnPublish, undefined);
+        assert.strictEqual(await publicRow('private'), null);
+        const privatePath = `userSubRequestFeed/${userBob}/private_${variant}`;
+        assert.deepStrictEqual(pointOf((await assertSucceeds(favorite.ref(privatePath).get())).val()),
+          [city.lat, city.lng, 'city']);
+        await assertFails(outsider.ref(privatePath).get());
+
+        await call('linked', [slot('linked', 'Torggatan 14')], { bandId, eventId: 'linked' });
+        const linked = await publicRow('linked');
+        assert.strictEqual(linked.location, 'Torggatan 14');
+        assert.deepStrictEqual(pointOf(linked), [city.lat, city.lng, 'city']);
+        await call('linked_city_point', [slot('linked_city_point', 'Torggatan 14')],
+          { bandId, eventId: 'linked_city_point' });
+        assert.deepStrictEqual(pointOf(await publicRow('linked_city_point')), [61.2, 16.3, 'city']);
+        await call('reuse_event', [slot('reuse_event', address)], { bandId, eventId: 'same_address' });
+        assert.deepStrictEqual(pointOf(await publicRow('reuse_event')), [point.lat, point.lng, 'exact']);
+        await call('reuse_event', [slot('reuse_event', address)], { bandId, eventId: 'same_address' });
+        assert.deepStrictEqual(pointOf(await publicRow('reuse_event')), [point.lat, point.lng, 'exact']);
+
+        await call('edit', [slot('reuse_event', 'Testvägen 4, Stockholm', {
+          Latitude: point.lat, Longitude: point.lng, LocationStatus: 'resolved', venue: 'Test Venue',
+        })], { bandId, eventId: 'same_address' });
+        const edited = await publicRow('reuse_event');
+        assert.deepStrictEqual(pointOf(edited), [59.3293, 18.0686, 'city']);
+        assert.strictEqual(edited.location, 'Testvägen 4, Stockholm');
+        assert.strictEqual(edited.venue, 'Test Venue');
+
+        for (const [name, location, fields] of [
+          ['no_locality', 'Torggatan 14', {}],
+          ['unknown', 'Okändvägen 3, Okändort', { bandId, eventId: 'linked' }],
+          ['ambiguous', 'Torggatan 14', { bandId, eventId: 'multiple_cities' }],
+          ['wrong_country', 'Torggatan 14, Ljusdal, Norway', {}],
+        ]) {
+          await assert.rejects(call(name, [slot(name, location), slot(`${name}_other`, address)], fields),
+            error => error.code === 'functions/failed-precondition' && error.details.reason === 'map-address-unresolved');
+          assert.strictEqual((await canonical(name).get()).exists(), false);
+          assert.strictEqual(await publicRow(`${name}_other`), null, 'A failed lookup cannot publish part of a group');
+        }
+        await call('list_only', [slot('list_only', 'Torggatan 14', { showOnMapView: false })]);
+        assert.strictEqual((await publicRow('list_only')).showOnMapView, false);
+        assert.strictEqual((await publicRow('list_only')).latitude, undefined);
+        await call('new_member', [slot('new_member', address, { RequestType: 'New Band Member', City: 'Ljusdal',
+          Latitude: point.lat, Longitude: point.lng })]);
+        const member = await publicRow('new_member');
+        assert.strictEqual(member.location, 'Ljusdal');
+        assert.deepStrictEqual(pointOf(member), [61.8, 16.1, 'city']);
+        assert.strictEqual(member.mapAddressResolved, undefined);
+      } finally {
+        await env.cleanup();
+      }
+    });
+
     it(`${variant}: confirms a missing street pin without changing the saved address or audience`, async () => {
       const env = await initializeTestEnvironment({
         projectId: PROJECT_ID,

@@ -28,6 +28,7 @@ class SubRequestMapTarget {
       longitude: request.longitude,
       cityPrecision:
           request.isNewMember || request.locationPrecision == LocationPrecision.city,
+      useResolvedCityPoint: !request.isNewMember && request.extraFields['mapAddressResolved'] == true,
     );
     if (location == null) return null;
     return SubRequestMapTarget._(
@@ -59,6 +60,7 @@ class SubRequestMapTarget {
     double? latitude,
     double? longitude,
     bool cityPrecision = false,
+    bool useResolvedCityPoint = false,
   }) {
     final text = address?.trim() ?? '';
     final city = cityLabel?.trim() ?? '';
@@ -69,7 +71,7 @@ class SubRequestMapTarget {
 
     var lat = latitude;
     var lng = longitude;
-    if (approximate) {
+    if (approximate && !useResolvedCityPoint) {
       if (LocationService.isValidCoordinate(lat, lng)) {
         lat = double.parse(lat!.toStringAsFixed(1));
         lng = double.parse(lng!.toStringAsFixed(1));

@@ -529,6 +529,36 @@ void main() {
       expect(detailText('15.15–17.00'), findsNothing);
     });
 
+    testWidgets('Approximate map pins keep public street addresses in Find Gigs', (tester) async {
+      const substituteAddress = 'Torggatan 14, Ljusdal';
+      const otherAddress = 'Torggatan 16, Ljusdal';
+      await showRequests(tester, [
+        for (final (type, address) in [('Substitute', substituteAddress), ('Other', otherAddress)])
+          SubRequest.fromJson({
+            'bandName': '$type Band',
+            'requestType': type,
+            'location': address,
+            'city': 'Ljusdal',
+            'locationPrecision': 'city',
+            'mapAddressResolved': true,
+            'showOnMapView': true,
+            'latitude': 61.8286,
+            'longitude': 16.0958,
+          }, type),
+      ]);
+
+      expect(find.text(substituteAddress), findsOneWidget);
+      expect(find.text(otherAddress), findsOneWidget);
+      for (final (type, address) in [('Substitute', substituteAddress), ('Other', otherAddress)]) {
+        await tester.tap(find.text('$type Band'));
+        await pumpUiTransitions(tester);
+        expect(find.descendant(of: find.byType(BottomSheet), matching: find.textContaining(address)), findsAtLeastNWidgets(1));
+        expect(detailText('Show on Map'), findsOneWidget);
+        Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+        await pumpUiTransitions(tester);
+      }
+    });
+
     testWidgets('City-precision requests keep street addresses out of Find Gigs', (
       tester,
     ) async {

@@ -432,6 +432,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       longitude: request.longitude,
       cityPrecision:
           request.isNewMember || request.locationPrecision == LocationPrecision.city,
+      useResolvedCityPoint: !request.isNewMember && request.extraFields['mapAddressResolved'] == true,
     );
     final address = request.location?.trim() ?? '';
     final canSetPin = FeatureToggles.enableMapView && location == null && !request.isNewMember &&
@@ -600,7 +601,8 @@ class __AuthorizedSubRequestResponseDetailsScreenState
               ],
             ),
             if (!isManageMemberRecruitment(widget.subRequest) &&
-                widget.subRequest.locationPrecision != LocationPrecision.city)
+                (widget.subRequest.locationPrecision != LocationPrecision.city ||
+                    widget.subRequest.hasApproximateMapAddress))
               OpenEventAddressButton.forLocation(address: widget.subRequest.location),
           ],
           if (!widget.subRequest.isMapOnlyPin &&

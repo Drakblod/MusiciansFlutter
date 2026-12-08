@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 // ignore: depend_on_referenced_packages
@@ -34,6 +34,7 @@ class _MockFindMusicianService extends Fake implements FirebaseService {
   final List<SubRequest> savedBatchRequests = [];
 
   int publishCalls = 0;
+  FirebaseFunctionsException? publishError;
 
   @override
   bool get isLoggedIn => true;
@@ -118,6 +119,7 @@ class _MockFindMusicianService extends Fake implements FirebaseService {
   @override
   Future<List<String>> saveSubRequestsBatchAsync(List<SubRequest> requests) async {
     publishCalls++;
+    if (publishError case final error?) throw error;
     savedBatchRequests.addAll(requests);
     allSubRequests.addAll(requests);
     return requests.asMap().entries.map((e) => 'sub_id_${e.key}').toList();
@@ -620,13 +622,7 @@ void main() {
       expect(find.text('Set on Map'), findsNothing);
       final mapSwitch = find.byType(RequestMapVisibilityField);
       await tester.ensureVisible(mapSwitch);
-      await tester.tap(mapSwitch);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(find.text('Set map pin'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Set map pin'), findsNothing);
       expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isFalse);
       expect(appState.mockService.publishCalls, 0);
       await tester.ensureVisible(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
@@ -641,6 +637,7 @@ void main() {
       expect(published.location, 'Torggatan 14, Ljusdal');
       final reloaded = SubRequest.fromJson(published.toJson(), 'saved');
       expect(reloaded.showOnMapView, isFalse);
+      expect(published.extraFields, isNot(contains('resolveMapLocationOnPublish')));
       expect(reloaded.location, 'Torggatan 14, Ljusdal');
       expect(reloaded.venue, 'Kulturhus 32');
       expect(published.city, 'Ljusdal');
@@ -650,7 +647,7 @@ void main() {
       expect(published.locationStatus, LocationResolutionStatus.unresolved);
     });
 
-    testWidgets('Map opt-in places a pin before publishing a new Substitute request', (tester) async {
+    testWidgets('Map opt-in publishes a new Substitute with one click and no dialog', (tester) async {
       await _pumpFindSubScreen(tester, appState);
       final type = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
       await tester.tap(type);
@@ -665,39 +662,29 @@ void main() {
       expect(find.text('Approximate city pin available.'), findsOneWidget);
       await tester.enterText(address, 'Torggatan 14, Ljusdal');
       await tester.pump();
-      expect(find.textContaining('No map position yet.'), findsOneWidget);
+      expect(find.textContaining('Publishing uses a saved address pin'), findsOneWidget);
       await tester.tap(mapSwitch);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
-      final map = find.byType(GoogleMap);
-      expect(tester.widget<GoogleMap>(map).markers, isEmpty);
-      final usePin = find.widgetWithText(FilledButton, 'Use this pin');
-      expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
-      const selected = LatLng(61.8271, 16.0984);
-      tester.widget<GoogleMap>(map).onTap!(selected);
-      await tester.pump();
-      await tester.tap(usePin);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(AlertDialog), findsNothing);
       expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isTrue);
-      expect(find.text('Exact pin available.'), findsOneWidget);
       expect(appState.mockService.publishCalls, 0);
       final submit = find.textContaining('PUBLISH SUBSTITUTE REQUESTS');
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(AlertDialog), findsNothing);
       expect(appState.mockService.publishCalls, 1);
       final stored = SubRequest.fromJson(appState.mockService.savedBatchRequests.single.toJson(), 'saved');
       expect(stored.showOnMapView, isTrue);
       expect(stored.location, 'Torggatan 14, Ljusdal');
-      expect(stored.locationPrecision, LocationPrecision.exact);
       expect(stored.isLive, isTrue);
-      final marker = SubRequestMapTarget.forDiscovery(stored)!;
-      expect([marker.latitude, marker.longitude], [selected.latitude, selected.longitude]);
+      expect(stored.hasValidCoordinates, isFalse);
+      expect(stored.extraFields['resolveMapLocationOnPublish'], isTrue);
     });
 
-    testWidgets('Editing the address after opt-in requires a fresh pin at Publish', (tester) async {
+    testWidgets('An unresolved address keeps the edited draft and permits a list-only retry', (tester) async {
       await _pumpFindSubScreen(tester, appState);
       final type = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
       await tester.tap(type);
@@ -711,29 +698,27 @@ void main() {
       await tester.ensureVisible(mapSwitch);
       await tester.tap(mapSwitch);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      final map = find.byType(GoogleMap);
-      tester.widget<GoogleMap>(map).onTap!(const LatLng(61.8271, 16.0984));
-      await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, 'Use this pin'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(AlertDialog), findsNothing);
 
       await tester.ensureVisible(address);
       await tester.enterText(address, 'Turistvägen 3, Järvsö');
+      appState.mockService.publishError = FirebaseFunctionsException(
+        code: 'failed-precondition',
+        message: 'Address lookup did not find a reliable position.',
+        details: {'reason': 'map-address-unresolved'},
+      );
       final publish = find.textContaining('PUBLISH SUBSTITUTE REQUESTS');
       await tester.ensureVisible(publish);
       await tester.tap(publish);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
-      expect(find.widgetWithText(AlertDialog, 'Turistvägen 3, Järvsö'), findsOneWidget);
-      expect(tester.widget<GoogleMap>(map).markers, isEmpty);
-      expect(appState.mockService.publishCalls, 0);
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(appState.mockService.publishCalls, 0);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('Add or correct the locality'), findsOneWidget);
+      expect(tester.widget<TextFormField>(address).controller!.text, 'Turistvägen 3, Järvsö');
+      expect(appState.mockService.publishCalls, 1);
+      expect(appState.mockService.savedBatchRequests, isEmpty);
 
+      appState.mockService.publishError = null;
       await tester.ensureVisible(mapSwitch);
       await tester.tap(mapSwitch);
       await tester.pump();
@@ -742,10 +727,35 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       final stored = appState.mockService.savedBatchRequests.single;
-      expect(appState.mockService.publishCalls, 1);
+      expect(appState.mockService.publishCalls, 2);
       expect(stored.location, 'Turistvägen 3, Järvsö');
       expect(stored.showOnMapView, isFalse);
       expect(stored.hasValidCoordinates, isFalse);
+    });
+
+    test('Published feed coordinates become Map View targets with their saved precision', () {
+      final now = DateTime.utc(2026, 12, 8);
+      for (final precision in ['exact', 'city']) {
+        final row = SubRequest.fromJson({
+          'requestType': 'Substitute', 'showOnMapView': true,
+          'mapAddressResolved': true, 'locationPrecision': precision,
+          'location': 'Torggatan 14, Ljusdal', 'city': 'Ljusdal',
+          'latitude': 61.8271, 'longitude': 16.0984,
+          'date': now.add(const Duration(days: 3)).toIso8601String(),
+          'status': 'published',
+        }, 'saved_request');
+        final discoverable = SubRequestMapTarget.forDiscovery(row)!;
+        final target = SubRequestMapTarget.fromRequest(discoverable)!;
+        expect([target.latitude, target.longitude], [61.8271, 16.0984]);
+        expect(discoverable.locationPrecision?.name, precision);
+        expect(target.approximate, precision != 'exact');
+        expect(discoverable.location, 'Torggatan 14, Ljusdal');
+        expect(SubRequestMapTarget.forDiscovery(row.copyWith(showOnMapView: false)), isNull);
+        final marker = processUnifiedMapItems(
+          staffingAndPromoItems: [discoverable], eventItems: [], now: now,
+        ).single;
+        expect([marker.originalPosition.latitude, marker.originalPosition.longitude], [61.8271, 16.0984]);
+      }
     });
 
     test('20. Automatic Map View projection behavior remains intact', () {
@@ -923,7 +933,7 @@ void main() {
       expect(find.text('Please enter the gig address.'), findsOneWidget);
     });
 
-    testWidgets('25. Publishing Other request succeeds with canonical requestType Other and role Other', (tester) async {
+    testWidgets('25. Other requests can opt in and publish without a map dialog', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 
       // Switch to Other
@@ -960,6 +970,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       // Tap PUBLISH REQUEST
+      final mapSwitch = find.byType(RequestMapVisibilityField);
+      await tester.ensureVisible(mapSwitch);
+      await tester.tap(mapSwitch);
+      await tester.pump();
+      expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isTrue);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.ensureVisible(find.text('PUBLISH REQUEST'));
       await tester.tap(find.text('PUBLISH REQUEST'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -972,6 +989,9 @@ void main() {
       expect(published.location, equals('Konserthuset, Stockholm'));
       expect(published.latitude, isNull);
       expect(published.longitude, isNull);
+      expect(published.showOnMapView, isTrue);
+      expect(published.extraFields['resolveMapLocationOnPublish'], isTrue);
+      expect(find.byType(AlertDialog), findsNothing);
     });
   });
 }

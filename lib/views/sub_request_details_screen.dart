@@ -52,7 +52,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
     final compact =
         !gig.isNewMember && resolveRequestTypeLabel(gig) == 'Substitute';
     final allowsStreet = !gig.isNewMember &&
-        gig.locationPrecision != LocationPrecision.city;
+        (gig.locationPrecision != LocationPrecision.city || gig.hasApproximateMapAddress);
     final venue = allowsStreet ? gig.venue?.trim() ?? '' : '';
     final isCreator = currentUserId != null &&
         (gig.creatorUserId == currentUserId || gig.userId == currentUserId);

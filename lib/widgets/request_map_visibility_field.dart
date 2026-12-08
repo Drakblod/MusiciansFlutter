@@ -10,17 +10,20 @@ class RequestMapVisibilityField extends StatelessWidget {
     required this.enabled,
     required this.location,
     required this.onChanged,
+    this.resolvesOnPublish = false,
   });
 
   final bool enabled;
   final CanonicalLocation? location;
   final ValueChanged<bool>? onChanged;
+  final bool resolvesOnPublish;
 
   @override
   Widget build(BuildContext context) {
     final message = switch (location?.precision) {
       LocationPrecision.exact => 'Exact pin available.',
       LocationPrecision.city => 'Approximate city pin available.',
+      null when resolvesOnPublish => 'Publishing uses a saved address pin or shows an approximate location for a recognized city.',
       null => 'No map position yet. An exact pin needs saved coordinates for '
           'this address. A recognized city can show an approximate pin. '
           'The request can still appear in the list.',

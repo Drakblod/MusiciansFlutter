@@ -981,6 +981,9 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
               ),
             ],
 
+            if (widget.gig.hasApproximateMapAddress)
+              const Text('Approximate city location'),
+
             // 4. Description / Details (visible label: "Description / Details", appears only once, cleanly omitted if empty)
             if (details.description != null) ...[
               const SizedBox(height: 8),

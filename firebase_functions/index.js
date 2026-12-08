@@ -18,6 +18,7 @@ const eventReadModels = require('./event_read_models');
 const eventMutations = require('./event_mutations');
 const selfEventSubstitute = require('./self_event_substitute');
 const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
+const { resolvePublicationLocation } = require('./sub_request_publication_location');
 exports.storageMedia = onRequest({region:'europe-west1', cors:true, timeoutSeconds:540},
   require('./storage_media').handler(admin));
 exports.mutateBandEvent = onCall({
@@ -838,7 +839,8 @@ function buildSanitizedFeedItem(subRequest) {
 
   const isNewMember = isNewMemberRequest(subRequest);
   const isCityPrecision = (subRequest.LocationPrecision || subRequest.locationPrecision) === 'city' || isNewMember;
-  const venue = isCityPrecision ? '' : staffingVenue(subRequest);
+  const mapAddressResolved = !isNewMember && subRequest.mapAddressResolved === true;
+  const venue = isCityPrecision && !mapAddressResolved ? '' : staffingVenue(subRequest);
 
   let lat = subRequest.Latitude ?? subRequest.latitude ?? null;
   let lng = subRequest.Longitude ?? subRequest.longitude ?? null;
@@ -864,7 +866,7 @@ function buildSanitizedFeedItem(subRequest) {
     }
     // Location label is strictly coarsened to city label only; never expose street addresses or house numbers
     locationLabel = cityLabel || 'Stockholm';
-  } else if (isCityPrecision) {
+  } else if (isCityPrecision && !mapAddressResolved) {
     if (lat !== null && lng !== null) {
       lat = Number(Number(lat).toFixed(1));
       lng = Number(Number(lng).toFixed(1));
@@ -921,6 +923,7 @@ function buildSanitizedFeedItem(subRequest) {
     latitude: lat,
     longitude: lng,
     locationPrecision: isCityPrecision ? 'city' : (subRequest.LocationPrecision || subRequest.locationPrecision || 'exact'),
+    ...(mapAddressResolved ? { mapAddressResolved: true } : {}),
     ...mapVisibilityFields(subRequest),
     payAmount: subRequest.PayAmount ?? subRequest.payAmount ?? null,
     payAmountMinor: subRequest.PayAmountMinor ?? subRequest.payAmountMinor ?? null,
@@ -1098,6 +1101,7 @@ exports.publishSubRequestGroup = onCall({
   const bandless = ['freelance','standalone'].includes(bandId);
   if (!bandless && !ownScope) await membershipAuthority.requireManager(db,bandId,callerId);
   const existingMapVisibility = new Map();
+  const linkedEventsMap = new Map();
   for (const slot of slots) {
     if (slot.showOnMapView !== undefined && typeof slot.showOnMapView !== 'boolean') {
       throw new HttpsError('invalid-argument', 'Map visibility must be a boolean.');
@@ -1115,30 +1119,17 @@ exports.publishSubRequestGroup = onCall({
       const existing = (await db.ref(`SubRequests/${id}`).get()).val();
       if (existing) {
         await membershipAuthority.authorizeRequest(db,callerId,existing,bandId);
-        const status = membershipAuthority.normalize(existing.Status ?? existing.status);
-        if (status !== 'draft' || slot.showOnMapView === undefined) {
-          existingMapVisibility.set(id, existing);
-        }
+        existingMapVisibility.set(id, existing);
       }
     }
     const linkedEvent = membershipAuthority.canonicalField(slot,'EventId','eventId') || eventId;
     if (linkedEvent) { slot.EventId = linkedEvent; slot.eventId = linkedEvent; }
     if (!ownScope && !bandless && linkedEvent && linkedEvent !== 'standalone' && !linkedEvent.startsWith('freelance')) {
       membershipAuthority.key(linkedEvent,'event ID');
-      if (!(await db.ref(`Bands/${bandId}/Events/${linkedEvent}`).get()).exists()) throw new HttpsError('permission-denied','Owning band event was not found.');
-    }
-  }
-
-  // Fetch linked events if needed for fallback coordinate inheritance ONLY when slot lacks own coordinates
-  const linkedEventsMap = {};
-  if (!ownScope && bandId && bandId !== 'freelance' && bandId !== 'standalone') {
-    for (const slot of slots) {
-      const slotEventId = slot.eventId || slot.EventId || eventId;
-      if (slotEventId && slotEventId !== 'standalone' && !slotEventId.startsWith('freelance') && !linkedEventsMap[slotEventId]) {
-        const evSnap = await db.ref(`/Bands/${bandId}/Events/${slotEventId}`).once('value');
-        if (evSnap.exists()) {
-          linkedEventsMap[slotEventId] = evSnap.val();
-        }
+      if (!linkedEventsMap.has(linkedEvent)) {
+        const event = (await db.ref(`Bands/${bandId}/Events/${linkedEvent}`).get()).val();
+        if (!event) throw new HttpsError('permission-denied','Owning band event was not found.');
+        linkedEventsMap.set(linkedEvent, event);
       }
     }
   }
@@ -1166,12 +1157,32 @@ exports.publishSubRequestGroup = onCall({
       throw new HttpsError('invalid-argument', 'This position must use the original Event request.');
     }
     const slotEventId = slot.eventId || slot.EventId || eventId;
-    const linkedEv = slotEventId ? linkedEventsMap[slotEventId] : null;
+    const linkedEv = linkedEventsMap.get(slotEventId);
     const existing = existingMapVisibility.get(rawKey);
-    const incomingLocation = resolveSubRequestLocation(slot, linkedEv);
-    delete incomingLocation.mapPinConfirmedByManager;
-    const locationResolvedSlot = preserveExactPoint(existing, incomingLocation, isNewMemberRequest);
-    const mapVisibility = mapVisibilityFields(existing ?? { showOnMapView: slot.showOnMapView });
+    const keepSavedVisibility = existing && (slot.showOnMapView === undefined ||
+      membershipAuthority.normalize(existing.Status ?? existing.status) !== 'draft');
+    const mapVisibility = mapVisibilityFields(keepSavedVisibility ? existing : { showOnMapView: slot.showOnMapView });
+    const resolveMapLocation = slot.resolveMapLocationOnPublish === true;
+    delete slot.resolveMapLocationOnPublish;
+    delete slot.mapAddressResolved;
+    delete slot.mapPinConfirmedByManager;
+    let locationResolvedSlot;
+    if (resolveMapLocation && mapVisibility.showOnMapView && !isNewMemberRequest(slot)) {
+      locationResolvedSlot = resolvePublicationLocation(slot, existing, linkedEv, resolveKnownCityCentroid);
+    } else {
+      const incomingLocation = resolveSubRequestLocation(slot, linkedEv);
+      locationResolvedSlot = preserveExactPoint(existing, incomingLocation, isNewMemberRequest);
+      if (existing?.mapAddressResolved === true && !resolveMapLocation &&
+          !isNewMemberRequest(slot) && locationResolvedSlot.Location === existing.Location) {
+        // Legacy retries may send the original, unresolved address again.
+        for (const field of ['Latitude', 'latitude', 'Longitude', 'longitude', 'City', 'city',
+          'LocationPrecision', 'locationPrecision', 'LocationStatus', 'locationStatus']) {
+          delete locationResolvedSlot[field];
+          if (existing[field] != null) locationResolvedSlot[field] = existing[field];
+        }
+        locationResolvedSlot.mapAddressResolved = true;
+      }
+    }
     delete locationResolvedSlot.showOnMapView;
     delete locationResolvedSlot.mapVisibilityRevision;
 

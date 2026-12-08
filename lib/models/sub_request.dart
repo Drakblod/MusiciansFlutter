@@ -642,6 +642,11 @@ class SubRequest {
   /// Whether this request represents a New Member recruitment search.
   bool get isNewMember => SubRequest.isNewMemberRecord(this);
 
+  /// An approximate map pin can accompany a street address in a staffing feed.
+  bool get hasApproximateMapAddress => !isNewMember &&
+      locationPrecision == LocationPrecision.city &&
+      extraFields['mapAddressResolved'] == true;
+
   /// Whether this request is active and live (published).
   bool get isLive => status == 'published';
 
