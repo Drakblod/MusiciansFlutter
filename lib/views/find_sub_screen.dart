@@ -24,6 +24,7 @@ import '../models/user_profile.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/band_event_presentation.dart';
+import '../utils/event_address_map.dart';
 import '../utils/thousands_separator_input_formatter.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
@@ -1133,27 +1134,57 @@ class _FindSubScreenState extends State<_FindSubForm> {
         latitude: event.latitude!, longitude: event.longitude!);
   }
 
+  CanonicalLocation? _draftMapLocation(EventStaffingSection section, {bool cityOnly = false}) {
+    final saved = cityOnly ? section.canonicalLocation : _savedAddressLocation(section);
+    if (cityOnly) {
+      return saved != null && saved.precision == LocationPrecision.city && saved.hasValidCoordinates
+          ? saved : null;
+    }
+    return SubRequestMapTarget.resolveLocation(
+      address: section.locationController.text,
+      latitude: saved?.latitude,
+      longitude: saved?.longitude,
+      cityPrecision: saved?.precision == LocationPrecision.city,
+    );
+  }
+
+  Future<bool> _ensureDraftMapLocation(EventStaffingSection section, {bool cityOnly = false}) async {
+    if (_draftMapLocation(section, cityOnly: cityOnly) != null) return true;
+
+    final address = section.locationController.text.trim();
+    if (cityOnly || !FeatureToggles.enableMapView || eventLocationMapUri(address) == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(cityOnly
+            ? 'Confirm the city before showing this request on the map.'
+            : 'Enter a street address to place a map pin, or publish in the list only.'),
+        backgroundColor: AppTheme.danger,
+      ));
+      return false;
+    }
+
+    final pin = await showRequestMapPinPicker(context, address);
+    if (pin == null || !pin.hasValidCoordinates || !mounted ||
+        !_eventSections.contains(section) || section.locationController.text.trim() != address) {
+      return false;
+    }
+    setState(() => section.canonicalLocation = pin);
+    return true;
+  }
+
   Widget _mapVisibilityField(EventStaffingSection section, {
     required bool enabled,
     required ValueChanged<bool> onChanged,
     bool cityOnly = false,
   }) => ValueListenableBuilder<TextEditingValue>(
     valueListenable: section.locationController,
-    builder: (context, value, _) {
-      final saved = cityOnly ? section.canonicalLocation : _savedAddressLocation(section);
-      final verifiedCity = saved != null &&
-          saved.precision == LocationPrecision.city && saved.hasValidCoordinates;
-      return RequestMapVisibilityField(
-        enabled: enabled,
-        location: cityOnly ? (verifiedCity ? saved : null) : SubRequestMapTarget.resolveLocation(
-          address: value.text,
-          latitude: saved?.latitude,
-          longitude: saved?.longitude,
-          cityPrecision: saved?.precision == LocationPrecision.city,
-        ),
-        onChanged: _isSubmitting ? null : onChanged,
-      );
-    },
+    builder: (context, _, _) => RequestMapVisibilityField(
+      enabled: enabled,
+      location: _draftMapLocation(section, cityOnly: cityOnly),
+      onChanged: _isSubmitting ? null : (value) async {
+        if (value && !await _ensureDraftMapLocation(section, cityOnly: cityOnly)) return;
+        if (mounted && _eventSections.contains(section)) onChanged(value);
+      },
+    ),
   );
 
   Future<void> _publishAllDraftRequests() async {
@@ -1256,6 +1287,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
         final startTimeStr = (section.startTime.hour.toString().padLeft(2, '0') + ':' + section.startTime.minute.toString().padLeft(2, '0'));
         final endTimeStr = (section.endTime.hour.toString().padLeft(2, '0') + ':' + section.endTime.minute.toString().padLeft(2, '0'));
 
+        final wantsMapPin = section.slots.any((slot) => slot.status == 'draft' && slot.showOnMapView);
+        if (wantsMapPin && !await _ensureDraftMapLocation(section)) return;
         final rawInputLoc = section.locationController.text.trim();
         final canonLoc = _substituteLocation(section);
         if (canonLoc == null) {
@@ -3823,6 +3856,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         _showMissingGigAddress();
         return;
       }
+      if (_showOtherOnMap && !await _ensureDraftMapLocation(sec)) return;
       final description = sec.descriptionController.text.trim();
       final descStr = description.isEmpty ? _messageController.text.trim() : description;
       final oCanon = _savedAddressLocation(sec) ?? CanonicalLocation.unresolved(locStr);

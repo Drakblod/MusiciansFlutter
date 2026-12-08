@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 // ignore: depend_on_referenced_packages
@@ -18,6 +19,7 @@ import 'package:musicians_flutter/views/find_gigs_screen.dart';
 import 'package:musicians_flutter/widgets/location_picker_field.dart';
 import 'package:musicians_flutter/widgets/open_event_address_button.dart';
 import 'package:musicians_flutter/utils/map_view_unified_feed_helper.dart';
+import 'package:musicians_flutter/utils/sub_request_map_target.dart';
 import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
 
 class _MockFindMusicianService extends Fake implements FirebaseService {
@@ -620,11 +622,13 @@ void main() {
       await tester.ensureVisible(mapSwitch);
       await tester.tap(mapSwitch);
       await tester.pump();
-      expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isTrue);
-      expect(find.textContaining('No map position yet.'), findsOneWidget);
-      await tester.tap(mapSwitch);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Set map pin'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isFalse);
+      expect(appState.mockService.publishCalls, 0);
       await tester.ensureVisible(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
       await tester.tap(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
       await tester.pump();
@@ -646,7 +650,7 @@ void main() {
       expect(published.locationStatus, LocationResolutionStatus.unresolved);
     });
 
-    testWidgets('Map opt-in saves even when a street has no mapped coordinates', (tester) async {
+    testWidgets('Map opt-in places a pin before publishing a new Substitute request', (tester) async {
       await _pumpFindSubScreen(tester, appState);
       final type = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
       await tester.tap(type);
@@ -664,6 +668,20 @@ void main() {
       expect(find.textContaining('No map position yet.'), findsOneWidget);
       await tester.tap(mapSwitch);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final map = find.byType(GoogleMap);
+      expect(tester.widget<GoogleMap>(map).markers, isEmpty);
+      final usePin = find.widgetWithText(FilledButton, 'Use this pin');
+      expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
+      const selected = LatLng(61.8271, 16.0984);
+      tester.widget<GoogleMap>(map).onTap!(selected);
+      await tester.pump();
+      await tester.tap(usePin);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isTrue);
+      expect(find.text('Exact pin available.'), findsOneWidget);
+      expect(appState.mockService.publishCalls, 0);
       final submit = find.textContaining('PUBLISH SUBSTITUTE REQUESTS');
       await tester.ensureVisible(submit);
       await tester.tap(submit);
@@ -672,8 +690,62 @@ void main() {
       expect(appState.mockService.publishCalls, 1);
       final stored = SubRequest.fromJson(appState.mockService.savedBatchRequests.single.toJson(), 'saved');
       expect(stored.showOnMapView, isTrue);
-      expect(stored.hasValidCoordinates, isFalse);
+      expect(stored.location, 'Torggatan 14, Ljusdal');
+      expect(stored.locationPrecision, LocationPrecision.exact);
       expect(stored.isLive, isTrue);
+      final marker = SubRequestMapTarget.forDiscovery(stored)!;
+      expect([marker.latitude, marker.longitude], [selected.latitude, selected.longitude]);
+    });
+
+    testWidgets('Editing the address after opt-in requires a fresh pin at Publish', (tester) async {
+      await _pumpFindSubScreen(tester, appState);
+      final type = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
+      await tester.tap(type);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('Concert').last);
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final address = find.widgetWithText(TextFormField, 'Address');
+      await tester.enterText(address, 'Torggatan 14, Ljusdal');
+      final mapSwitch = find.byType(RequestMapVisibilityField);
+      await tester.ensureVisible(mapSwitch);
+      await tester.tap(mapSwitch);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final map = find.byType(GoogleMap);
+      tester.widget<GoogleMap>(map).onTap!(const LatLng(61.8271, 16.0984));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Use this pin'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      await tester.ensureVisible(address);
+      await tester.enterText(address, 'Turistvägen 3, Järvsö');
+      final publish = find.textContaining('PUBLISH SUBSTITUTE REQUESTS');
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.widgetWithText(AlertDialog, 'Turistvägen 3, Järvsö'), findsOneWidget);
+      expect(tester.widget<GoogleMap>(map).markers, isEmpty);
+      expect(appState.mockService.publishCalls, 0);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(appState.mockService.publishCalls, 0);
+
+      await tester.ensureVisible(mapSwitch);
+      await tester.tap(mapSwitch);
+      await tester.pump();
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final stored = appState.mockService.savedBatchRequests.single;
+      expect(appState.mockService.publishCalls, 1);
+      expect(stored.location, 'Turistvägen 3, Järvsö');
+      expect(stored.showOnMapView, isFalse);
+      expect(stored.hasValidCoordinates, isFalse);
     });
 
     test('20. Automatic Map View projection behavior remains intact', () {
