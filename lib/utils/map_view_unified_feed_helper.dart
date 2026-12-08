@@ -17,6 +17,24 @@ enum MapItemKind {
   mockDemo,
 }
 
+enum MapMusicFilter { gigs, sessions }
+
+MapMusicFilter? mapMusicFilterFor(SubRequest item) {
+  switch (classifyMapItem(item)) {
+    case MapItemKind.staffingRequest:
+    case MapItemKind.newMemberRequest:
+    case MapItemKind.liveBroadcast:
+      return null;
+    case MapItemKind.event:
+    case MapItemKind.eventSchedulePart:
+    case MapItemKind.musicPromotion:
+    case MapItemKind.mockDemo:
+      return MapEventTypeHelper.getEventType(item) == MapEventType.jamSession
+          ? MapMusicFilter.sessions
+          : MapMusicFilter.gigs;
+  }
+}
+
 /// Represents a processed, deduplicated, and collision-resolved visual map marker item.
 class UnifiedMapMarkerItem {
   final String id;
@@ -209,6 +227,7 @@ bool isItemMatchingFilter({
   required String? mainCategory,
   required String? subCategory,
   required String instrumentQuery,
+  Set<MapMusicFilter> musicFilters = const {MapMusicFilter.gigs, MapMusicFilter.sessions},
   DateTime? now,
 }) {
   final current = now ?? DateTime.now();
@@ -219,6 +238,10 @@ bool isItemMatchingFilter({
   }
 
   final kind = classifyMapItem(item);
+  if (musicFilters.length < MapMusicFilter.values.length) {
+    final musicFilter = mapMusicFilterFor(item);
+    if (musicFilter != null && !musicFilters.contains(musicFilter)) return false;
+  }
 
   // 2. Primary Category Filter
   if (mainCategory == 'Music') {
@@ -228,36 +251,6 @@ bool isItemMatchingFilter({
       return false;
     }
 
-    // Secondary subfilter under Music
-    if (subCategory != null && subCategory != 'All Music') {
-      final eventType = MapEventTypeHelper.getEventType(item);
-      if (subCategory == 'Gigs / Rehearsals') {
-        final isGigOrRehearsal = eventType == MapEventType.gigConcert ||
-            eventType == MapEventType.concert ||
-            eventType == MapEventType.rehearsal;
-        if (!isGigOrRehearsal) return false;
-      } else if (subCategory == 'Gig' || subCategory == 'Gigs') {
-        if (eventType != MapEventType.gigConcert) return false;
-      } else if (subCategory == 'Concert' || subCategory == 'Concerts') {
-        if (eventType != MapEventType.concert) return false;
-      } else if (subCategory == 'Rehearsal' || subCategory == 'Rehearsals') {
-        if (eventType != MapEventType.rehearsal) return false;
-      } else if (subCategory == 'Jam Sessions' || subCategory == 'Jam Session') {
-        if (eventType != MapEventType.jamSession) return false;
-      } else if (subCategory == 'Demos / Recordings' || subCategory == 'Recorded Music') {
-        final isDemoOrRecording = kind == MapItemKind.musicPromotion ||
-            eventType == MapEventType.recordedMusic ||
-            eventType == MapEventType.jamSession;
-        if (!isDemoOrRecording) return false;
-      } else if (subCategory == 'Live Gigs / Rehearsals') {
-        final isEligible = eventType == MapEventType.gigConcert ||
-            eventType == MapEventType.concert ||
-            eventType == MapEventType.rehearsal;
-        if (!isEligible || !isMapEventCurrentlyActive(item, now: current)) {
-          return false;
-        }
-      }
-    }
     return true;
   }
 

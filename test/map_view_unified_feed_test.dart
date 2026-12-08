@@ -1114,20 +1114,38 @@ void main() {
       expect(nearestEndBoundary, equals(DateTime.parse('2026-11-20T21:00:00Z')));
     });
 
-    test('21. Visible copy verification: Approved visible chip renders "Gigs / Rehearsals"; stale label "Live Gigs / Rehearsals" is never rendered in UI', () {
-      // Verify filter counts evaluate 'Gigs / Rehearsals' properly
-      final gigItem = SubRequest(
-        id: 'ev_1',
-        extraFields: {'isEventProjection': true, 'eventType': 'gigConcert', 'startDateTime': '2026-11-20T19:00:00Z'},
-      );
-      final rehItem = SubRequest(
-        id: 'ev_2',
-        extraFields: {'isEventProjection': true, 'eventType': 'rehearsal', 'startDateTime': '2026-11-20T19:00:00Z'},
-      );
+    test('21. Music filters partition existing event types and leave staffing alone', () {
       final now = DateTime.parse('2026-11-20T12:00:00Z');
+      bool matches(SubRequest item, Set<MapMusicFilter> filters, {String? upper = 'Music'}) =>
+          isItemMatchingFilter(item: item, mainCategory: upper, subCategory: null,
+            instrumentQuery: '', musicFilters: filters, now: now);
+      for (final (type, group) in [
+        ('Gig', MapMusicFilter.gigs),
+        ('Concert', MapMusicFilter.gigs),
+        ('Rehearsal', MapMusicFilter.gigs),
+        ('recordedMusic', MapMusicFilter.gigs),
+        ('Gig Promo', MapMusicFilter.gigs),
+        ('Jam Session', MapMusicFilter.sessions),
+        ('openSession', MapMusicFilter.sessions),
+        ('Workshop', MapMusicFilter.sessions),
+      ]) {
+        final item = SubRequest(id: 'ev_$type', requestType: type,
+          extraFields: {'isEventProjection': true, 'eventType': type, 'startDateTime': '2026-11-20T19:00:00Z'});
+        expect(mapMusicFilterFor(item), group, reason: type);
+        expect(matches(item, {MapMusicFilter.gigs, MapMusicFilter.sessions}), isTrue);
+        expect(matches(item, {MapMusicFilter.gigs}), group == MapMusicFilter.gigs);
+        expect(matches(item, {MapMusicFilter.sessions}), group == MapMusicFilter.sessions);
+        expect(matches(item, {}), isFalse);
+      }
+      final staffing = SubRequest(id: 'staffing', requestType: 'Substitute', status: 'published', date: '2026-11-21');
+      expect(matches(staffing, {}, upper: null), isTrue);
+      expect(matches(staffing, {}, upper: 'Sub & Member Search'), isTrue);
+      expect(matches(staffing, {}), isFalse);
 
-      expect(isItemMatchingFilter(item: gigItem, mainCategory: 'Music', subCategory: 'Gigs / Rehearsals', instrumentQuery: '', now: now), isTrue);
-      expect(isItemMatchingFilter(item: rehItem, mainCategory: 'Music', subCategory: 'Gigs / Rehearsals', instrumentQuery: '', now: now), isTrue);
+      final nextWeek = SubRequest(id: 'next_week', requestType: 'Jam Session', date: '2026-11-24',
+        extraFields: {'isEventProjection': true, 'startDateTime': '2026-11-24T19:00:00Z'});
+      expect(matches(nextWeek, {MapMusicFilter.sessions}, upper: null), isTrue);
+      expect(matches(nextWeek, {MapMusicFilter.sessions}, upper: 'This Week'), isFalse);
     });
 
     test('22. Staffing feed isolation proof: Music Promotion pins (NotificationMode: map_pin) never enter staffing feeds', () {

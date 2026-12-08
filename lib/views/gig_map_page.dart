@@ -610,6 +610,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   bool _isLoading = true;
   String? _selectedMainCategory;
   String? _selectedSubCategory;
+  final Set<MapMusicFilter> _musicFilters = MapMusicFilter.values.toSet();
   String _instrumentQuery = '';
   final TextEditingController _instrumentSearchController = TextEditingController();
   bool _showInstrumentSearch = false;
@@ -2082,76 +2083,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       case 'This Week':
         return candidates.where((gig) => isDateWithinLocalCalendarWeek(gig, now: now)).length;
 
-      // Sub-filters under Music
-      case 'All Music':
-        return _getFilterCount('Music', profile);
-      case 'Gigs / Rehearsals':
-        return candidates.where((g) => isItemMatchingFilter(
-          item: g,
-          mainCategory: 'Music',
-          subCategory: 'Gigs / Rehearsals',
-          instrumentQuery: '',
-          now: now,
-        )).length +
-            (widget.showDemoData ? mockLiveRehearsals.length : 0);
-      case 'Live Gigs / Rehearsals':
-        return candidates.where((g) => isItemMatchingFilter(
-          item: g,
-          mainCategory: 'Music',
-          subCategory: 'Live Gigs / Rehearsals',
-          instrumentQuery: '',
-          now: now,
-        )).length +
-            (widget.showDemoData ? mockLiveRehearsals.where(isMockLiveRehearsalActive).length : 0);
-      case 'Gig':
-      case 'Gigs':
-      case 'Gig / Concert':
-        return candidates.where((g) => isItemMatchingFilter(
-          item: g,
-          mainCategory: 'Music',
-          subCategory: 'Gig',
-          instrumentQuery: '',
-          now: now,
-        )).length;
-      case 'Concert':
-      case 'Concerts':
-        return candidates.where((g) => isItemMatchingFilter(
-          item: g,
-          mainCategory: 'Music',
-          subCategory: 'Concert',
-          instrumentQuery: '',
-          now: now,
-        )).length;
-      case 'Rehearsal':
-      case 'Rehearsals':
-        return candidates.where((g) => isItemMatchingFilter(
-          item: g,
-          mainCategory: 'Music',
-          subCategory: 'Rehearsal',
-          instrumentQuery: '',
-          now: now,
-        )).length +
-            (widget.showDemoData ? mockLiveRehearsals.length : 0);
-      case 'Jam Session':
-      case 'Jam Sessions':
-        return candidates.where((g) => isItemMatchingFilter(
-          item: g,
-          mainCategory: 'Music',
-          subCategory: 'Jam Sessions',
-          instrumentQuery: '',
-          now: now,
-        )).length;
-      case 'Recorded Music':
-      case 'Demos / Recordings':
-      case 'Studio':
-        return candidates.where((g) => isItemMatchingFilter(
-          item: g,
-          mainCategory: 'Music',
-          subCategory: 'Demos / Recordings',
-          instrumentQuery: '',
-          now: now,
-        )).length;
-
       // Sub-filters under Sub & Member Search
       case 'All Sub/Member':
         return _getFilterCount('Sub & Member Search', profile);
@@ -2206,6 +2137,11 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     }
   }
 
+  bool get _includesDemoRehearsals => widget.showDemoData &&
+      (_selectedMainCategory == null || _selectedMainCategory == 'All' || _selectedMainCategory == 'Music');
+
+  bool get _showsDemoRehearsals => _includesDemoRehearsals && _musicFilters.contains(MapMusicFilter.gigs);
+
   void _evaluateCrosshairTargeting(List<SubRequest> filteredGigs) {
     final candidates = <MapTargetCandidate>[];
 
@@ -2215,18 +2151,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       }
     }
 
-    final showRehearsals = widget.showDemoData &&
-        (_selectedMainCategory == null ||
-            _selectedMainCategory == 'All' ||
-            (_selectedMainCategory == 'Music' &&
-                (_selectedSubCategory == null ||
-                    _selectedSubCategory == 'All Music' ||
-                    _selectedSubCategory == 'Rehearsal' ||
-                    _selectedSubCategory == 'Rehearsals' ||
-                    _selectedSubCategory == 'Gigs / Rehearsals' ||
-                    _selectedSubCategory == 'Live Gigs / Rehearsals')));
-
-    if (showRehearsals) {
+    if (_showsDemoRehearsals) {
       for (final reh in mockLiveRehearsals) {
         candidates.add(MapTargetCandidate.fromRehearsal(reh));
       }
@@ -2317,7 +2242,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     return _getNoteDescriptor(eventType, isLive: isLive);
   }
 
-  List<SubRequest> _getFilteredGigs(UserProfile? profile) {
+  List<SubRequest> _getFilteredGigs(UserProfile? profile, {Set<MapMusicFilter>? musicFilters}) {
     final mergedCandidateGigs = <SubRequest>[];
     final seenCandidateIds = <String>{};
     for (final g in _allGigs) {
@@ -2351,6 +2276,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         mainCategory: _selectedMainCategory,
         subCategory: _selectedSubCategory,
         instrumentQuery: _instrumentQuery,
+        musicFilters: musicFilters ?? _musicFilters,
         now: now,
       );
     }).toList();
@@ -2392,17 +2318,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       );
     }).toSet();
 
-    final showRehearsals = widget.showDemoData &&
-        (_selectedMainCategory == null ||
-            _selectedMainCategory == 'All' ||
-            (_selectedMainCategory == 'Music' &&
-                (_selectedSubCategory == null ||
-                    _selectedSubCategory == 'All Music' ||
-                    _selectedSubCategory == 'Rehearsal' ||
-                    _selectedSubCategory == 'Rehearsals' ||
-                    _selectedSubCategory == 'Gigs / Rehearsals' ||
-                    _selectedSubCategory == 'Live Gigs / Rehearsals')));
-
     final Set<Marker> realLiveMarkers = {};
     if (FeatureFlags.enableRealLiveBroadcasts && _activeRealBroadcasts.isNotEmpty) {
       for (final broadcast in _activeRealBroadcasts) {
@@ -2421,17 +2336,11 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       }
     }
 
-    if (!showRehearsals) {
+    if (!_showsDemoRehearsals) {
       return {...gigMarkers, ...realLiveMarkers};
     }
 
     final rehearsalMarkers = mockLiveRehearsals
-        .where((rehearsal) {
-          if (_selectedSubCategory == 'Live Gigs / Rehearsals') {
-            return isMockLiveRehearsalActive(rehearsal);
-          }
-          return true;
-        })
         .map((rehearsal) {
           final isLive = isMockLiveRehearsalActive(rehearsal);
           return Marker(
@@ -3687,6 +3596,18 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   Widget build(BuildContext context) {
     final appState = Provider.of<AppState>(context);
     final filteredGigs = _getFilteredGigs(appState.currentUserProfile);
+    final musicFilterCounts = <MapMusicFilter, int>{
+      if (_includesDemoRehearsals) MapMusicFilter.gigs: mockLiveRehearsals.length,
+    };
+    if (_selectedMainCategory != 'Sub & Member Search') {
+      final eligibleGigs = _musicFilters.length == MapMusicFilter.values.length
+          ? filteredGigs
+          : _getFilteredGigs(appState.currentUserProfile, musicFilters: const {MapMusicFilter.gigs, MapMusicFilter.sessions});
+      for (final gig in eligibleGigs) {
+        final filter = mapMusicFilterFor(gig);
+        if (filter != null) musicFilterCounts.update(filter, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
     final markers = _buildMarkers(filteredGigs);
 
     return Scaffold(
@@ -3851,24 +3772,22 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                     ),
                   ),
 
-                  // Row 4: Sub-filter Row (conditional when Music or Sub & Member Search is active)
-                  if (_selectedMainCategory == 'Music') ...[
+                  // Lower filters follow the active upper category.
+                  if (_selectedMainCategory != 'Sub & Member Search') ...[
                     const SizedBox(height: 6),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
                         children: [
-                          _buildSubFilterChip('Gigs / Rehearsals', MapEventType.gigConcert),
-                          _buildSubFilterChip('Gig', MapEventType.gigConcert),
-                          _buildSubFilterChip('Concert', MapEventType.concert),
-                          _buildSubFilterChip('Rehearsal', MapEventType.rehearsal),
-                          _buildSubFilterChip('Jam Sessions', MapEventType.jamSession),
-                          _buildSubFilterChip('Demos / Recordings', MapEventType.recordedMusic),
+                          _buildSubFilterChip('Gigs', MapEventType.gigConcert,
+                            musicFilter: MapMusicFilter.gigs, musicCount: musicFilterCounts[MapMusicFilter.gigs] ?? 0),
+                          _buildSubFilterChip('Sessions', MapEventType.jamSession,
+                            musicFilter: MapMusicFilter.sessions, musicCount: musicFilterCounts[MapMusicFilter.sessions] ?? 0),
                         ],
                       ),
                     ),
-                  ] else if (_selectedMainCategory == 'Sub & Member Search') ...[
+                  ] else ...[
                     const SizedBox(height: 6),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -4769,12 +4688,17 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     );
   }
 
-  Widget _buildSubFilterChip(String label, MapEventType sampleType) {
-    final isSelected = _selectedSubCategory == label;
+  Widget _buildSubFilterChip(
+    String label,
+    MapEventType sampleType, {
+    MapMusicFilter? musicFilter,
+    int? musicCount,
+  }) {
+    final isSelected = musicFilter == null ? _selectedSubCategory == label : _musicFilters.contains(musicFilter);
     final color = MapEventTypeHelper.getColor(sampleType);
-    final count = _getFilterCount(label, null);
+    final count = musicCount ?? _getFilterCount(label, null);
 
-    return Padding(
+    final chip = Padding(
       padding: const EdgeInsets.only(right: 6.0),
       child: GestureDetector(
         onTap: () {
@@ -4782,7 +4706,13 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             _audioController?.setFocusedTargetId(null);
           }
           setState(() {
-            _selectedSubCategory = isSelected ? null : label;
+            if (musicFilter == null) {
+              _selectedSubCategory = isSelected ? null : label;
+            } else if (isSelected) {
+              _musicFilters.remove(musicFilter);
+            } else {
+              _musicFilters.add(musicFilter);
+            }
             _selectedGig = null;
             _selectedRehearsal = null;
             _focusedTargetId = null;
@@ -4839,6 +4769,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         ),
       ),
     );
+    return Semantics(button: true, toggled: isSelected, child: chip);
   }
 
   Future<void> _openInstrumentTaxonomyPicker() async {

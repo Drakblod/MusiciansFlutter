@@ -180,7 +180,7 @@ void main() {
       expect(find.text('Upload Map View Pin / Audio'), findsOneWidget);
     });
 
-    testWidgets('3. Map View shows sub-filters when Music or Sub & Member Search is selected',
+    testWidgets('3. Map View keeps independent music filters and the existing staffing sub-filters',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -204,18 +204,28 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      // MUSIC tab is selected by default
-      // Tap MUSIC tab to view sub-filters
+      bool enabled(String label) => tester.widget<Semantics>(find.ancestor(
+        of: find.text(label),
+        matching: find.byWidgetPredicate((widget) => widget is Semantics && widget.properties.toggled != null),
+      ).first).properties.toggled!;
+
+      expect(enabled('Gigs'), isTrue);
+      expect(enabled('Sessions'), isTrue);
       final musicTab = find.byWidgetPredicate((w) => w is Text && (w.data == 'MUSIC' || w.data == 'Music'));
       await tester.tap(musicTab);
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Gig Promo'), findsNothing);
-      expect(find.text('Gig'), findsOneWidget);
-      expect(find.text('Concert'), findsOneWidget);
-      expect(find.text('Rehearsal'), findsWidgets);
-      expect(find.text('Jam Sessions'), findsOneWidget);
-      expect(find.text('Demos / Recordings'), findsOneWidget);
+      for (final oldLabel in ['Gig Promo', 'Gigs / Rehearsals', 'Gig', 'Concert', 'Jam Sessions', 'Demos / Recordings']) {
+        expect(find.text(oldLabel), findsNothing);
+      }
+      await tester.tap(find.text('Gigs'));
+      await tester.pump();
+      expect(enabled('Gigs'), isFalse);
+      expect(enabled('Sessions'), isTrue);
+      await tester.tap(find.text('Sessions'));
+      await tester.pump();
+      expect(enabled('Gigs'), isFalse);
+      expect(enabled('Sessions'), isFalse);
 
       // Tap 'SUB & MEMBER SEARCH' tab
       final subTab = find.byWidgetPredicate((w) => w is Text && (w.data == 'SUB & MEMBER SEARCH' || w.data == 'Sub...'));
@@ -227,6 +237,8 @@ void main() {
       expect(find.text('New Members'), findsOneWidget);
       expect(find.text('Paid Gigs'), findsWidgets);
       expect(find.text('Search Instruments'), findsOneWidget);
+      expect(find.text('Gigs'), findsNothing);
+      expect(find.text('Sessions'), findsNothing);
 
       // Tap 'Search Instruments' to open instrument picker
       await tester.tap(find.text('Search Instruments'));
