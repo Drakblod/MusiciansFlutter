@@ -2765,10 +2765,17 @@ exports.createAgreementConversation = onCall({
   return { conversationId, agreement: agreementPayload };
 });
 
+const messagesCallableRuntime = {
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+};
+
 /**
  * 3. sendDirectMessage
  */
-exports.sendDirectMessage = onCall({ region: 'europe-west1' }, async (request) => {
+exports.sendDirectMessage = onCall(messagesCallableRuntime, async (request) => {
   const senderUid = request.auth?.uid;
   if (!senderUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
@@ -2907,7 +2914,7 @@ function isParticipantMember(pMap, targetUid) {
 /**
  * 4. markDirectConversationRead
  */
-exports.markDirectConversationRead = onCall({ region: 'europe-west1' }, async (request) => {
+exports.markDirectConversationRead = onCall(messagesCallableRuntime, async (request) => {
   const selfUid = request.auth?.uid;
   const conversationId = request.data?.conversationId;
 
@@ -3318,7 +3325,7 @@ exports.createBandSectionConversation = onCall({
   return { conversationId };
 });
 
-exports.createMessagesGroupConversation = onCall({ region: 'europe-west1' }, async (request) => {
+exports.createMessagesGroupConversation = onCall(messagesCallableRuntime, async (request) => {
   const callerUid = request.auth?.uid;
   if (!callerUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
@@ -3379,7 +3386,7 @@ exports.createMessagesGroupConversation = onCall({ region: 'europe-west1' }, asy
 /**
  * 7. sendBandSectionMessage
  */
-exports.sendBandSectionMessage = onCall({ region: 'europe-west1' }, async (request) => {
+exports.sendBandSectionMessage = onCall(messagesCallableRuntime, async (request) => {
   const senderUid = request.auth?.uid;
   if (!senderUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
