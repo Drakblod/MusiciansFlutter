@@ -16,6 +16,8 @@ import 'chat_detail_screen.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../utils/active_manage_requests.dart';
 import '../widgets/request_management_gate.dart';
+import '../utils/sub_request_map_target.dart';
+import '../widgets/request_map_visibility_field.dart';
 
 class SubRequestResponseDetailsScreen extends StatelessWidget {
   const SubRequestResponseDetailsScreen({
@@ -55,6 +57,8 @@ class __AuthorizedSubRequestResponseDetailsScreenState
   String? _selectedUserId;
   bool _isLoading = true;
   bool _responderUnavailable = false;
+  bool _isSavingMapVisibility = false;
+  bool? _savedMapVisibility;
 
   @override
   void initState() {
@@ -411,6 +415,62 @@ class __AuthorizedSubRequestResponseDetailsScreenState
     }
   }
 
+  Future<void> _editMapVisibility() async {
+    final request = widget.subRequest;
+    final id = request.subRequestId ?? request.id;
+    if (!_current || _isSavingMapVisibility || id == null) return;
+    final service = context.read<AppState>().firebaseService;
+    var selected = _savedMapVisibility ?? request.showOnMapView ??
+        request.hasValidCoordinates;
+    final location = SubRequestMapTarget.resolveLocation(
+      address: request.location,
+      cityLabel: request.city,
+      latitude: request.latitude,
+      longitude: request.longitude,
+      cityPrecision:
+          request.isNewMember || request.locationPrecision == LocationPrecision.city,
+    );
+    final update = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, updateSwitch) => AlertDialog(
+          title: const Text('Edit map visibility'),
+          content: SingleChildScrollView(
+            child: RequestMapVisibilityField(
+              enabled: selected,
+              location: location,
+              onChanged: (value) => updateSwitch(() => selected = value),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, selected),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!_current || update == null) return;
+    setState(() => _isSavingMapVisibility = true);
+    try {
+      await service.setSubRequestMapVisibilityAsync(id, update);
+      if (_current) setState(() => _savedMapVisibility = update);
+    } catch (_) {
+      if (mounted && _current) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not save map visibility. Try again.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingMapVisibility = false);
+    }
+  }
+
   Widget _buildRequestSummaryHeader() {
     final presentation = SubRequestCardPresentation.fromSubRequest(
       widget.subRequest,
@@ -509,6 +569,14 @@ class __AuthorizedSubRequestResponseDetailsScreenState
                 widget.subRequest.locationPrecision != LocationPrecision.city)
               OpenEventAddressButton.forLocation(address: widget.subRequest.location),
           ],
+          if (!widget.subRequest.isMapOnlyPin &&
+              widget.subRequest.assignedUserId == null &&
+              const {'published', 'open', 'active'}.contains(widget.subRequest.status))
+            TextButton.icon(
+              onPressed: _isSavingMapVisibility ? null : _editMapVisibility,
+              icon: const Icon(Icons.map_outlined),
+              label: Text(_isSavingMapVisibility ? 'Saving…' : 'Edit map visibility'),
+            ),
 
           // 6. Description / Details
           if (presentation.description != null) ...[

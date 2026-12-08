@@ -59,4 +59,38 @@ void main() {
       expect(find.byType(GoogleMap), findsNothing);
     });
   }
+
+  test('an opted-in city produces only a city pin and an unknown street has no pin', () {
+    final city = SubRequest.fromJson({
+      'location': 'Ljusdal, Sweden', 'showOnMapView': true,
+    }, 'city');
+    final marker = SubRequestMapTarget.forDiscovery(city)!;
+    expect(marker.locationPrecision, LocationPrecision.city);
+    expect([marker.latitude, marker.longitude], [61.8286, 16.0958]);
+    final street = SubRequest.fromJson({
+      'location': 'Torggatan 14, Ljusdal', 'showOnMapView': true,
+    }, 'street');
+    expect(SubRequestMapTarget.forDiscovery(street), isNull);
+    expect(street.isLive, isTrue);
+  });
+
+  testWidgets('explicit opt-out removes the pin and detail action after reload', (tester) async {
+    final original = SubRequest(
+      id: 'existing', location: 'Torggatan 14, Ljusdal',
+      latitude: 61.8271, longitude: 16.0984,
+    );
+    expect(SubRequestMapTarget.forDiscovery(original), same(original));
+    final saved = SubRequest.fromJson(
+      original.copyWith(showOnMapView: false).toJson(), 'existing');
+    expect(saved.showOnMapView, isFalse);
+    expect(saved.isLive, isTrue);
+    expect(SubRequestMapTarget.forDiscovery(saved), isNull);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: ShowSubRequestOnMapButton(request: saved)),
+    ));
+    expect(find.text('Show on Map'), findsNothing);
+    final enabled = SubRequest.fromJson(
+      saved.copyWith(showOnMapView: true).toJson(), 'existing');
+    expect(SubRequestMapTarget.forDiscovery(enabled)?.latitude, 61.8271);
+  });
 }

@@ -18,6 +18,7 @@ import 'package:musicians_flutter/views/find_gigs_screen.dart';
 import 'package:musicians_flutter/widgets/location_picker_field.dart';
 import 'package:musicians_flutter/widgets/open_event_address_button.dart';
 import 'package:musicians_flutter/utils/map_view_unified_feed_helper.dart';
+import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
 
 class _MockFindMusicianService extends Fake implements FirebaseService {
   final Map<String, BandEvent> events = {};
@@ -615,6 +616,16 @@ void main() {
         find.byType(OpenEventAddressButton),
       ).address?.trim(), 'Torggatan 14, Ljusdal');
       expect(find.text('Set on Map'), findsNothing);
+      final mapSwitch = find.byType(RequestMapVisibilityField);
+      await tester.ensureVisible(mapSwitch);
+      await tester.tap(mapSwitch);
+      await tester.pump();
+      expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isTrue);
+      expect(find.textContaining('No map position yet.'), findsOneWidget);
+      await tester.tap(mapSwitch);
+      await tester.pump();
+      expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isFalse);
+      await tester.ensureVisible(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
       await tester.tap(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -625,6 +636,7 @@ void main() {
       expect(published.requestType, equals('Substitute'));
       expect(published.location, 'Torggatan 14, Ljusdal');
       final reloaded = SubRequest.fromJson(published.toJson(), 'saved');
+      expect(reloaded.showOnMapView, isFalse);
       expect(reloaded.location, 'Torggatan 14, Ljusdal');
       expect(reloaded.venue, 'Kulturhus 32');
       expect(published.city, 'Ljusdal');
@@ -632,6 +644,36 @@ void main() {
       expect(published.longitude, isNull);
       expect(published.placeId, isNull);
       expect(published.locationStatus, LocationResolutionStatus.unresolved);
+    });
+
+    testWidgets('Map opt-in saves even when a street has no mapped coordinates', (tester) async {
+      await _pumpFindSubScreen(tester, appState);
+      final type = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
+      await tester.tap(type);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('Concert').last);
+      await tester.pump(const Duration(milliseconds: 350));
+      final address = find.widgetWithText(TextFormField, 'Address');
+      await tester.enterText(address, 'Ljusdal, Sweden');
+      await tester.pump();
+      final mapSwitch = find.byType(RequestMapVisibilityField);
+      await tester.ensureVisible(mapSwitch);
+      expect(find.text('Approximate city pin available.'), findsOneWidget);
+      await tester.enterText(address, 'Torggatan 14, Ljusdal');
+      await tester.pump();
+      expect(find.textContaining('No map position yet.'), findsOneWidget);
+      await tester.tap(mapSwitch);
+      await tester.pump();
+      final submit = find.textContaining('PUBLISH SUBSTITUTE REQUESTS');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(appState.mockService.publishCalls, 1);
+      final stored = SubRequest.fromJson(appState.mockService.savedBatchRequests.single.toJson(), 'saved');
+      expect(stored.showOnMapView, isTrue);
+      expect(stored.hasValidCoordinates, isFalse);
+      expect(stored.isLive, isTrue);
     });
 
     test('20. Automatic Map View projection behavior remains intact', () {

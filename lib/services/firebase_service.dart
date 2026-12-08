@@ -1628,6 +1628,17 @@ class FirebaseService {
     return null;
   });
 
+  Future<void> setSubRequestMapVisibilityAsync(
+    String subRequestId,
+    bool showOnMapView,
+  ) => _forCurrentSession(() async {
+    await _functions.httpsCallable('publishSubRequestGroup').call({
+      'action': 'setMapVisibility',
+      'subRequestId': subRequestId,
+      'showOnMapView': showOnMapView,
+    });
+  });
+
   Future<bool> deleteSubRequestAsync(
     String creatorId,
     String subRequestId,

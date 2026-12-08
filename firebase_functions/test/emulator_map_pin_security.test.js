@@ -498,4 +498,89 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
     });
   }
 
+  for (const [variant, rulesFile] of [
+    ['final', 'database.rules.json'],
+    ['transitional', 'database.transitional.rules.json'],
+  ]) {
+    it(`${variant}: changing request map visibility preserves the list and its exact audience`, async () => {
+      const env = await initializeTestEnvironment({
+        projectId: PROJECT_ID,
+        database: {
+          host: DB_HOST, port: DB_PORT,
+          rules: fs.readFileSync(path.join(__dirname, '../..', rulesFile), 'utf8'),
+        },
+      });
+      try {
+        const publish = httpsCallable(clientFunctionsAlice, 'publishSubRequestGroup');
+        const edit = (subRequestId, showOnMapView, call = publish) =>
+          call({ action:'setMapVisibility', subRequestId, showOnMapView });
+        const outsider = env.authenticatedContext(userCarol).database();
+        const recipient = env.authenticatedContext(userBob).database();
+        const publicId = 'map_visibility_public_' + variant;
+        const privateId = 'map_visibility_favorite_' + variant;
+        const upcoming = new Date(Date.now() + 7 * 86400000).toISOString().slice(0,10);
+        const common = { VoicePart:'Drums', Date:upcoming, Location:'Ljusdal, Sweden',
+          Latitude:61.8286, Longitude:16.0958, LocationPrecision:'city' };
+        const publicSlot = { ...common, slotId:publicId, searchSource:'search_all' };
+        const favoriteSlot = { ...common, slotId:privateId, searchSource:'favorites',
+          targetUserIds:[userBob] };
+        await adminDb.ref(`users/${userAlice}/Favorites/${userBob}`).set(true);
+        const canonical = adminDb.ref(`SubRequests/${publicId}`);
+        await canonical.set({ BandId:'freelance', CreatorUserId:userAlice,
+          Status:'draft', showOnMapView:true });
+        await publish({ requestGroupId:'map_visibility_' + variant, slots:[
+          { ...publicSlot, showOnMapView:false },
+          { ...favoriteSlot, showOnMapView:true },
+        ]});
+
+        const publicList = outsider.ref(`publicSubRequests/${publicId}`);
+        const favoriteList = recipient.ref(`userSubRequestFeed/${userBob}/${privateId}`);
+        const firstPublic = (await assertSucceeds(publicList.get())).val();
+        assert.strictEqual(firstPublic.showOnMapView,false);
+        assert.strictEqual((await canonical.get()).val().showOnMapView,false);
+        assert.strictEqual((await assertSucceeds(favoriteList.get())).val().showOnMapView,true);
+        assert.strictEqual((await outsider.ref(`publicSubRequests/${privateId}`).get()).exists(),false);
+        assert.strictEqual((await outsider.ref(`userSubRequestFeed/${userCarol}/${privateId}`).get()).exists(),false);
+        await assertFails(outsider.ref(`userSubRequestFeed/${userBob}/${privateId}`).get());
+        await assertFails(outsider.ref(`SubRequests/${privateId}`).get());
+        await assertFails(recipient.ref(`userSubRequestFeed/${userBob}/${privateId}/showOnMapView`).set(false));
+        const beforePublications = Object.keys((await adminDb.ref('subRequestPublications').get()).val()).sort();
+
+        await edit(publicId,true);
+        const editedPublic = (await assertSucceeds(publicList.get())).val();
+        assert.deepStrictEqual(editedPublic,{ ...firstPublic, showOnMapView:true, mapVisibilityRevision:1 });
+        await edit(publicId,false);
+        assert.strictEqual((await canonical.get()).val().showOnMapView,false);
+        assert.strictEqual((await assertSucceeds(publicList.get())).val().showOnMapView,false);
+        assert.strictEqual((await adminDb.ref(`creatorSubRequestFeed/${userAlice}/${publicId}`).get()).val().showOnMapView,false);
+
+        await assert.rejects(edit(privateId,false,httpsCallable(clientFunctionsBob,'publishSubRequestGroup')),
+          error => error.code === 'functions/permission-denied');
+        await assert.rejects(edit(privateId,'false'),error => error.code === 'functions/invalid-argument');
+        assert.strictEqual((await assertSucceeds(favoriteList.get())).val().showOnMapView,true);
+        await edit(privateId,false);
+        assert.strictEqual((await assertSucceeds(favoriteList.get())).val().showOnMapView,false);
+
+        // A retry repairs a stale copy without creating a row for a stranger.
+        await adminDb.ref(`userSubRequestFeed/${userBob}/${privateId}`).update({
+          showOnMapView:true, mapVisibilityRevision:0,
+        });
+        await edit(privateId,false);
+        const repaired = (await assertSucceeds(favoriteList.get())).val();
+        assert.strictEqual(repaired.showOnMapView,false);
+        assert.strictEqual(repaired.mapVisibilityRevision,1);
+        assert.strictEqual((await outsider.ref(`publicSubRequests/${privateId}`).get()).exists(),false);
+        assert.strictEqual((await outsider.ref(`publicMapPinFeed/${privateId}`).get()).exists(),false);
+        assert.strictEqual((await outsider.ref(`userSubRequestFeed/${userCarol}/${privateId}`).get()).exists(),false);
+        assert.deepStrictEqual(Object.keys((await adminDb.ref('subRequestPublications').get()).val()).sort(),beforePublications);
+
+        await canonical.update({ Status:'closed', status:'closed' });
+        await assert.rejects(edit(publicId,true),error => error.code === 'functions/failed-precondition');
+        assert.strictEqual((await canonical.get()).val().showOnMapView,false);
+        assert.strictEqual((await assertSucceeds(publicList.get())).val().showOnMapView,false);
+      } finally {
+        await env.cleanup();
+      }
+    });
+  }
 });

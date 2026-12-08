@@ -30,6 +30,8 @@ import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/authorized_band_gate.dart';
 import '../widgets/searchable_category_multi_select_sheet.dart';
+import '../utils/sub_request_map_target.dart';
+import '../widgets/request_map_visibility_field.dart';
 
 class ResponderItem {
   final String userId;
@@ -66,6 +68,7 @@ class SubstituteSlotDraft {
   bool isExpanded;
   bool isFavoritesListOpen;
   bool isAddFavoriteOpen;
+  bool showOnMapView;
   String addFavoriteQuery;
 
   SubstituteSlotDraft({
@@ -89,6 +92,7 @@ class SubstituteSlotDraft {
     this.isExpanded = true,
     this.isFavoritesListOpen = false,
     this.isAddFavoriteOpen = false,
+    this.showOnMapView = false,
     this.addFavoriteQuery = '',
   })  : selectedFavoriteIds = selectedFavoriteIds ?? {},
         candidates = candidates ?? [];
@@ -399,7 +403,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
   final _newMemberDescriptionController = TextEditingController();
   final _newMemberLocationController = TextEditingController();
   CanonicalLocation? _newMemberCanonicalLocation;
-  CanonicalLocation? _otherCanonicalLocation;
   String? _existingRequestGroupId;
   String? _canonicalMultipleEventParentId;
 
@@ -407,6 +410,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   String _selectedRequestType = 'Substitute';
   String _selectedNewMemberInstrument = 'Electric Guitar';
   String _newMemberSource = 'search_all';
+  bool _showNewMemberOnMap = false;
   Set<String> _selectedNewMemberFavorites = {};
   bool _isNewMemberFavoritesOpen = false;
   bool _isNewMemberAddFavoriteOpen = false;
@@ -414,6 +418,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   String _selectedOtherInstrument = 'DJ';
   String _otherSource = 'search_all';
+  bool _showOtherOnMap = false;
   Set<String> _selectedOtherFavorites = {};
   bool _isOtherFavoritesOpen = false;
   bool _isOtherAddFavoriteOpen = false;
@@ -501,6 +506,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         _messageController.text = init.description ?? '';
         _newMemberDescriptionController.text = init.description ?? '';
         _newMemberSource = init.searchSource ?? 'search_all';
+        _showNewMemberOnMap = init.showOnMapView ?? false;
         if (init.targetUserIds != null) {
           _selectedNewMemberFavorites = init.targetUserIds!.toSet();
         }
@@ -510,6 +516,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         _selectedOtherInstrument = (init.voicePart != null && init.voicePart!.isNotEmpty) ? init.voicePart! : 'DJ';
         _messageController.text = init.description ?? '';
         _otherSource = init.searchSource ?? 'search_all';
+        _showOtherOnMap = init.showOnMapView ?? false;
         if (init.targetUserIds != null) {
           _selectedOtherFavorites = init.targetUserIds!.toSet();
         }
@@ -768,6 +775,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   replacedMemberId: subReq.replacedMemberId,
                   replacedMemberName: subReq.replacedMemberName,
                   searchSource: subReq.searchSource ?? 'search_all',
+                  showOnMapView: subReq.showOnMapView ?? false,
                   selectedFavoriteIds: targetFavIds,
                   status: subReq.status,
                   assignedUserId: subReq.assignedUserId,
@@ -913,6 +921,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         subRequestId: widget.initialRequest?.id ?? widget.initialRequest?.subRequestId,
         instrument: (widget.initialRequest?.voicePart != null && widget.initialRequest!.voicePart!.isNotEmpty) ? widget.initialRequest!.voicePart! : 'Electric Guitar',
         searchSource: widget.initialRequest?.searchSource ?? 'search_all',
+        showOnMapView: widget.initialRequest?.showOnMapView ?? false,
         selectedFavoriteIds: widget.initialRequest?.targetUserIds != null
             ? widget.initialRequest!.targetUserIds!.toSet()
             : <String>{},
@@ -1101,36 +1110,54 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   CanonicalLocation? _substituteLocation(EventStaffingSection section) {
     final address = section.locationController.text.trim();
-    final selected = section.canonicalLocation;
-    if (!FeatureToggles.enableMapAuthoringInForms) {
-      if (address.isEmpty) return null;
-      return CanonicalLocation.unresolved(address);
-    }
+    if (address.isEmpty) return null;
+    return _savedAddressLocation(section) ?? CanonicalLocation.unresolved(address);
+  }
 
-    // Keep existing confirmation and linked-event behavior when Map View is on.
-    final isDefaultCity = address == 'Stockholm, Sweden' || address == 'Ljusdal, Sweden';
-    if (selected != null && selected.hasValidCoordinates) {
-      if (address.isEmpty || isDefaultCity) {
-        section.locationController.text = selected.locationLabel;
-      }
+  CanonicalLocation? _savedAddressLocation(EventStaffingSection section) {
+    final address = section.locationController.text.trim();
+    if (address.isEmpty) return null;
+    bool matches(String label) =>
+        address.toLowerCase() == label.trim().toLowerCase();
+    final selected = section.canonicalLocation;
+    if (selected != null && selected.hasValidCoordinates &&
+        matches(selected.locationLabel)) {
       return selected;
     }
-    final resolved = isDefaultCity ? null : LocationService.resolveKnownCity(address);
-    if (resolved != null && resolved.hasValidCoordinates) return resolved;
     final event = section.event;
-    if (LocationService.isValidCoordinate(event.latitude, event.longitude)) {
-      return CanonicalLocation.exact(
-        latitude: event.latitude!,
-        longitude: event.longitude!,
-        locationLabel: event.location.isNotEmpty ? event.location : address,
-      );
+    if (!matches(event.location) ||
+        !LocationService.isValidCoordinate(event.latitude, event.longitude)) {
+      return null;
     }
-    return null;
+    return CanonicalLocation.exact(locationLabel: address,
+        latitude: event.latitude!, longitude: event.longitude!);
   }
+
+  Widget _mapVisibilityField(EventStaffingSection section, {
+    required bool enabled,
+    required ValueChanged<bool> onChanged,
+    bool cityOnly = false,
+  }) => ValueListenableBuilder<TextEditingValue>(
+    valueListenable: section.locationController,
+    builder: (context, value, _) {
+      final saved = cityOnly ? section.canonicalLocation : _savedAddressLocation(section);
+      final verifiedCity = saved != null &&
+          saved.precision == LocationPrecision.city && saved.hasValidCoordinates;
+      return RequestMapVisibilityField(
+        enabled: enabled,
+        location: cityOnly ? (verifiedCity ? saved : null) : SubRequestMapTarget.resolveLocation(
+          address: value.text,
+          latitude: saved?.latitude,
+          longitude: saved?.longitude,
+          cityPrecision: saved?.precision == LocationPrecision.city,
+        ),
+        onChanged: _isSubmitting ? null : onChanged,
+      );
+    },
+  );
 
   Future<void> _publishAllDraftRequests() async {
     final appState = Provider.of<AppState>(context, listen: false);
-    final profile = appState.currentUserProfile;
     final effectiveBandId = widget.bandId ?? appState.activeBandId;
 
     if (_eventSections.isNotEmpty) {
@@ -1231,18 +1258,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
         final rawInputLoc = section.locationController.text.trim();
         final canonLoc = _substituteLocation(section);
-        if (!FeatureToggles.enableMapAuthoringInForms && canonLoc == null) {
+        if (canonLoc == null) {
           _showMissingGigAddress();
-          return;
-        }
-        if (canonLoc == null || (FeatureToggles.enableMapAuthoringInForms &&
-            (!canonLoc.hasValidCoordinates || canonLoc.precision == LocationPrecision.city))) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Please confirm a valid venue location with exact coordinates before publishing.'),
-              backgroundColor: AppTheme.danger,
-            ),
-          );
           return;
         }
 
@@ -1275,6 +1292,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             locationPrecision: canonLoc.hasValidCoordinates ? canonLoc.precision : null,
             placeId: canonLoc.placeId,
             locationStatus: canonLoc.status,
+            showOnMapView: slot.showOnMapView,
             isPaid: _isPaid,
             payAmount: _isPaid ? payAmount : null,
             currency: 'SEK',
@@ -2076,11 +2094,16 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     key: ValueKey('location_picker_new_member_'),
                     controller: section.locationController,
                     initialLocation: section.canonicalLocation,
-                    onLocationChanged: (loc) => section.canonicalLocation = loc,
+                    onLocationChanged: (loc) => setState(() => section.canonicalLocation = loc),
                     cityPrecisionOnly: true,
                     label: 'City / Country',
                     hint: 'Search for your city',
                     showMapConfirmation: false,
+                  ),
+                  _mapVisibilityField(section,
+                    enabled: _showNewMemberOnMap,
+                    onChanged: (value) => setState(() => _showNewMemberOnMap = value),
+                    cityOnly: true,
                   ),
                   const SizedBox(height: 14),
 
@@ -2292,7 +2315,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     key: ValueKey('location_picker_substitute_'),
                     controller: section.locationController,
                     initialLocation: section.canonicalLocation,
-                    onLocationChanged: (loc) => section.canonicalLocation = loc,
+                    onLocationChanged: (loc) => setState(() => section.canonicalLocation = loc),
                     label: 'Address',
                     hint: isSubstitute ? 'Street No. Required' : 'e.g. Torggatan 14, Ljusdal',
                     floatingLabelBehavior: isSubstitute
@@ -2302,6 +2325,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     addressTextOnly: !FeatureToggles.enableMapAuthoringInForms,
                   ),
                   EventAddressFieldLink(controller: section.locationController),
+                  if (!isSubstitute)
+                    _mapVisibilityField(section,
+                      enabled: _showOtherOnMap,
+                      onChanged: (value) => setState(() => _showOtherOnMap = value),
+                    ),
                   const SizedBox(height: 14),
 
                   // 5. Description / Details
@@ -2621,6 +2649,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
           // 4. Source Selector (Favorites List | Search All - Favorites List on the left)
           if (isDraft) ...[
+            _mapVisibilityField(section,
+              enabled: slot.showOnMapView,
+              onChanged: (value) => setState(() => slot.showOnMapView = value),
+            ),
             Row(
               children: [
                 Expanded(
@@ -3462,6 +3494,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         locationPrecision: mPrec,
         placeId: mPlaceId,
         locationStatus: mStatus,
+        showOnMapView: _showNewMemberOnMap,
         bandId: effectiveBandId,
         bandName: effectiveBandName,
         eventId: null,
@@ -3734,7 +3767,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   Future<void> _submitOtherRequest() async {
     final appState = Provider.of<AppState>(context, listen: false);
-    final profile = appState.currentUserProfile;
     final effectiveBandId = widget.bandId ?? appState.activeBandId;
 
     if (_eventSections.isNotEmpty) {
@@ -3786,66 +3818,24 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
     try {
       final sec = _eventSections.isNotEmpty ? _eventSections.first : null;
-      final descStr = (sec != null && sec.descriptionController.text.trim().isNotEmpty)
-          ? sec.descriptionController.text.trim()
-          : _messageController.text.trim();
-      final enteredLocation = sec?.locationController.text.trim() ?? '';
-      if (!FeatureToggles.enableMapAuthoringInForms && enteredLocation.isEmpty) {
+      final locStr = sec?.locationController.text.trim() ?? '';
+      if (sec == null || locStr.isEmpty) {
         _showMissingGigAddress();
         return;
       }
-      final locStr = enteredLocation.isNotEmpty
-          ? enteredLocation
-          : (_locationController.text.trim().isNotEmpty
-              ? _locationController.text.trim()
-              : (profile?.location ?? 'Stockholm, Sweden'));
-      final oCanon = FeatureToggles.enableMapAuthoringInForms
-          ? sec?.canonicalLocation ?? _otherCanonicalLocation
-          : CanonicalLocation.unresolved(locStr);
-      double? oLat = oCanon?.latitude;
-      double? oLng = oCanon?.longitude;
-      LocationPrecision? oPrec = oCanon?.hasValidCoordinates == true ? oCanon?.precision : null;
-      String? oPlaceId = oCanon?.placeId;
-      LocationResolutionStatus? oStatus = oCanon?.status;
-      if (FeatureToggles.enableMapAuthoringInForms && oLat == null && locStr.isNotEmpty) {
-        final resolved = LocationService.resolveKnownCity(locStr);
-        if (resolved != null) {
-          oLat = resolved.latitude;
-          oLng = resolved.longitude;
-          oPrec = resolved.precision;
-          oPlaceId = resolved.placeId;
-          oStatus = resolved.status;
-        }
-      }
-      if (FeatureToggles.enableMapAuthoringInForms && oLat == null && sec != null && sec.event.latitude != null && sec.event.longitude != null) {
-        oLat = sec.event.latitude;
-        oLng = sec.event.longitude;
-        oPrec = LocationPrecision.exact;
-      }
-      if (FeatureToggles.enableMapAuthoringInForms && (oLat == null || oLng == null)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Please confirm a valid location with coordinates before publishing.'),
-            backgroundColor: AppTheme.danger,
-          ),
-        );
-        return;
-      }
-      final evType = (sec?.selectedEventType != null && sec!.selectedEventType!.trim().isNotEmpty)
-          ? sec.selectedEventType!.trim()
-          : 'Other';
-      final dateStr = sec != null ? sec.selectedDate.toIso8601String() : _selectedDate.toIso8601String();
-      final startTimeStr = sec != null
-          ? '${sec.startTime.hour.toString().padLeft(2, '0')}:${sec.startTime.minute.toString().padLeft(2, '0')}'
-          : '${_startTime.hour.toString().padLeft(2, '0')}:${_startTime.minute.toString().padLeft(2, '0')}';
-      final endTimeStr = sec != null
-          ? '${sec.endTime.hour.toString().padLeft(2, '0')}:${sec.endTime.minute.toString().padLeft(2, '0')}'
-          : '${_endTime.hour.toString().padLeft(2, '0')}:${_endTime.minute.toString().padLeft(2, '0')}';
+      final description = sec.descriptionController.text.trim();
+      final descStr = description.isEmpty ? _messageController.text.trim() : description;
+      final oCanon = _savedAddressLocation(sec) ?? CanonicalLocation.unresolved(locStr);
+      final evType = sec.selectedEventType!.trim();
+      final dateStr = sec.selectedDate.toIso8601String();
+      final startTimeStr = '${sec.startTime.hour.toString().padLeft(2, '0')}:${sec.startTime.minute.toString().padLeft(2, '0')}';
+      final endTimeStr = '${sec.endTime.hour.toString().padLeft(2, '0')}:${sec.endTime.minute.toString().padLeft(2, '0')}';
       final effectiveBandName = _bandName ?? appState.activeBandName ?? 'Freelance Gig';
-      final evId = sec?.event.id ?? widget.eventId;
-      final evTitle = (sec != null && sec.titleController.text.trim().isNotEmpty)
-          ? sec.titleController.text.trim()
-          : (sec?.event.title.isNotEmpty == true ? sec!.event.title : effectiveBandName);
+      final evId = sec.event.id ?? widget.eventId;
+      final title = sec.titleController.text.trim();
+      final evTitle = title.isNotEmpty
+          ? title
+          : (sec.event.title.isNotEmpty ? sec.event.title : effectiveBandName);
       final payAmount = _isPaid ? (ThousandsSeparatorInputFormatter.parse(_amountController.text) ?? 0) : 0;
       final now = DateTime.now();
       final groupId = 'req_group_other_${now.millisecondsSinceEpoch}';
@@ -3861,11 +3851,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
         startTime: startTimeStr,
         endTime: endTimeStr,
         location: locStr,
-        latitude: oLat,
-        longitude: oLng,
-        locationPrecision: oPrec,
-        placeId: oPlaceId,
-        locationStatus: oStatus,
+        latitude: oCanon.latitude,
+        longitude: oCanon.longitude,
+        locationPrecision: oCanon.hasValidCoordinates ? oCanon.precision : null,
+        placeId: oCanon.placeId,
+        locationStatus: oCanon.status,
+        showOnMapView: _showOtherOnMap,
         bandId: effectiveBandId,
         bandName: effectiveBandName,
         eventId: evId,
@@ -3882,7 +3873,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         extraFields: {
           'eventType': evType,
           'PublicationId': pubId,
-          if (sec != null && sec.venueController.text.trim().isNotEmpty)
+          if (sec.venueController.text.trim().isNotEmpty)
             'venue': sec.venueController.text.trim(),
         },
       );

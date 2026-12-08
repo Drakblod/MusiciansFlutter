@@ -34,6 +34,7 @@ class SubRequest {
   final LocationPrecision? locationPrecision;
   final String? placeId;
   final LocationResolutionStatus? locationStatus;
+  final bool? showOnMapView;
   final List<String>? targetUserIds;
   final String? eventId;
   final String? scheduleItemId;
@@ -87,6 +88,7 @@ class SubRequest {
     this.locationPrecision,
     this.placeId,
     this.locationStatus,
+    this.showOnMapView,
     this.targetUserIds,
     this.eventId,
     this.scheduleItemId,
@@ -176,6 +178,8 @@ class SubRequest {
       'PlaceId',
       'placeId',
       'LocationStatus',
+      'showOnMapView',
+      'mapVisibilityRevision',
       'locationStatus',
       'lat',
       'lng',
@@ -302,6 +306,9 @@ class SubRequest {
       latitude: parsedLat,
       longitude: parsedLng,
       locationPrecision: parsedPrecision,
+      showOnMapView: json['showOnMapView'] is bool
+          ? json['showOnMapView'] as bool
+          : null,
       placeId: parsedPlaceId,
       locationStatus: parsedLocStatus,
       targetUserIds: parsedTargetUserIds,
@@ -401,6 +408,7 @@ class SubRequest {
       if (placeId != null && placeId!.isNotEmpty) 'PlaceId': placeId,
       if (placeId != null && placeId!.isNotEmpty) 'placeId': placeId,
       if (locationStatus != null) 'LocationStatus': locationStatus!.name,
+      if (showOnMapView != null) 'showOnMapView': showOnMapView,
       if (locationStatus != null) 'locationStatus': locationStatus!.name,
       'TargetUserIds': targetUserIds,
       'targetUserIds': targetUserIds,
@@ -455,6 +463,7 @@ class SubRequest {
     double? latitude,
     double? longitude,
     LocationPrecision? locationPrecision,
+    bool? showOnMapView,
     String? placeId,
     LocationResolutionStatus? locationStatus,
     List<String>? targetUserIds,
@@ -507,6 +516,7 @@ class SubRequest {
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       locationPrecision: locationPrecision ?? this.locationPrecision,
+      showOnMapView: showOnMapView ?? this.showOnMapView,
       placeId: placeId ?? this.placeId,
       locationStatus: locationStatus ?? this.locationStatus,
       targetUserIds: targetUserIds ?? this.targetUserIds,

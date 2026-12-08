@@ -1494,7 +1494,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
     _feedSubscription = appState.firebaseService.getSubRequestFeedStream().listen((gigs) {
       if (!mounted) return;
-      final dbGigsWithCoords = gigs.where((g) => LocationService.isValidCoordinate(g.latitude, g.longitude)).toList();
+      final dbGigsWithCoords = gigs.map(SubRequestMapTarget.forDiscovery)
+          .whereType<SubRequest>().toList();
       setState(() {
         _allGigs = dbGigsWithCoords;
         _isLoading = false;
@@ -1656,8 +1657,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       }
       final rawGigs = await appState.firebaseService.getAllSubRequestsAsync();
       
-      // Filter out gigs that have valid canonical coordinates
-      final dbGigsWithCoords = rawGigs.where((g) => LocationService.isValidCoordinate(g.latitude, g.longitude)).toList();
+      final dbGigsWithCoords = rawGigs.map(SubRequestMapTarget.forDiscovery)
+          .whereType<SubRequest>().toList();
 
       if (rawGigs.isNotEmpty) {
         // If database contains requests, strictly use valid coordinates without fallback pins

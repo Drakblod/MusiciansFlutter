@@ -16,21 +16,59 @@ class SubRequestMapTarget {
   final bool approximate;
 
   static SubRequestMapTarget? fromRequest(SubRequest request) {
+    if (request.showOnMapView == false) return null;
     final requestId = request.subRequestId?.trim() ?? '';
     final id = requestId.isNotEmpty ? requestId : request.id?.trim() ?? '';
     if (id.isEmpty) return null;
 
-    final address = request.location?.trim() ?? '';
-    final city = request.city?.trim() ?? '';
-    final cityLabel = _withoutCountry(address.isEmpty ? city : address);
-    final knownCity = _knownCity(cityLabel);
-    final approximate = request.isNewMember ||
-        request.locationPrecision == LocationPrecision.city ||
-        (address.isEmpty && city.isNotEmpty) ||
+    final location = resolveLocation(
+      address: request.location,
+      cityLabel: request.city,
+      latitude: request.latitude,
+      longitude: request.longitude,
+      cityPrecision:
+          request.isNewMember || request.locationPrecision == LocationPrecision.city,
+    );
+    if (location == null) return null;
+    return SubRequestMapTarget._(
+      id: id,
+      latitude: location.latitude!,
+      longitude: location.longitude!,
+      approximate: location.precision == LocationPrecision.city,
+    );
+  }
+
+  static SubRequest? forDiscovery(SubRequest request) {
+    // Older requests keep their existing map behavior.
+    if (request.showOnMapView == null) {
+      return request.hasValidCoordinates ? request : null;
+    }
+    final target = fromRequest(request);
+    if (target == null) return null;
+    return request.copyWith(
+      latitude: target.latitude,
+      longitude: target.longitude,
+      locationPrecision:
+          target.approximate ? LocationPrecision.city : LocationPrecision.exact,
+    );
+  }
+
+  static CanonicalLocation? resolveLocation({
+    String? address,
+    String? cityLabel,
+    double? latitude,
+    double? longitude,
+    bool cityPrecision = false,
+  }) {
+    final text = address?.trim() ?? '';
+    final city = cityLabel?.trim() ?? '';
+    final knownCity = _knownCity(_withoutCountry(text.isEmpty ? city : text));
+    final approximate = cityPrecision ||
+        (text.isEmpty && city.isNotEmpty) ||
         knownCity != null;
 
-    var lat = request.latitude;
-    var lng = request.longitude;
+    var lat = latitude;
+    var lng = longitude;
     if (approximate) {
       if (LocationService.isValidCoordinate(lat, lng)) {
         lat = double.parse(lat!.toStringAsFixed(1));
@@ -43,8 +81,12 @@ class SubRequestMapTarget {
     }
 
     if (!LocationService.isValidCoordinate(lat, lng)) return null;
-    return SubRequestMapTarget._(
-      id: id, latitude: lat!, longitude: lng!, approximate: approximate,
+    return CanonicalLocation(
+      locationLabel: text.isEmpty ? city : text,
+      latitude: lat,
+      longitude: lng,
+      precision: approximate ? LocationPrecision.city : LocationPrecision.exact,
+      status: LocationResolutionStatus.resolved,
     );
   }
 

@@ -15,6 +15,7 @@ import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/utils/sub_request_card_helper.dart';
 import 'package:musicians_flutter/views/sub_request_responses_screen.dart';
 import 'package:musicians_flutter/views/sub_request_response_details_screen.dart';
+import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
 
 class ManageService extends Fake implements FirebaseService {
   // Lifecycle fixtures model an already authorized exact-band manager. The
@@ -54,6 +55,7 @@ class ManageService extends Fake implements FirebaseService {
   final responseReads = <String>[];
   final countReads = <String>[];
   final deletes = <String>[];
+  final mapUpdates = <(String, bool)>[];
   final markedNotifications = <String>[];
   final notifications = <AppNotification>[];
   @override
@@ -78,6 +80,13 @@ class ManageService extends Fake implements FirebaseService {
     countReads.add(id);
     return delayedCount?.future ??
         Future.value(responsesByRequest[id]?.length ?? 3);
+  }
+
+  @override
+  Future<void> setSubRequestMapVisibilityAsync(String id, bool enabled) async {
+    mapUpdates.add((id, enabled));
+    requests = requests.map((r) =>
+        r.subRequestId == id ? r.copyWith(showOnMapView: enabled) : r).toList();
   }
 
   @override
@@ -193,6 +202,38 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  testWidgets('Manage edits only the chosen request and reloads the saved map choice', (tester) async {
+    tester.view.physicalSize = const Size(430, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = ManageService()
+      ..requests = [
+        request(id: 'selected').copyWith(latitude: 61.8271, longitude: 16.0984, showOnMapView: false),
+        request(id: 'other').copyWith(showOnMapView: true),
+      ];
+    final edit = find.text('Edit map visibility');
+    final field = find.byType(RequestMapVisibilityField);
+    for (final enabled in [true, false]) {
+      await mount(tester, service, openRealDetails: true);
+      await tester.tap(card('selected'));
+      await settle(tester);
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await settle(tester);
+      expect(tester.widget<RequestMapVisibilityField>(field).enabled, !enabled);
+      expect(find.text('Exact pin available.'), findsOneWidget);
+      await tester.tap(field);
+      await settle(tester);
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      expect(service.requests.first.showOnMapView, enabled);
+      expect(service.requests.last.showOnMapView, isTrue);
+      await unmount(tester);
+    }
+    expect(service.mapUpdates, [('selected', true), ('selected', false)]);
   });
 
   testWidgets('Manage shows saved details and opens only the selected request responses', (tester) async {

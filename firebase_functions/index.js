@@ -17,6 +17,7 @@ const cityGate = require('./city_verification');
 const eventReadModels = require('./event_read_models');
 const eventMutations = require('./event_mutations');
 const selfEventSubstitute = require('./self_event_substitute');
+const { mapVisibilityFields, setMapVisibility } = require('./sub_request_map_visibility');
 exports.storageMedia = onRequest({region:'europe-west1', cors:true, timeoutSeconds:540},
   require('./storage_media').handler(admin));
 exports.mutateBandEvent = onCall({
@@ -920,6 +921,7 @@ function buildSanitizedFeedItem(subRequest) {
     latitude: lat,
     longitude: lng,
     locationPrecision: isCityPrecision ? 'city' : (subRequest.LocationPrecision || subRequest.locationPrecision || 'exact'),
+    ...mapVisibilityFields(subRequest),
     payAmount: subRequest.PayAmount ?? subRequest.payAmount ?? null,
     payAmountMinor: subRequest.PayAmountMinor ?? subRequest.payAmountMinor ?? null,
     currency: subRequest.Currency || subRequest.currency || null,
@@ -1058,6 +1060,7 @@ exports.publishSubRequestGroup = onCall({
   const callerId = request.auth.uid;
   const data = request.data || {};
   const db = admin.database();
+  if (data.action === 'setMapVisibility') return setMapVisibility(db, callerId, data);
   const mode = data.ownEventSubstitute;
   let ownScope;
   let { bandId: requestedBandId, requestGroupId, eventId, slots, bandName } = data;
@@ -1094,7 +1097,11 @@ exports.publishSubRequestGroup = onCall({
   if (!bandId || typeof bandId !== 'string') throw new HttpsError('invalid-argument','An explicit owning band is required.');
   const bandless = ['freelance','standalone'].includes(bandId);
   if (!bandless && !ownScope) await membershipAuthority.requireManager(db,bandId,callerId);
+  const existingMapVisibility = new Map();
   for (const slot of slots) {
+    if (slot.showOnMapView !== undefined && typeof slot.showOnMapView !== 'boolean') {
+      throw new HttpsError('invalid-argument', 'Map visibility must be a boolean.');
+    }
     if (!ownScope && (slot.ScheduleItemId != null || slot.scheduleItemId != null)) {
       throw new HttpsError('invalid-argument', 'A performance must be published through its verified Event place.');
     }
@@ -1106,7 +1113,13 @@ exports.publishSubRequestGroup = onCall({
     if (id && !ownScope) {
       membershipAuthority.key(id,'request ID');
       const existing = (await db.ref(`SubRequests/${id}`).get()).val();
-      if (existing) await membershipAuthority.authorizeRequest(db,callerId,existing,bandId);
+      if (existing) {
+        await membershipAuthority.authorizeRequest(db,callerId,existing,bandId);
+        const status = membershipAuthority.normalize(existing.Status ?? existing.status);
+        if (status !== 'draft' || slot.showOnMapView === undefined) {
+          existingMapVisibility.set(id, mapVisibilityFields(existing));
+        }
+      }
     }
     const linkedEvent = membershipAuthority.canonicalField(slot,'EventId','eventId') || eventId;
     if (linkedEvent) { slot.EventId = linkedEvent; slot.eventId = linkedEvent; }
@@ -1155,9 +1168,15 @@ exports.publishSubRequestGroup = onCall({
     const slotEventId = slot.eventId || slot.EventId || eventId;
     const linkedEv = slotEventId ? linkedEventsMap[slotEventId] : null;
     const locationResolvedSlot = resolveSubRequestLocation(slot, linkedEv);
+    const mapVisibility = existingMapVisibility.get(rawKey) ?? mapVisibilityFields({
+      showOnMapView: slot.showOnMapView,
+    });
+    delete locationResolvedSlot.showOnMapView;
+    delete locationResolvedSlot.mapVisibilityRevision;
 
     return {
       ...locationResolvedSlot,
+      ...mapVisibility,
       subRequestId: slotKey,
       SubRequestId: slotKey,
       slotId: slotId,

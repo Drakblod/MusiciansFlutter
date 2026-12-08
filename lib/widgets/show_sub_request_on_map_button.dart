@@ -9,7 +9,8 @@ class ShowSubRequestOnMapButton extends StatelessWidget {
   final SubRequest request;
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
+  Widget build(BuildContext context) =>
+      request.showOnMapView == false ? const SizedBox.shrink() : TextButton.icon(
         icon: const Icon(Icons.map_outlined, size: 18),
         label: const Text('Show on Map'),
         onPressed: () {
