@@ -1114,12 +1114,18 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                         roleOrInstrument: ownRole,
                                         eventType: eventType,
                                         dateTime: item.dateTime,
-                                        venueAddress: venueAddress,
+                                        venueAddress: event.isLocked ? null : venueAddress,
                                         addressAction: isExpanded && item.address.isNotEmpty
                                             ? OpenEventAddressButton.forLocation(address: item.address)
                                             : null,
-                                        description: item.description,
+                                        description: event.isLocked ? null : item.description,
                                       ),
+                                      if (event.isLocked)
+                                        FinalizedBandEventFields(
+                                          venue: item.venue,
+                                          address: item.location,
+                                          description: item.description,
+                                        ),
                                     ],
                                   ),
                                 ),

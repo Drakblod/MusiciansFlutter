@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/band_event.dart';
 import '../theme/app_theme.dart';
 import '../utils/band_event_presentation.dart';
+import '../utils/band_event_schedule.dart';
 import '../utils/date_parser.dart';
 
 class BandEventOverviewCard extends StatelessWidget {
@@ -32,7 +33,7 @@ class BandEventOverviewCard extends StatelessWidget {
         ? null
         : bandEventSpecificTypeLabel(event.eventType);
     final date = formatBandEventRsvpDate(event);
-    final venueAddress = event.rehearsals.length <= 1
+    final venueAddress = !event.isLocked && event.rehearsals.length <= 1
         ? bandEventOverviewVenueAddress(event)
         : null;
 
@@ -123,9 +124,62 @@ class BandEventOverviewCard extends StatelessWidget {
             ),
           ],
           if (!hasSchedule && legacyAddressLink != null) legacyAddressLink!,
-          if (!hasSchedule && legacyDescription != null) legacyDescription!,
+          if (event.isLocked)
+            FinalizedBandEventFields.forEvent(event)
+          else if (!hasSchedule && legacyDescription != null)
+            legacyDescription!,
         ],
       ),
+    );
+  }
+}
+
+class FinalizedBandEventFields extends StatelessWidget {
+  const FinalizedBandEventFields({
+    super.key,
+    required this.venue,
+    required this.address,
+    required this.description,
+  });
+
+  factory FinalizedBandEventFields.forEvent(BandEvent event) {
+    // The editor mirrors the earliest occurrence for older clients. Keep any
+    // independently stored main-event details without repeating those copies.
+    final first = firstScheduledBandEvent(event.rehearsals);
+    String eventWideValue(String value, String? occurrenceValue) =>
+        value.trim() == occurrenceValue?.trim() ? '' : value;
+
+    return FinalizedBandEventFields(
+      venue: eventWideValue(event.venue, first?.venue),
+      address: eventWideValue(event.location, first?.location),
+      description: eventWideValue(event.description, first?.description),
+    );
+  }
+
+  final String venue;
+  final String address;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final fields = [
+      ('Venue', venue.trim()),
+      ('Address', address.trim()),
+      ('Description / Details', description.trim()),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (label, value) in fields)
+          if (value.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '$label: $value',
+                style: GoogleFonts.inter(fontSize: 13, color: Colors.white70),
+              ),
+            ),
+      ],
     );
   }
 }

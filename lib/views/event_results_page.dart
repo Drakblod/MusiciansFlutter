@@ -55,7 +55,8 @@ class _EventResultScheduleItem {
   final String type;
   final String? title;
   final String dateTime;
-  final String? venueAddress;
+  final String venue;
+  final String location;
   final String description;
   final List<MemberResultItem> yesMembers;
   final List<MemberResultItem> noMembers;
@@ -70,7 +71,8 @@ class _EventResultScheduleItem {
     required this.type,
     required this.title,
     this.dateTime = '',
-    this.venueAddress,
+    this.venue = '',
+    this.location = '',
     this.description = '',
     required this.yesMembers,
     required this.noMembers,
@@ -582,7 +584,8 @@ class _EventResultsPageState extends State<EventResultsPage> {
             type: rehearsal.type,
             title: bandEventScheduleItemTitle(rehearsal, event.title),
             dateTime: formatBandEventScheduleItemDateTime(rehearsal),
-            venueAddress: formatBandEventVenueAddress(rehearsal.venue, rehearsal.location),
+            venue: rehearsal.venue,
+            location: rehearsal.location,
             description: rehearsal.description,
             yesMembers: schedYes,
             noMembers: schedNo,
@@ -748,7 +751,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
             final itemType = specificType == null
                 ? ''
                 : ' · ${specificType.toUpperCase()}';
-            final venueAddress = item.venueAddress;
+            final venueAddress = formatBandEventVenueAddress(item.venue, item.location);
             final itemTitle = item.title;
             final titleSuffix = itemTitle == null ? '' : ' · "$itemTitle"';
             final itemHeader = hasSchedule
@@ -800,14 +803,20 @@ class _EventResultsPageState extends State<EventResultsPage> {
                       style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],
-                  if (venueAddress != null) ...[
+                  if (event.isLocked && hasSchedule)
+                    FinalizedBandEventFields(
+                      venue: item.venue,
+                      address: item.location,
+                      description: item.description,
+                    ),
+                  if (!event.isLocked && venueAddress != null) ...[
                     const SizedBox(height: 4),
                     Text(
                       '$bandEventVenueAddressLabel: $venueAddress',
                       style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],
-                  if (item.description.trim().isNotEmpty) ...[
+                  if (!event.isLocked && item.description.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
                       'Description / Details',

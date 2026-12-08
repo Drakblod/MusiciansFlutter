@@ -12,6 +12,7 @@ import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/event_details_page.dart';
 import 'package:musicians_flutter/views/event_results_page.dart';
+import 'package:musicians_flutter/views/manage_events_screen.dart';
 import 'package:musicians_flutter/widgets/animated_tap_detector.dart';
 import 'package:musicians_flutter/widgets/compact_recipient_details.dart';
 
@@ -36,6 +37,10 @@ class MockEventDetailsFirebaseService extends FirebaseService {
   Stream<BandEvent?> subscribeToBandEvent(String bandId, String eventId) {
     return Stream.value(mockEvent);
   }
+
+  @override
+  Stream<BandEvent?> subscribeToManagerBandEvent(String bandId, String eventId) =>
+      Stream.value(mockEvent);
 
   @override
   Future<Band?> getBandInfoAsync(String bandId) async {
@@ -96,6 +101,29 @@ class MockEventDetailsFirebaseService extends FirebaseService {
   }
 
   String? lastTriggerReminderType;
+}
+
+class PersistedEventFirebaseService extends MockEventDetailsFirebaseService {
+  @override
+  Future<void> lockBandEventAsync(String bandId, String eventId) async {
+    await super.lockBandEventAsync(bandId, eventId);
+    mockEvent = BandEvent.fromJson({
+      ...mockEvent!.toJson(),
+      'isLocked': true,
+    }, eventId);
+  }
+
+  @override
+  Future<Map<String, String>> getUserBandsAsync(String userId) async =>
+      {'band_1': 'QA Band'};
+
+  @override
+  Future<String?> getUserBandRoleAsync(String bandId, String userId) async =>
+      'Leader';
+
+  @override
+  Stream<List<BandEvent>> subscribeToBandEvents(String bandId) =>
+      Stream.value([mockEvent!]);
 }
 
 class MockEventDetailsAppState extends AppState {
@@ -392,25 +420,166 @@ void main() {
         findsOneWidget,
       );
 
+      // Pump the route transition without waiting for ambient animations.
       Navigator.of(tester.element(find.byType(EventResultsPage))).pop();
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       final finalize = find.text('Finalize Event & Lock RSVPs');
       expect(tester.getTopLeft(finalize).dy,
           greaterThan(tester.getTopLeft(find.text('Delete Event')).dy));
       await tester.ensureVisible(finalize);
       await tester.tap(finalize);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('Finalize Event?'), findsOneWidget);
       expect(mockFb.lockedEvents, isEmpty);
 
       await tester.tap(find.text('Finalize Event'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(mockFb.lockedEvents, [('band_1', 'evt_1')]);
       expect(find.text('Create Event Chat?'), findsOneWidget);
       await tester.tap(find.text('No thanks'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('Event finalized successfully! All subs/members confirmed.'), findsOneWidget);
     });
+
+    for (final scenario in ['single-date', 'multi-date', 'legacy']) {
+      testWidgets(
+        'Finalizing and reopening a $scenario '
+        'event shows its saved details in both views',
+        (tester) async {
+          tester.view.physicalSize = const Size(800, 1600);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          final isMultiDate = scenario == 'multi-date';
+          final isLegacy = scenario == 'legacy';
+          final start = DateTime.now().add(const Duration(days: 10));
+          final end = start.add(const Duration(days: 1, hours: 2));
+          final first = EventRehearsal(
+            id: 'first-show',
+            title: 'Opening concert',
+            date: start.toIso8601String(),
+            startTime: '19:00',
+            endTime: '21:00',
+            type: 'Concert',
+            venue: 'West Hall',
+            location: 'West Street 7',
+            description: 'First-show sound check',
+          );
+          final second = EventRehearsal(
+            id: 'second-show',
+            title: 'Closing concert',
+            date: end.toIso8601String(),
+            startTime: '17:00',
+            endTime: '19:00',
+            type: 'Concert',
+            venue: 'East Hall',
+            location: 'East Road 12',
+            description: 'Second-show stage instructions',
+          );
+          final event = BandEvent(
+            id: 'evt_1',
+            title: 'Festival Series',
+            createdBy: 'user_1',
+            createdAt: 0,
+            updatedAt: 0,
+            startDateTime: start.toIso8601String(),
+            endDateTime: end.toIso8601String(),
+            eventType: 'Concert',
+            additionalNotes: '',
+            requireResponse: true,
+            venue: isLegacy ? '' : (isMultiDate ? 'Festival Grounds' : first.venue),
+            location: isLegacy ? '' : (isMultiDate ? 'Festival Avenue 1' : first.location),
+            description: isLegacy ? 'Saved legacy description' : (isMultiDate
+                ? 'Information for the whole festival'
+                : first.description),
+            rehearsals: [if (isMultiDate) second, if (!isLegacy) first],
+          );
+          final service = PersistedEventFirebaseService();
+          Future<void> pumpRoute() async {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 350));
+          }
+          await tester.pumpWidget(createTestWidget(
+            event: event,
+            mockFirebase: service,
+            role: 'Leader',
+          ));
+          await pumpRoute();
+          final finalize = find.text('Finalize Event & Lock RSVPs');
+          await tester.ensureVisible(finalize);
+          await tester.tap(finalize);
+          await pumpRoute();
+          await tester.tap(find.text('Finalize Event'));
+          await pumpRoute();
+          await tester.tap(find.text('No thanks'));
+          await pumpRoute();
+
+          expect(service.lockedEvents, [('band_1', 'evt_1')]);
+          expect(service.mockEvent!.isLocked, isTrue);
+          expect(service.mockEvent!.rehearsals.map((item) => item.toJson()),
+              event.rehearsals.map((item) => item.toJson()));
+
+          void expectDetails() {
+            void expectOccurrence(EventRehearsal item, EventRehearsal other) {
+              final card = find.byKey(ValueKey(item.id));
+              for (final value in [
+                'Venue: ${item.venue}',
+                'Address: ${item.location}',
+                'Description / Details: ${item.description}',
+              ]) {
+                expect(find.descendant(of: card, matching: find.text(value)), findsOneWidget);
+                expect(find.text(value), findsOneWidget);
+              }
+              expect(
+                find.descendant(of: card, matching: find.text('Address: ${other.location}')),
+                findsNothing,
+              );
+            }
+
+            if (isLegacy) {
+              expect(find.text('Description / Details: Saved legacy description'), findsOneWidget);
+              expect(find.textContaining(RegExp(r'^(Venue|Address):')), findsNothing);
+              return;
+            }
+            if (isMultiDate) {
+              expect(find.text('Venue: Festival Grounds'), findsOneWidget);
+              expect(find.text('Address: Festival Avenue 1'), findsOneWidget);
+              expect(find.text('Description / Details: Information for the whole festival'), findsOneWidget);
+              expectOccurrence(second, first);
+            }
+            expectOccurrence(first, second);
+          }
+
+          // Dispose the first route and reopen from the saved list, as on reload.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+            create: (_) => MockEventDetailsAppState(service),
+            child: const MaterialApp(home: ManageEventsScreen()),
+          ));
+          await pumpRoute();
+          await tester.tap(find.text('UPCOMING (Finalized)'));
+          await pumpRoute();
+
+          await tester.tap(find.text('”Festival Series”'));
+          await pumpRoute();
+          expect(find.byType(EventResultsPage), findsOneWidget);
+          expectDetails();
+          Navigator.of(tester.element(find.byType(EventResultsPage))).pop();
+          await pumpRoute();
+
+          await tester.tap(find.text('Event Details'));
+          await pumpRoute();
+          expect(find.text('Event Finalized & Confirmed'), findsOneWidget);
+          expectDetails();
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
     testWidgets('9. 320 px screen width renders without overflow', (tester) async {
       tester.view.physicalSize = const Size(320, 800);
