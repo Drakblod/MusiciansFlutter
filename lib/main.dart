@@ -291,6 +291,16 @@ class MyApp extends StatelessWidget {
             );
           }
 
+          if (settings.name == '/messages-group-chat') {
+            final args = settings.arguments as Map<String, dynamic>? ?? {};
+            return MaterialPageRoute(
+              builder: (_) => BandSectionChatScreen.messagesGroup(
+                conversationId: args['conversationId'] ?? '',
+              ),
+              settings: settings,
+            );
+          }
+
           if (settings.name == '/band-section-chat') {
             final args = settings.arguments as Map<String, dynamic>? ?? {};
             return MaterialPageRoute(

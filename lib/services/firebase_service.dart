@@ -1816,6 +1816,19 @@ class FirebaseService {
     }
   }
 
+  Future<String> createMessagesGroupConversationAsync({
+    required String groupName,
+    required List<String> participantIds,
+  }) => _forCurrentSession(() async {
+    final result = await _functions.httpsCallable('createMessagesGroupConversation').call({
+      'groupName': groupName,
+      'participantIds': participantIds,
+    });
+    final id = conversationText(result.data['conversationId']);
+    if (id == null) throw StateError('The group could not be opened.');
+    return id;
+  });
+
   Future<String> createBandSectionConversationAsync({
     required String bandId,
     required String groupName,
@@ -2027,7 +2040,7 @@ class FirebaseService {
           Map? canonical;
           final indexedAgreement = isAgreementThread(item);
           if (groupBandId != null &&
-              (item['bandId'] != groupBandId || !isGroupThread(item) ||
+              (item['bandId'] != groupBandId || !isBandGroupThread(item) ||
                   conversationAgreement(item) != null)) {
             continue;
           }
@@ -2058,9 +2071,12 @@ class FirebaseService {
             index: item, canonical: canonical, selfId: selfId,
           );
           final convType = metadata['conversationType'];
-          final isGroup = convType == 'band_section';
-
-          if (isGroup) {
+          final isMessagesGroup = convType == messagesGroupType;
+          if ((isMessagesGroupThread(item) || isMessagesGroup) &&
+              !canOpenMessagesGroup(canonical, selfId)) {
+            continue;
+          }
+          if (convType == 'band_section' || isMessagesGroup) {
             final groupName = conversationText(canonical?['groupName']) ??
                 conversationText(item['groupName']) ?? 'Group chat';
             final bandName = conversationText(canonical?['bandName']) ??
@@ -2080,10 +2096,10 @@ class FirebaseService {
             conversations.add({
               'conversationId': convId,
               'isGroup': true,
-              'conversationType': 'band_section',
+              'conversationType': convType,
               'groupName': groupName,
-              'bandName': bandName,
-              'bandId': bandId,
+              if (!isMessagesGroup) 'bandName': bandName,
+              if (!isMessagesGroup) 'bandId': bandId,
               'participantCount': participantCount,
               'sectionKey': sectionKey,
               'sourceInstrument': sourceInstrument,

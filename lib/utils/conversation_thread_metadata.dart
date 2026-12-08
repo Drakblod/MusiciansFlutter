@@ -53,13 +53,29 @@ String? agreementBandName(Agreement agreement) {
   return placeholders.contains(name?.toLowerCase()) ? null : name;
 }
 
-bool isGroupThread(Map row) =>
+const messagesGroupType = 'messages_group';
+
+bool isBandGroupThread(Map row) =>
     !isAgreementThread(row) && conversationType(row) == 'band_section';
+
+bool isMessagesGroupThread(Map row) =>
+    !isAgreementThread(row) && conversationType(row) == messagesGroupType;
+
+bool isGroupThread(Map row) =>
+    isBandGroupThread(row) || isMessagesGroupThread(row);
+
+bool canOpenMessagesGroup(Map? row, String userId) {
+  final participants = row?['participants'];
+  return row != null &&
+      isMessagesGroupThread(row) &&
+      participants is Map &&
+      participants[userId] == true;
+}
 
 bool canOpenBandGroup(Map? row, String bandId, String userId) {
   final participants = row?['participants'];
   return row != null &&
-      isGroupThread(row) &&
+      isBandGroupThread(row) &&
       row['bandId'] == bandId &&
       participants is Map &&
       participants[userId] == true;
@@ -97,7 +113,8 @@ Map<String, dynamic> resolveConversationMetadata({
 
   final type = canonicalType ?? conversationType(index);
   var counterpart = conversationText(index['otherUserId']);
-  if (counterpart == null && type != 'band_section' && type != 'session_chat') {
+  if (counterpart == null &&
+      type != 'band_section' && type != messagesGroupType && type != 'session_chat') {
     final participants = canonical?['participants'];
     if (participants is Map && participants[selfId] == true) {
       final others = participants.entries

@@ -2808,6 +2808,10 @@ exports.sendDirectMessage = onCall({ region: 'europe-west1' }, async (request) =
     throw new HttpsError('permission-denied', 'You are not a participant in this conversation.');
   }
 
+  if (convVal.conversationType === 'messages_group') {
+    throw new HttpsError('failed-precondition', 'Use the group chat for this conversation.');
+  }
+
   const isSessionChat = convVal.conversationType === 'session_chat';
 
   if (!isSessionChat && !receiverUid) {
@@ -2929,6 +2933,10 @@ exports.markDirectConversationRead = onCall({ region: 'europe-west1' }, async (r
 
     if (!isParticipant) {
       throw new HttpsError('permission-denied', 'You are not a participant in this conversation.');
+    }
+
+    if (convVal.conversationType === 'messages_group') {
+      throw new HttpsError('failed-precondition', 'Use the group chat for this conversation.');
     }
 
     const updates = {};
@@ -3310,6 +3318,64 @@ exports.createBandSectionConversation = onCall({
   return { conversationId };
 });
 
+exports.createMessagesGroupConversation = onCall({ region: 'europe-west1' }, async (request) => {
+  const callerUid = request.auth?.uid;
+  if (!callerUid) {
+    throw new HttpsError('unauthenticated', 'User must be authenticated.');
+  }
+
+  const { groupName, participantIds } = request.data || {};
+  const name = typeof groupName === 'string' ? groupName.trim() : '';
+  if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new HttpsError('invalid-argument', 'Enter a group name of up to 80 characters.');
+  }
+  if (!Array.isArray(participantIds) || participantIds.length > 49 ||
+      !participantIds.every(eventReadModels.key)) {
+    throw new HttpsError('invalid-argument', 'Select up to 49 participants.');
+  }
+  const invitees = [...new Set(participantIds)].filter(uid => uid !== callerUid);
+  if (!invitees.length) {
+    throw new HttpsError('invalid-argument', 'Select at least one other participant.');
+  }
+  const db = admin.database();
+  const [accounts, profiles] = await Promise.all([
+    admin.auth().getUsers(invitees.map(uid => ({ uid }))),
+    Promise.all(invitees.map(uid => db.ref('publicUserProfiles').child(uid).get())),
+  ]);
+  if (accounts.users.length !== invitees.length || accounts.users.some(user => user.disabled) ||
+      profiles.some(profile => !profile.exists())) {
+    throw new HttpsError('failed-precondition', 'One or more selected participants are unavailable.');
+  }
+
+  const members = [callerUid, ...invitees];
+  const conversationId = db.ref('conversations').push().key;
+  const timestamp = new Date().toISOString();
+  const summary = {
+    conversationType: 'messages_group',
+    groupName: name,
+    participantCount: members.length,
+  };
+  const updates = {
+    ['conversations/' + conversationId]: {
+      ...summary,
+      participants: Object.fromEntries(members.map(uid => [uid, true])),
+      createdBy: callerUid,
+      createdTimestamp: timestamp,
+      updatedTimestamp: timestamp,
+    },
+  };
+  for (const uid of members) {
+    updates['userConversations/' + uid + '/' + conversationId] = {
+      ...summary,
+      lastMessageText: '',
+      lastMessageTimestamp: timestamp,
+      hasUnread: false,
+    };
+  }
+  await db.ref().update(updates);
+  return { conversationId };
+});
+
 /**
  * 7. sendBandSectionMessage
  */
@@ -3321,7 +3387,7 @@ exports.sendBandSectionMessage = onCall({ region: 'europe-west1' }, async (reque
 
   const { conversationId, text, replyToText, replyToSenderName } = request.data || {};
 
-  if (!conversationId || typeof conversationId !== 'string' || conversationId.trim().length === 0) {
+  if (!eventReadModels.key(conversationId)) {
     throw new HttpsError('invalid-argument', 'conversationId is required.');
   }
   if (!text || typeof text !== 'string' || text.trim().length === 0) {
@@ -3338,20 +3404,23 @@ exports.sendBandSectionMessage = onCall({ region: 'europe-west1' }, async (reque
   }
   const convVal = convSnap.val() || {};
 
-  if (convVal.conversationType !== 'band_section') {
-    throw new HttpsError('invalid-argument', 'Conversation is not a band section group.');
+  const isMessagesGroup = convVal.conversationType === 'messages_group';
+  if (!isMessagesGroup && convVal.conversationType !== 'band_section') {
+    throw new HttpsError('invalid-argument', 'Conversation is not a group chat.');
   }
 
   const pMap = convVal.participants || {};
-  if (!pMap[senderUid]) {
+  if (isMessagesGroup ? pMap[senderUid] !== true : !pMap[senderUid]) {
     throw new HttpsError('permission-denied', 'You are not a participant in this conversation.');
   }
 
   // Authoritative band membership check
   const bandId = convVal.bandId;
-  const memberSnap = await admin.database().ref(`/Bands/${bandId}/Members_band/${senderUid}`).once('value');
-  if (!memberSnap.exists()) {
-    throw new HttpsError('permission-denied', 'You are no longer a member of this band.');
+  if (!isMessagesGroup) {
+    const memberSnap = await admin.database().ref(`/Bands/${bandId}/Members_band/${senderUid}`).once('value');
+    if (!memberSnap.exists()) {
+      throw new HttpsError('permission-denied', 'You are no longer a member of this band.');
+    }
   }
 
   // Resolve sender name snapshot
@@ -3382,9 +3451,12 @@ exports.sendBandSectionMessage = onCall({ region: 'europe-west1' }, async (reque
   if (replyToText) messageData.replyToText = String(replyToText);
   if (replyToSenderName) messageData.replyToSenderName = String(replyToSenderName);
 
-  await msgRef.set(messageData);
-
   const updates = {};
+  if (isMessagesGroup) {
+    updates[`/conversations/${conversationId}/messages/${msgId}`] = messageData;
+  } else {
+    await msgRef.set(messageData);
+  }
   updates[`/conversations/${conversationId}/updatedTimestamp`] = timestampIso;
 
   const participantsList = Object.keys(pMap).filter(uid => pMap[uid] === true);
@@ -3402,6 +3474,7 @@ exports.sendBandSectionMessage = onCall({ region: 'europe-west1' }, async (reque
   });
 
   await admin.database().ref().update(updates);
+  if (isMessagesGroup) return { messageId: msgId };
 
   try {
     await Promise.all(participantsList.filter(uid => uid !== senderUid).map(async uid => {

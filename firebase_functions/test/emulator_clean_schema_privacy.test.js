@@ -215,6 +215,105 @@ for(const ruleFile of ['database.rules.json','database.transitional.rules.json']
     await assertFails(other.ref(`Collabs/Applications/${session}`).get());
   });
 
+  it('creates a private Messages group across bands and preserves access and messages after re-login',async()=>{
+    const newClient=initializeApp({projectId,apiKey:'fake-api-key'},'private_group_guest_'+tag);
+    const auth=getAuth(newClient);
+    connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+    const email='private_guest_'+tag+'_'+Date.now()+'@example.test';
+    const guest=await createUserWithEmailAndPassword(auth,email,'local-test-password');
+    const functions=getFunctions(newClient,'europe-west1');
+    connectFunctionsEmulator(functions,'127.0.0.1',5001);
+    const database=getDatabase(newClient,'https://'+projectId+'.firebaseio.com');
+    connectDatabaseEmulator(database,'127.0.0.1',9000);
+    clients.guest={app:newClient,auth,functions,database,email};
+    ids.guest=guest.user.uid;
+    await assertSucceeds(update(ref(database,'users/'+ids.guest+'/info'),{DisplayName:'Visiting musician'}));
+    await waitFor('publicUserProfiles/'+ids.guest,row=>row?.DisplayName==='Visiting musician');
+    const secondBand='private_messages_band_'+tag;
+    await call('guest','mutateBandMembership',{
+      action:'create',bandId:secondBand,operationId:'private-group-other-band',
+      metadata:{Name:'Another Band'},
+    });
+    assert.equal((await db.ref('Bands/'+secondBand+'/Members_band/'+ids.leader).get()).exists(),false);
+    assert.equal((await db.ref('Bands/'+band+'/Members_band/'+ids.guest).get()).exists(),false);
+
+    const listPrivate=async role=>{
+      const list=(await get(ref(clients[role].database,'userConversations/'+ids[role]))).val()||{};
+      return Object.entries(list).filter(([,row])=>row.conversationType==='messages_group');
+    };
+    const create=participantIds=>call('leader','createMessagesGroupConversation',{
+      groupName:'  Cross-band rehearsal  ',participantIds,
+    });
+    await assert.rejects(create([ids.leader]),error=>error.code==='functions/invalid-argument');
+    await assert.rejects(create([ids.guest,'unregistered_user']),error=>error.code==='functions/failed-precondition');
+    for (const role of ['leader','guest','member','outsider']) {
+      assert.deepEqual(await listPrivate(role),[]);
+    }
+
+    const {conversationId}=await create([ids.guest,ids.member,ids.guest]);
+    const conversation='conversations/'+conversationId;
+    const canonical=(await get(ref(clients.leader.database,conversation))).val();
+    assert.equal(canonical.groupName,'Cross-band rehearsal');
+    assert.equal(canonical.bandId,undefined);
+    assert.deepEqual(canonical.participants,{
+      [ids.leader]:true,[ids.guest]:true,[ids.member]:true,
+    });
+    for (const role of ['leader','guest','member']) {
+      assert.deepEqual((await listPrivate(role)).map(([id])=>id),[conversationId]);
+      assert.equal((await get(ref(clients[role].database,conversation))).val().groupName,canonical.groupName);
+      await assertFails(client(ids[role]).ref(conversation+'/messages/client_write').set({text:'Direct write'}));
+    }
+    assert.deepEqual(await listPrivate('outsider'),[]);
+    for (const path of ['conversations',conversation,conversation+'/messages',
+      'userConversations/'+ids.guest+'/'+conversationId]) {
+      await assertFails(client(ids.outsider).ref(path).get());
+    }
+    const send=(role,text)=>call(role,'sendBandSectionMessage',{conversationId,text});
+    await assert.rejects(send('outsider','Uninvited message'),error=>error.code==='functions/permission-denied');
+    await assert.rejects(call('outsider','markBandSectionConversationRead',{conversationId}),
+      error=>error.code==='functions/permission-denied');
+    await assert.rejects(call('leader','sendDirectMessage',{conversationId,text:'Wrong protocol'}),
+      error=>error.code==='functions/failed-precondition');
+    await assert.rejects(call('leader','markDirectConversationRead',{conversationId}),
+      error=>error.code==='functions/failed-precondition');
+    assert.equal((await db.ref(conversation+'/messages').get()).exists(),false);
+
+    await send('leader','First message from band A');
+    for (const role of ['leader','guest','member','outsider']) {
+      await signOut(clients[role].auth);
+      await signInWithEmailAndPassword(clients[role].auth,clients[role].email,'local-test-password');
+    }
+    for (const role of ['leader','guest','member']) {
+      assert.deepEqual((await listPrivate(role)).map(([id])=>id),[conversationId]);
+      const messages=(await get(ref(clients[role].database,conversation+'/messages'))).val();
+      assert.deepEqual(Object.values(messages).map(row=>row.text),['First message from band A']);
+    }
+    assert.deepEqual(await listPrivate('outsider'),[]);
+    await assertFails(client(ids.outsider).ref(conversation).get());
+    await send('guest','Reply from band B');
+    for (const role of ['leader','guest','member']) {
+      const row=(await listPrivate(role))[0][1];
+      assert.equal(row.lastMessageText,'Reply from band B');
+      assert.equal(row.hasUnread,role!=='guest');
+    }
+    const history=(await get(ref(clients.leader.database,conversation+'/messages'))).val();
+    assert.deepEqual(Object.values(history).map(row=>row.senderId),[ids.leader,ids.guest]);
+    await call('leader','markBandSectionConversationRead',{conversationId});
+    assert.equal((await listPrivate('leader'))[0][1].hasUnread,false);
+    assert.equal((await listPrivate('member'))[0][1].hasUnread,true);
+    const direct=await call('leader','getOrCreateDirectConversation',{otherUserId:ids.guest});
+    assert.notEqual(direct.conversationId,conversationId);
+    const directMessage=await call('leader','sendDirectMessage',{
+      conversationId:direct.conversationId,text:'One-to-one note',
+    });
+    const directRef=ref(clients.guest.database,
+      'conversations/'+direct.conversationId+'/messages/'+directMessage.messageId);
+    assert.equal((await get(directRef)).val().text,'One-to-one note');
+    await call('guest','markDirectConversationRead',{conversationId:direct.conversationId});
+    assert.equal((await get(directRef)).val().isRead,true);
+    assert.equal((await listPrivate('guest'))[0][1].lastMessageText,'Reply from band B');
+  });
+
   describe('New Group canonical membership and atomic creation',()=>{
     let groupBand,sequence=0;
     beforeEach(async()=>{

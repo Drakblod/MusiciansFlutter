@@ -15,7 +15,7 @@ import '../utils/band_event_presentation.dart';
 import '../utils/conversation_thread_metadata.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../utils/date_parser.dart';
-import '../widgets/create_band_section_sheet.dart';
+import '../widgets/create_messages_group_sheet.dart';
 import '../widgets/band_musical_role_picker.dart';
 
 enum _InboxTab { messages, agreements, groups }
@@ -103,11 +103,11 @@ class _InboxScreenState extends State<InboxScreen> {
       final list = bandId == null
           ? await service.getActiveConversationsAsync()
           : (await service.getBandGroupThreadsAsync(bandId)).where((thread) =>
-              thread['bandId'] == bandId && isGroupThread(thread)).toList();
+              thread['bandId'] == bandId && isBandGroupThread(thread)).toList();
       if (!current() || !_scopeAvailable(appState)) return;
       setState(() => _threads = list);
       for (final bandId in list.where((thread) =>
-          isGroupThread(thread) || thread['otherBandMember'] is BandMember)
+          isBandGroupThread(thread) || thread['otherBandMember'] is BandMember)
           .map((thread) => thread['bandId']).whereType<String>().toSet()) {
         void clear() {
           if (!current()) return;
@@ -116,7 +116,7 @@ class _InboxScreenState extends State<InboxScreen> {
             _threads = [
               for (final thread in _threads)
                 if (thread['bandId'] != bandId) thread
-                else if (!isGroupThread(thread)) {...thread, 'otherBandMember': null},
+                else if (!isBandGroupThread(thread)) {...thread, 'otherBandMember': null},
             ];
           });
         }
@@ -148,23 +148,33 @@ class _InboxScreenState extends State<InboxScreen> {
     final uid = state.currentUserId;
     final id = conversationText(thread['conversationId']);
     final bandId = conversationText(thread['bandId']);
-    if (uid == null || id == null || bandId == null) return;
+    final privateGroup = isMessagesGroupThread(thread);
+    if (uid == null || id == null ||
+        (privateGroup ? widget.groupBandId != null : bandId == null)) {
+      return;
+    }
 
     _openingGroup = true;
     try {
       final metadata = await state.firebaseService
           .subscribeToBandSectionMetadata(id).first;
       if (!mounted || state.currentUserId != uid || !_scopeAvailable(state)) return;
-      if (!canOpenBandGroup(metadata, bandId, uid) ||
-          !_threads.contains(thread)) {
+      final allowed = privateGroup
+          ? canOpenMessagesGroup(metadata, uid)
+          : canOpenBandGroup(metadata, bandId!, uid);
+      if (!allowed || !_threads.contains(thread)) {
         throw const FormatException('Group unavailable');
       }
-      // The group screen marks the caller's own thread read on entry.
-      await Navigator.pushNamed(context, '/band-section-chat', arguments: {
-        'conversationId': id,
-        'bandId': bandId,
-        'groupName': metadata!['groupName'] ?? 'Group chat',
-      });
+      // The group screen marks the caller's own thread read.
+      await Navigator.pushNamed(
+        context,
+        privateGroup ? '/messages-group-chat' : '/band-section-chat',
+        arguments: {
+          'conversationId': id,
+          if (!privateGroup) 'bandId': bandId,
+          if (!privateGroup) 'groupName': metadata!['groupName'] ?? 'Group chat',
+        },
+      );
       if (mounted && state.currentUserId == uid) await _loadThreads();
     } catch (_) {
       if (!mounted || state.currentUserId != uid || !_scopeAvailable(state)) return;
@@ -173,6 +183,22 @@ class _InboxScreenState extends State<InboxScreen> {
       );
     } finally {
       _openingGroup = false;
+    }
+  }
+
+  Future<void> _createMessagesGroup(AppState state) async {
+    final uid = state.currentUserId;
+    if (uid == null) return;
+    final id = await CreateMessagesGroupSheet.show(context);
+    if (!mounted || id == null || state.currentUserId != uid) return;
+    await Navigator.pushNamed(
+      context,
+      '/messages-group-chat',
+      arguments: {'conversationId': id},
+    );
+    if (mounted && state.currentUserId == uid) {
+      setState(() => _activeTab = _InboxTab.groups);
+      await _loadThreads();
     }
   }
 
@@ -602,7 +628,7 @@ class _InboxScreenState extends State<InboxScreen> {
             ),
             child: Row(
               children: [
-                for (final tab in _InboxTab.values)
+                for (final tab in [_InboxTab.messages, _InboxTab.agreements])
                   Expanded(
                     child: GestureDetector(
                       onTap: () => setState(() => _activeTab = tab),
@@ -640,54 +666,32 @@ class _InboxScreenState extends State<InboxScreen> {
           ),
 
           if (!scoped && _activeTab != _InboxTab.agreements)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Semantics(
-                  button: true,
-                  label: 'New group',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () async {
-                      final uid = appState.currentUserId;
-                      final result = await CreateBandSectionSheet.show(context);
-                      if (result != null && mounted && appState.currentUserId == uid) {
-                        await Navigator.pushNamed(
-                          context,
-                          '/band-section-chat',
-                          arguments: result,
-                        );
-                        if (mounted && appState.currentUserId == uid) await _loadThreads();
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryAccent.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppTheme.primaryAccent.withOpacity(0.4),
-                          width: 1.0,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.group_add_rounded, size: 16, color: AppTheme.primaryAccent),
-                          const SizedBox(width: 6),
-                          Text(
-                            'New group',
-                            style: GoogleFonts.inter(
-                              color: AppTheme.primaryAccent,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      key: const ValueKey('messages-groups'),
+                      onPressed: () {
+                        if (_activeTab == _InboxTab.groups) return;
+                        setState(() => _activeTab = _InboxTab.groups);
+                        unawaited(_loadThreads());
+                      },
+                      icon: Icon(_activeTab == _InboxTab.groups
+                          ? Icons.groups_rounded : Icons.groups_outlined),
+                      label: const Text('Groups'),
                     ),
-                  ),
+                    TextButton.icon(
+                      key: const ValueKey('messages-new-group'),
+                      onPressed: () => _createMessagesGroup(appState),
+                      icon: const Icon(Icons.group_add_outlined),
+                      label: const Text('New Group'),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -708,7 +712,9 @@ class _InboxScreenState extends State<InboxScreen> {
                         return switch (_activeTab) {
                           _InboxTab.messages => !isAgreementThread(t) && !isGroupThread(t),
                           _InboxTab.agreements => isAgreementThread(t),
-                          _InboxTab.groups => isGroupThread(t) && _readableGroupBands.contains(t['bandId']),
+                          _InboxTab.groups => isMessagesGroupThread(t)
+                              ? !scoped
+                              : isBandGroupThread(t) && _readableGroupBands.contains(t['bandId']),
                         };
                       }).toList();
 
@@ -759,7 +765,7 @@ class _InboxScreenState extends State<InboxScreen> {
                                         _InboxTab.agreements => 'Agreements are started when a sub request is accepted.',
                                         _InboxTab.groups => scoped
                                             ? 'Groups you belong to in this band appear here.'
-                                            : 'Use New group to start a group chat.',
+                                            : 'Use New Group to start a group chat.',
                                       },
                                       style: GoogleFonts.inter(
                                         fontSize: 14,
@@ -1043,7 +1049,9 @@ class _InboxScreenState extends State<InboxScreen> {
                                                   const SizedBox(width: 4),
                                                   Expanded(
                                                     child: Text(
-                                                      '${thread['bandName'] ?? "Band"} • ${thread['participantCount'] ?? 0} members',
+                                                      isMessagesGroupThread(thread)
+                                                          ? '${thread['participantCount'] ?? 0} members'
+                                                          : '${thread['bandName'] ?? "Band"} • ${thread['participantCount'] ?? 0} members',
                                                       style: GoogleFonts.inter(
                                                         color: AppTheme.textSecondary,
                                                         fontSize: 12,

@@ -9,6 +9,7 @@ import '../models/user_profile.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/band_section_utils.dart';
+import '../utils/conversation_thread_metadata.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/band_musical_role_picker.dart';
 import '../widgets/custom_top_bar.dart';
@@ -18,13 +19,19 @@ class BandSectionChatScreen extends StatefulWidget {
   final String conversationId;
   final String? bandId;
   final String? initialGroupName;
+  final bool isMessagesGroup;
 
   const BandSectionChatScreen({
     super.key,
     required this.conversationId,
     this.bandId,
     this.initialGroupName,
-  });
+  }) : isMessagesGroup = false;
+
+  const BandSectionChatScreen.messagesGroup({
+    super.key,
+    required this.conversationId,
+  }) : bandId = null, initialGroupName = null, isMessagesGroup = true;
 
   @override
   State<BandSectionChatScreen> createState() => _BandSectionChatScreenState();
@@ -36,10 +43,23 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
   String? _replyToText;
   String? _replyToSenderName;
   bool _isSending = false;
+  String? _groupUid;
+  Stream<Map<String, dynamic>?>? _groupMetadata;
+  Stream<List<Message>>? _groupMessages;
+  String? _lastGroupMessageMarkedRead;
 
   @override
   void initState() {
     super.initState();
+    if (widget.isMessagesGroup) {
+      final state = context.read<AppState>();
+      _groupUid = state.currentUserId;
+      if (_groupUid != null && widget.conversationId.isNotEmpty) {
+        _groupMetadata =
+            state.firebaseService.subscribeToBandSectionMetadata(widget.conversationId);
+      }
+      return;
+    }
     // Mark as read upon entering
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final appState = Provider.of<AppState>(context, listen: false);
@@ -59,6 +79,7 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
     if (text.isEmpty || _isSending) return;
 
     final appState = Provider.of<AppState>(context, listen: false);
+    if (widget.isMessagesGroup && appState.currentUserId != _groupUid) return;
     setState(() => _isSending = true);
 
     _messageController.clear();
@@ -79,6 +100,14 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
       _scrollToBottom();
     } catch (e) {
       if (mounted) {
+        if (widget.isMessagesGroup && appState.currentUserId == _groupUid &&
+            _messageController.text.isEmpty) {
+          _messageController.text = text;
+          setState(() {
+            _replyToText = replyText;
+            _replyToSenderName = replySender;
+          });
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to send message: $e'),
@@ -90,6 +119,14 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
       if (mounted) {
         setState(() => _isSending = false);
       }
+    }
+  }
+
+  Future<void> _markMessagesGroupRead(AppState state) async {
+    try {
+      await state.firebaseService.markBandSectionConversationReadAsync(widget.conversationId);
+    } catch (_) {
+      // A revoked session must not interrupt the conversation stream.
     }
   }
 
@@ -435,9 +472,26 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
     final selfId = appState.currentUserId;
 
     return StreamBuilder<Map<String, dynamic>?>(
-      stream: appState.firebaseService.subscribeToBandSectionMetadata(widget.conversationId),
+      stream: widget.isMessagesGroup ? _groupMetadata
+          : appState.firebaseService.subscribeToBandSectionMetadata(widget.conversationId),
       builder: (context, metaSnap) {
         final metadata = metaSnap.data;
+        if (widget.isMessagesGroup) {
+          if (selfId == null || selfId != _groupUid || metaSnap.hasError ||
+              (metaSnap.connectionState != ConnectionState.waiting &&
+                  !canOpenMessagesGroup(metadata, selfId))) {
+            return const GradientScaffold(
+              appBar: CustomTopBar(showBack: true),
+              body: Center(child: Text('This group is currently unavailable.')),
+            );
+          }
+          if (metadata == null) {
+            return const GradientScaffold(
+              appBar: CustomTopBar(showBack: true),
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+        }
 
         // Check if access was revoked or user was removed
         if (metadata != null) {
@@ -540,7 +594,9 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '$bandName • $participantCount members',
+                                widget.isMessagesGroup
+                                    ? '$participantCount members'
+                                    : '$bandName • $participantCount members',
                                 style: GoogleFonts.inter(
                                   fontSize: 12,
                                   color: AppTheme.textSecondary,
@@ -551,7 +607,7 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
                             ],
                           ),
                         ),
-                        if (metadata != null)
+                        if (metadata != null && !widget.isMessagesGroup)
                           IconButton(
                             icon: const Icon(Icons.info_outline, color: Colors.white70),
                             tooltip: 'Group Info & Members',
@@ -566,8 +622,13 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
               // Messages Stream
               Expanded(
                 child: StreamBuilder<List<Message>>(
-                  stream: appState.firebaseService.subscribeToMessages(widget.conversationId),
+                  stream: widget.isMessagesGroup
+                      ? (_groupMessages ??= appState.firebaseService.subscribeToMessages(widget.conversationId))
+                      : appState.firebaseService.subscribeToMessages(widget.conversationId),
                   builder: (context, snapshot) {
+                    if (widget.isMessagesGroup && snapshot.hasError) {
+                      return const Center(child: Text('Messages are currently unavailable.'));
+                    }
                     if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                       return const Center(
                         child: CircularProgressIndicator(color: AppTheme.primaryAccent),
@@ -578,7 +639,15 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
 
                     // Auto mark as read when messages update
                     if (messages.isNotEmpty) {
-                      appState.firebaseService.markBandSectionConversationReadAsync(widget.conversationId);
+                      if (widget.isMessagesGroup) {
+                        final latest = messages.last.id;
+                        if (latest != _lastGroupMessageMarkedRead) {
+                          _lastGroupMessageMarkedRead = latest;
+                          _markMessagesGroupRead(appState);
+                        }
+                      } else {
+                        appState.firebaseService.markBandSectionConversationReadAsync(widget.conversationId);
+                      }
                     }
 
                     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
