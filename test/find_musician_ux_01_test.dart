@@ -395,7 +395,7 @@ void main() {
       expect(venue, findsOneWidget);
       expect(address, findsOneWidget);
       expect(tester.getTopLeft(venue).dy, lessThan(tester.getTopLeft(address).dy));
-      expect(find.text('Name of Venue'), findsOneWidget);
+      expect(find.text('Name of Venue (Optional)'), findsOneWidget);
       expect(find.text('Street No. Required'), findsOneWidget);
       expect(find.text('Location / Venue'), findsNothing);
       final venueDecoration = tester.widget<TextField>(
@@ -407,7 +407,7 @@ void main() {
           matching: find.byType(TextField),
         ),
       ).decoration!;
-      expect(venueDecoration.hintText, 'Name of Venue');
+      expect(venueDecoration.hintText, 'Name of Venue (Optional)');
       expect(addressDecoration.hintText, 'Street No. Required');
       expect(venueDecoration.helperText, isNull);
       expect(addressDecoration.helperText, isNull);
@@ -995,6 +995,7 @@ void main() {
       await tester.tap(find.text('Other').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Name of Venue (Optional)'), findsOneWidget);
 
       // Select event type
       final eventTypeFinder = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');

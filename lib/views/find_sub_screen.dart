@@ -2347,8 +2347,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       floatingLabelBehavior: isSubstitute
                           ? FloatingLabelBehavior.always
                           : FloatingLabelBehavior.auto,
-                      hintText: isSubstitute ? 'Name of Venue' : null,
-                      helperText: isSubstitute ? null : 'Name of Venue',
+                      hintText: isSubstitute ? 'Name of Venue (Optional)' : null,
+                      helperText: isSubstitute ? null : 'Name of Venue (Optional)',
                     ),
                   ),
                   const SizedBox(height: 14),
