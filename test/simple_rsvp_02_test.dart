@@ -325,8 +325,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Check EVENT 1 (Attached item) is displayed
-      expect(find.text('EVENT 1'), findsOneWidget);
+      // The named schedule item is the heading in Event Details.
+      expect(find.text('EVENT 1'), findsNothing);
       expect(find.text('Load-in & Line Check'), findsOneWidget);
 
       // Check RSVP buttons inside the active accordion item

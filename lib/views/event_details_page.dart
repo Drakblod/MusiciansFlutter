@@ -380,7 +380,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
           isMain: false,
           scheduleItemId: rehearsal.id,
           type: rehearsal.type.trim(),
-          title: bandEventScheduleItemTitle(rehearsal, event.title) ?? '',
+          title: rehearsal.title.trim(),
           description: rehearsal.description,
           dateTime: dateTime,
           location: rehearsal.location,
@@ -1029,7 +1029,9 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
                   final commentController = _draftCommentControllers[scheduleItemId];
 
-                  final eventHeaderPrefix = 'EVENT ${item.sequenceIndex}';
+                  final heading = item.title.isEmpty
+                      ? 'EVENT ${item.sequenceIndex}'
+                      : item.title;
                   final eventType = item.displayType;
                   final venueAddress = item.venueAddress;
                   final canRequestForItem = canRequestOwnSubstitute &&
@@ -1078,40 +1080,19 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                            margin: const EdgeInsets.only(right: 6),
-                                            decoration: BoxDecoration(
-                                              color: AppTheme.primaryAccent.withOpacity(0.2),
-                                              borderRadius: BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              eventHeaderPrefix,
-                                              style: GoogleFonts.outfit(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
-                                                color: AppTheme.primaryAccent,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      if (item.title.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          item.title,
+                                      Semantics(
+                                        header: true,
+                                        child: Text(
+                                          heading,
                                           style: GoogleFonts.inter(
                                             fontSize: 15,
                                             fontWeight: FontWeight.bold,
                                             color: Colors.white,
                                           ),
                                         ),
-                                      ],
+                                      ),
                                       const SizedBox(height: 4),
                                       CompactRecipientDetails(
-                                        roleOrInstrument: ownRole,
                                         eventType: eventType,
                                         dateTime: item.dateTime,
                                         venueAddress: event.isLocked ? null : venueAddress,
@@ -1684,36 +1665,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
               ),
             ],
 
-            // Delete Event Button for Admins
-            if (_isAdmin)
-              Center(
-                child: AnimatedTapDetector(
-                  onTap: _deleteEvent,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                    decoration: BoxDecoration(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.danger.withOpacity(0.8), width: 1.5),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.delete_outline, color: AppTheme.danger, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          "Delete Event",
-                          style: GoogleFonts.inter(
-                            color: AppTheme.danger,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
             if (_isAdmin && !event.isLocked)
               AnimatedTapDetector(
                 onTap: () async {
@@ -1800,6 +1751,36 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                         Text(
                           "Finalize Event & Lock RSVPs",
                           style: GoogleFonts.inter(color: AppTheme.success, fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            // Delete Event Button for Admins
+            if (_isAdmin)
+              Center(
+                child: AnimatedTapDetector(
+                  onTap: _deleteEvent,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.danger.withOpacity(0.8), width: 1.5),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.delete_outline, color: AppTheme.danger, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          "Delete Event",
+                          style: GoogleFonts.inter(
+                            color: AppTheme.danger,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
                         ),
                       ],
                     ),

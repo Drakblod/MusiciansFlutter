@@ -23,6 +23,7 @@ class MockEventDetailsFirebaseService extends FirebaseService {
   Map<String, UserProfile> mockProfiles = {};
   String? ownBandMusicalRole;
   final lockedEvents = <(String, String)>[];
+  final deletedEvents = <(String, String)>[];
 
   @override
   Future<String?> getOwnBandMusicalRoleAsync(String bandId) async =>
@@ -31,6 +32,11 @@ class MockEventDetailsFirebaseService extends FirebaseService {
   @override
   Future<void> lockBandEventAsync(String bandId, String eventId) async {
     lockedEvents.add((bandId, eventId));
+  }
+
+  @override
+  Future<void> deleteBandEventAsync(String bandId, String eventId) async {
+    deletedEvents.add((bandId, eventId));
   }
 
   @override
@@ -375,6 +381,7 @@ void main() {
       expect(find.text('Edit Event'), findsNothing);
       expect(find.text('Finalize Event & Lock RSVPs'), findsNothing);
       expect(find.text('Find Substitute(s)'), findsNothing);
+      expect(find.text('Delete Event'), findsNothing);
     });
 
     testWidgets('8. Current Leader can open RSVP Results and still finalize the exact event', (tester) async {
@@ -425,8 +432,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       final finalize = find.text('Finalize Event & Lock RSVPs');
-      expect(tester.getTopLeft(finalize).dy,
-          greaterThan(tester.getTopLeft(find.text('Delete Event')).dy));
+      final delete = find.text('Delete Event');
+      expect(tester.getTopLeft(delete).dy, greaterThan(tester.getBottomLeft(finalize).dy));
       await tester.ensureVisible(finalize);
       await tester.tap(finalize);
       await tester.pump();
@@ -443,6 +450,21 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('Event finalized successfully! All subs/members confirmed.'), findsOneWidget);
+
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
+      await tester.pump(const Duration(milliseconds: 350));
+      final confirmDelete = find.byType(AlertDialog);
+      expect(find.descendant(of: confirmDelete, matching: delete), findsOneWidget);
+      expect(mockFb.deletedEvents, isEmpty);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(mockFb.deletedEvents, isEmpty);
+      await tester.tap(delete);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(mockFb.deletedEvents, [('band_1', 'evt_1')]);
     });
 
     for (final scenario in ['single-date', 'multi-date', 'legacy']) {
@@ -461,7 +483,7 @@ void main() {
           final end = start.add(const Duration(days: 1, hours: 2));
           final first = EventRehearsal(
             id: 'first-show',
-            title: 'Opening concert',
+            title: isMultiDate ? 'Opening concert' : 'Festival Series',
             date: start.toIso8601String(),
             startTime: '19:00',
             endTime: '21:00',
@@ -499,7 +521,8 @@ void main() {
                 : first.description),
             rehearsals: [if (isMultiDate) second, if (!isLegacy) first],
           );
-          final service = PersistedEventFirebaseService();
+          final service = PersistedEventFirebaseService()
+            ..ownBandMusicalRole = 'Bandleader';
           Future<void> pumpRoute() async {
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 350));
@@ -524,9 +547,14 @@ void main() {
           expect(service.mockEvent!.rehearsals.map((item) => item.toJson()),
               event.rehearsals.map((item) => item.toJson()));
 
-          void expectDetails() {
+          void expectDetails({required bool onEventDetails}) {
             void expectOccurrence(EventRehearsal item, EventRehearsal other) {
               final card = find.byKey(ValueKey(item.id));
+              if (onEventDetails) {
+                expect(find.descendant(of: card, matching: find.text(item.title)), findsOneWidget);
+                expect(find.descendant(of: card, matching: find.text('Bandleader')), findsNothing);
+                expect(find.descendant(of: card, matching: find.textContaining(RegExp(r'^EVENT \d+$'))), findsNothing);
+              }
               for (final value in [
                 'Venue: ${item.venue}',
                 'Address: ${item.location}',
@@ -535,10 +563,9 @@ void main() {
                 expect(find.descendant(of: card, matching: find.text(value)), findsOneWidget);
                 expect(find.text(value), findsOneWidget);
               }
-              expect(
-                find.descendant(of: card, matching: find.text('Address: ${other.location}')),
-                findsNothing,
-              );
+              for (final value in [other.venue, other.location, other.description]) {
+                expect(find.descendant(of: card, matching: find.textContaining(value)), findsNothing);
+              }
             }
 
             if (isLegacy) {
@@ -568,14 +595,14 @@ void main() {
           await tester.tap(find.text('”Festival Series”'));
           await pumpRoute();
           expect(find.byType(EventResultsPage), findsOneWidget);
-          expectDetails();
+          expectDetails(onEventDetails: false);
           Navigator.of(tester.element(find.byType(EventResultsPage))).pop();
           await pumpRoute();
 
           await tester.tap(find.text('Event Details'));
           await pumpRoute();
           expect(find.text('Event Finalized & Confirmed'), findsOneWidget);
-          expectDetails();
+          expectDetails(onEventDetails: true);
           expect(tester.takeException(), isNull);
         },
       );
@@ -658,9 +685,9 @@ void main() {
       expect(find.textContaining('EVENT SCHEDULE ('), findsNothing);
 
       // Schedule cards still render further down
-      expect(find.text('EVENT 1'), findsOneWidget);
+      expect(find.text('EVENT 1'), findsNothing);
       expect(find.text('Rehearsal 1'), findsOneWidget);
-      expect(find.text('EVENT 2'), findsOneWidget);
+      expect(find.text('EVENT 2'), findsNothing);
       expect(find.text('Live Gig'), findsOneWidget);
       expect(find.text('Rehearsal'), findsOneWidget);
       expect(find.text('Thursday, September 17, 2026 • 18:00 - 20:00'),
@@ -672,7 +699,7 @@ void main() {
       final details = tester.widgetList<CompactRecipientDetails>(
         find.byType(CompactRecipientDetails),
       ).toList();
-      expect(details.map((item) => item.roleOrInstrument), ['Trumpet', 'Trumpet']);
+      expect(details.map((item) => item.roleOrInstrument), everyElement(isNull));
       expect(details.map((item) => item.venueAddress), [
         'Venue B · Testgatan 12, Stockholm',
         'Venue C · Demovägen 34, Uppsala',

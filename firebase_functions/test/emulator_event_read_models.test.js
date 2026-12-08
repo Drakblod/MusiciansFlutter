@@ -164,6 +164,54 @@ describe(`SANITIZED-EVENT-READ-MODEL-01 real rules and trigger: ${ruleFile}`,fun
     await assertSucceeds(client(`member_${suffix}`).ref(`bandMemberEvents/${bandId}/${eventId}`).get());
   });
 
+  for (const occurrenceCount of [1, 2]) {
+    it(`preserves ${occurrenceCount} scheduled event details through save and lock`, async () => {
+      const id = `finalized_schedule_${occurrenceCount}`;
+      const manager = `leader_${suffix}`;
+      const member = `member_${suffix}`;
+      const start = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+      const next = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10);
+      const details = {
+        title: 'Weekend concerts',
+        description: 'Bring the event-wide access pass.',
+        venue: 'Festival grounds',
+        location: 'Festival Avenue 1',
+      };
+      const rehearsals = [{
+        id: 'opening', title: 'Opening concert', date: start,
+        startTime: '19:00', endTime: '21:00', type: 'Concert',
+        description: 'Enter through the west door.', venue: 'West Hall', location: 'West Street 7',
+      }];
+      if (occurrenceCount === 2) rehearsals.push({
+        id: 'closing', title: 'Closing concert', date: next,
+        startTime: '17:00', endTime: '19:00', type: 'Concert',
+        description: 'Enter through the east gate.', venue: 'East Hall', location: 'East Road 12',
+      });
+      const memberPath = `bandMemberEvents/${bandId}/${id}`;
+      const managerPath = `bandManagerEvents/${bandId}/${id}`;
+      const source = db.ref(`Bands/${bandId}/Events/${id}`);
+
+      await mutate(db, manager, {action: 'save', bandId, eventId: id, event: {
+        ...details, startDateTime: `${start}T19:00:00Z`, rehearsals,
+      }});
+      const saved = (await source.get()).val();
+      assert.deepEqual(saved.rehearsals, rehearsals);
+      await waitFor(memberPath, value => value?.rehearsals?.length === occurrenceCount);
+
+      await mutate(db, manager, {action: 'lock', bandId, eventId: id});
+      await waitFor(memberPath, value => value?.isLocked === true);
+      await waitFor(managerPath, value => value?.isLocked === true);
+      const reopenedByMember = await assertSucceeds(client(member).ref(memberPath).get());
+      const reopenedByManager = await assertSucceeds(client(manager).ref(managerPath).get());
+      for (const snapshot of [await source.get(), reopenedByMember, reopenedByManager]) {
+        const event = snapshot.val();
+        assert.equal(event.isLocked, true);
+        assert.deepEqual(event.rehearsals, rehearsals);
+        for (const [field, value] of Object.entries(details)) assert.equal(event[field], value);
+      }
+    });
+  }
+
   it('refreshes source updates, fails closed on malformed data, and deletes stale projections',async()=>{
     await db.ref(`${eventPath}/title`).set('Updated Concert');
     await waitFor(`bandMemberEvents/${bandId}/${eventId}`,
