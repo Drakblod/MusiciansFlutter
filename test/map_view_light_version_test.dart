@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:provider/provider.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:musicians_flutter/models/map_event_item.dart';
 import 'package:musicians_flutter/views/gig_map_page.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
@@ -12,6 +13,9 @@ import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
 
 class MockFirebaseServiceForMapTest extends FirebaseService {
+  List<SubRequest> requests = [];
+  List<SubRequest> pins = [];
+
   @override
   Future<Set<String>> getUserAppliedSubRequestIdsAsync(String userId) async => {};
 
@@ -19,7 +23,18 @@ class MockFirebaseServiceForMapTest extends FirebaseService {
   Future<List<dynamic>> getSubRequestsAsync() async => [];
 
   @override
-  Future<List<SubRequest>> getAllSubRequestsAsync() async => [];
+  Future<List<SubRequest>> getAllSubRequestsAsync() async => requests;
+
+  @override
+  Stream<List<SubRequest>> getSubRequestFeedStream({String? targetUserId}) =>
+      Stream.value(requests);
+
+  @override
+  Stream<List<MapEventItem>> getMapEventFeedStream({String? targetUserId}) =>
+      Stream.value(const []);
+
+  @override
+  Stream<List<SubRequest>> getMapPinFeedStream() => Stream.value(pins);
 }
 
 class MockAppStateForMapTest extends AppState {
@@ -44,6 +59,74 @@ void main() {
   });
 
   group('Map View Light Version Comprehensive Tests', () {
+    testWidgets('Public Map View shows only real pins, including after refresh',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = MockAppStateForMapTest();
+      final date = DateTime.now().add(const Duration(days: 3)).toIso8601String();
+      state._service.pins = [
+        SubRequest(
+          id: 'demo_sthlm_1',
+          date: date,
+          latitude: 59.33,
+          longitude: 18.06,
+          extraFields: const {'isDemoStockholm': true, 'NotificationMode': 'map_pin'},
+        ),
+      ];
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: const MaterialApp(home: GigMapPage()),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      Set<Marker> markers() =>
+          tester.widget<GoogleMap>(find.byType(GoogleMap)).markers;
+      expect(markers(), isEmpty);
+      expect(find.text('20 Sthlm Pins'), findsNothing);
+      expect(find.text('Clear Sthlm Pins'), findsNothing);
+      expect(find.text('LIVE AUDIO'), findsNothing);
+
+      state._service.requests = [
+        SubRequest(
+          id: 'real-map-request',
+          date: date,
+          latitude: 59.33,
+          longitude: 18.06,
+          showOnMapView: true,
+        ),
+        SubRequest(
+          id: 'list-only-request',
+          date: date,
+          latitude: 59.34,
+          longitude: 18.07,
+          showOnMapView: false,
+        ),
+        SubRequest(
+          id: 'mock_saved',
+          date: date,
+          latitude: 59.35,
+          longitude: 18.08,
+          showOnMapView: true,
+        ),
+      ];
+      await tester.tap(find.byTooltip('Refresh Map'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(markers(), hasLength(1));
+      expect(markers().single.markerId.value, contains('real-map-request'));
+
+      state._service.requests = [];
+      await tester.tap(find.byTooltip('Refresh Map'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(markers(), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
+    });
     test('1. SubRequest model correctly exposes audio snippet getters', () {
       final gigWithAudio = SubRequest(
         role: 'Rock Guitarist Needed',
@@ -191,7 +274,7 @@ void main() {
         ChangeNotifierProvider<AppState>(
           create: (_) => MockAppStateForMapTest(),
           child: const MaterialApp(
-            home: GigMapPage(),
+            home: GigMapPage(showDemoData: true),
           ),
         ),
       );

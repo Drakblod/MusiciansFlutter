@@ -468,12 +468,15 @@ class GigMapPage extends StatefulWidget {
   final ILiveBroadcastService? liveBroadcastService;
   final LiveKitAudioController? liveKitAudioController;
   final MockRehearsalAudioController? mockRehearsalAudioController;
+  @visibleForTesting
+  final bool showDemoData;
 
   const GigMapPage({
     super.key,
     this.liveBroadcastService,
     this.liveKitAudioController,
     this.mockRehearsalAudioController,
+    this.showDemoData = FeatureFlags.enableMapDemoData,
     this.requestTarget,
   });
 
@@ -1344,7 +1347,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       }
       final hasAnyLive = _allGigs.any(isSubRequestActive) ||
           _eventGigs.any(isSubRequestActive) ||
-          (FeatureFlags.enableMockLiveRehearsals && mockLiveRehearsals.any(isMockLiveRehearsalActive)) ||
+          (widget.showDemoData && mockLiveRehearsals.any(isMockLiveRehearsalActive)) ||
           _activeRealBroadcasts.isNotEmpty;
       if (hasAnyLive || _eventGigs.isNotEmpty) {
         setState(() {
@@ -1364,7 +1367,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     _subscribeFeedStream();
     WidgetsBinding.instance.addObserver(this);
     _startLiveBlinkTimer();
-    if (FeatureFlags.enableMockLiveRehearsals) {
+    if (widget.showDemoData) {
       _audioController = widget.mockRehearsalAudioController ?? MockRehearsalAudioController();
       _audioController!.initialize();
     }
@@ -1419,7 +1422,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     _liveBlinkTimer?.cancel();
     _visibilityBoundaryTimer?.cancel();
     _liveBlinkTimer = null;
-    if (FeatureFlags.enableMockLiveRehearsals) {
+    if (widget.showDemoData) {
       _audioController?.pauseAudio();
     }
     if (FeatureFlags.enableRealLiveBroadcasts && _liveKitAudioController != null) {
@@ -1440,7 +1443,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   void didPopNext() {
     // User popped the screen that was covering GigMapPage and returned back
     _startLiveBlinkTimer();
-    if (FeatureFlags.enableMockLiveRehearsals && _audioController != null) {
+    if (widget.showDemoData && _audioController != null) {
       if (!_audioController!.isAudioStopped && !_audioController!.isMuted) {
         _audioController!.resumeAudio();
         _audioController!.updateCameraTarget(
@@ -1466,7 +1469,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       }
       _scheduleNextVisibilityBoundaryCheck();
     }
-    if (FeatureFlags.enableMockLiveRehearsals && _audioController != null) {
+    if (widget.showDemoData && _audioController != null) {
       if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
         _audioController!.pauseAudio();
       } else if (state == AppLifecycleState.resumed) {
@@ -1494,7 +1497,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
     _feedSubscription = appState.firebaseService.getSubRequestFeedStream().listen((gigs) {
       if (!mounted) return;
-      final dbGigsWithCoords = gigs.map(SubRequestMapTarget.forDiscovery)
+      final dbGigsWithCoords = gigs.where(_includeMapItem)
+          .map(SubRequestMapTarget.forDiscovery)
           .whereType<SubRequest>().toList();
       setState(() {
         _allGigs = dbGigsWithCoords;
@@ -1508,7 +1512,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
     _eventFeedSubscription = appState.firebaseService.getMapEventFeedStream().listen((events) {
       if (!mounted) return;
-      final converted = events.map((e) => e.toSubRequest()).toList();
+      final converted = events.map((e) => e.toSubRequest()).where(_includeMapItem).toList();
       setState(() {
         _eventGigs = converted;
         _isLoading = false;
@@ -1521,7 +1525,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
     _mapPinFeedSubscription = appState.firebaseService.getMapPinFeedStream().listen((pins) {
       if (!mounted) return;
-      final pinsWithCoords = pins.where((p) => LocationService.isValidCoordinate(p.latitude, p.longitude)).toList();
+      final pinsWithCoords = pins.where(_includeMapItem)
+          .where((p) => LocationService.isValidCoordinate(p.latitude, p.longitude)).toList();
       setState(() {
         _mapPinGigs = pinsWithCoords;
       });
@@ -1564,7 +1569,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         _selectedGroupMembers = [];
         _focusedTargetId = null;
       });
-      if (FeatureFlags.enableMockLiveRehearsals) {
+      if (widget.showDemoData) {
         _audioController?.setFocusedTargetId(null);
       }
       if (FeatureFlags.enableRealLiveBroadcasts && _currentlyListeningBroadcast != null) {
@@ -1621,7 +1626,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     _visibilityBoundaryTimer?.cancel();
     _instrumentSearchController.dispose();
     WidgetsBinding.instance.removeObserver(this);
-    if (FeatureFlags.enableMockLiveRehearsals) {
+    if (widget.showDemoData) {
       _audioController?.dispose();
     }
     if (FeatureFlags.enableRealLiveBroadcasts) {
@@ -1645,6 +1650,11 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     super.dispose();
   }
 
+  bool _includeMapItem(SubRequest request) => widget.showDemoData ||
+      (classifyMapItem(request) != MapItemKind.mockDemo &&
+          request.extraFields['isDemoStockholm'] != true &&
+          request.canonicalTargetId?.startsWith('demo_sthlm_') != true);
+
   Future<void> _fetchGigs() async {
     setState(() => _isLoading = true);
     try {
@@ -1657,13 +1667,11 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       }
       final rawGigs = await appState.firebaseService.getAllSubRequestsAsync();
       
-      final dbGigsWithCoords = rawGigs.map(SubRequestMapTarget.forDiscovery)
+      final dbGigsWithCoords = rawGigs.where(_includeMapItem)
+          .map(SubRequestMapTarget.forDiscovery)
           .whereType<SubRequest>().toList();
 
-      if (rawGigs.isNotEmpty) {
-        // If database contains requests, strictly use valid coordinates without fallback pins
-        _allGigs = dbGigsWithCoords;
-      } else if (dbGigsWithCoords.isEmpty) {
+      if (widget.showDemoData && rawGigs.isEmpty) {
         // Fallback mock markers inside Sweden covering all 8 event types
         _allGigs = [
           SubRequest(
@@ -2051,7 +2059,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     switch (label) {
       case 'All':
         return candidates.where((g) => isMapEventVisible(g, now: now)).length +
-            (FeatureFlags.enableMockLiveRehearsals ? mockLiveRehearsals.length : 0);
+            (widget.showDemoData ? mockLiveRehearsals.length : 0);
       case 'Music':
         return candidates.where((g) => isItemMatchingFilter(
           item: g,
@@ -2060,7 +2068,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           instrumentQuery: '',
           now: now,
         )).length +
-            (FeatureFlags.enableMockLiveRehearsals ? mockLiveRehearsals.length : 0);
+            (widget.showDemoData ? mockLiveRehearsals.length : 0);
       case 'Gig Promo':
         return candidates.where((g) => classifyMapItem(g) == MapItemKind.musicPromotion).length;
       case 'Sub & Member Search':
@@ -2085,7 +2093,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           instrumentQuery: '',
           now: now,
         )).length +
-            (FeatureFlags.enableMockLiveRehearsals ? mockLiveRehearsals.length : 0);
+            (widget.showDemoData ? mockLiveRehearsals.length : 0);
       case 'Live Gigs / Rehearsals':
         return candidates.where((g) => isItemMatchingFilter(
           item: g,
@@ -2094,7 +2102,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           instrumentQuery: '',
           now: now,
         )).length +
-            (FeatureFlags.enableMockLiveRehearsals ? mockLiveRehearsals.where(isMockLiveRehearsalActive).length : 0);
+            (widget.showDemoData ? mockLiveRehearsals.where(isMockLiveRehearsalActive).length : 0);
       case 'Gig':
       case 'Gigs':
       case 'Gig / Concert':
@@ -2123,7 +2131,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           instrumentQuery: '',
           now: now,
         )).length +
-            (FeatureFlags.enableMockLiveRehearsals ? mockLiveRehearsals.length : 0);
+            (widget.showDemoData ? mockLiveRehearsals.length : 0);
       case 'Jam Session':
       case 'Jam Sessions':
         return candidates.where((g) => isItemMatchingFilter(
@@ -2178,7 +2186,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
       case 'With Audio':
         return candidates.where((g) => g.hasAudioSnippet).length +
-            (FeatureFlags.enableMockLiveRehearsals ? mockLiveRehearsals.length : 0);
+            (widget.showDemoData ? mockLiveRehearsals.length : 0);
 
       case 'My Instruments':
         final userInstruments = profile?.instruments ?? [];
@@ -2207,7 +2215,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       }
     }
 
-    final showRehearsals = FeatureFlags.enableMockLiveRehearsals &&
+    final showRehearsals = widget.showDemoData &&
         (_selectedMainCategory == null ||
             _selectedMainCategory == 'All' ||
             (_selectedMainCategory == 'Music' &&
@@ -2237,7 +2245,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       // Camera has moved away from target; clear any manual close restriction
       _manuallyClosedTargetId = null;
       _focusedTargetId = null;
-      if (FeatureFlags.enableMockLiveRehearsals) {
+      if (widget.showDemoData) {
         _audioController?.setFocusedTargetId(null);
       }
       if (_isAutoSelected && (_selectedGig != null || _selectedRehearsal != null)) {
@@ -2257,7 +2265,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     // Acquired a new target, clear previous manual close block
     _manuallyClosedTargetId = null;
     _focusedTargetId = bestTarget.id;
-    if (FeatureFlags.enableMockLiveRehearsals) {
+    if (widget.showDemoData) {
       _audioController?.setFocusedTargetId(bestTarget.id);
     }
 
@@ -2384,7 +2392,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       );
     }).toSet();
 
-    final showRehearsals = FeatureFlags.enableMockLiveRehearsals &&
+    final showRehearsals = widget.showDemoData &&
         (_selectedMainCategory == null ||
             _selectedMainCategory == 'All' ||
             (_selectedMainCategory == 'Music' &&
@@ -3705,7 +3713,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                       _isWhiteMap = appState.isWhiteMapTheme;
                       _mapController?.setMapStyle(_isWhiteMap ? _whiteMapStyle : _darkMapStyle);
                       final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
-                      if (FeatureFlags.enableMockLiveRehearsals) {
+                      if (widget.showDemoData) {
                         _audioController?.updateCameraTarget(
                           crosshairPos,
                           immediate: true,
@@ -3721,7 +3729,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                         _newPinRippleStartTime = null;
                       }
                       final crosshairPos = _getCrosshairMapCoordinate(position.target, position.zoom);
-                      if (FeatureFlags.enableMockLiveRehearsals) {
+                      if (widget.showDemoData) {
                         _audioController?.updateCameraTarget(
                           crosshairPos,
                           zoom: position.zoom,
@@ -3731,7 +3739,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                     },
                     onCameraIdle: () {
                       final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
-                      if (FeatureFlags.enableMockLiveRehearsals && _mapController != null) {
+                      if (widget.showDemoData && _mapController != null) {
                         _mapController?.getVisibleRegion();
                         _audioController?.updateCameraTarget(
                           crosshairPos,
@@ -3755,7 +3763,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                       }
                       // Deselect gig and rehearsal on tapping map empty space
                       final closedId = _selectedGig?.canonicalTargetId ?? _selectedRehearsal?.id;
-                      if (FeatureFlags.enableMockLiveRehearsals) {
+                      if (widget.showDemoData) {
                         _audioController?.setFocusedTargetId(null);
                       }
                       setState(() {
@@ -4036,54 +4044,55 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                                 ),
                               ),
                             ],
-                            const SizedBox(width: 8),
-                            // 20 Stockholm Demo Pins Quick Loader / Clearer
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: _hasStockholmDemoPins ? _clearStockholmDemoPins : _loadStockholmDemoPins,
-                              child: Container(
-                                height: 38,
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                decoration: BoxDecoration(
-                                  color: _hasStockholmDemoPins
-                                      ? AppTheme.dangerRed.withOpacity(0.25)
-                                      : const Color(0xFF1A1633),
-                                  borderRadius: BorderRadius.circular(19),
-                                  border: Border.all(
+                            if (widget.showDemoData) ...[
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _hasStockholmDemoPins ? _clearStockholmDemoPins : _loadStockholmDemoPins,
+                                child: Container(
+                                  height: 38,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  decoration: BoxDecoration(
                                     color: _hasStockholmDemoPins
-                                        ? AppTheme.dangerRed.withOpacity(0.7)
-                                        : const Color(0xFF38BDF8),
-                                    width: 1.2,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: (_hasStockholmDemoPins ? AppTheme.dangerRed : const Color(0xFF38BDF8)).withOpacity(0.2),
-                                      blurRadius: 6,
-                                      offset: const Offset(0, 2),
+                                        ? AppTheme.dangerRed.withOpacity(0.25)
+                                        : const Color(0xFF1A1633),
+                                    borderRadius: BorderRadius.circular(19),
+                                    border: Border.all(
+                                      color: _hasStockholmDemoPins
+                                          ? AppTheme.dangerRed.withOpacity(0.7)
+                                          : const Color(0xFF38BDF8),
+                                      width: 1.2,
                                     ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      _hasStockholmDemoPins ? Icons.delete_sweep_rounded : Icons.location_city_rounded,
-                                      size: 15,
-                                      color: _hasStockholmDemoPins ? AppTheme.dangerRed : const Color(0xFF38BDF8),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      _hasStockholmDemoPins ? 'Clear Sthlm Pins' : '20 Sthlm Pins',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: (_hasStockholmDemoPins ? AppTheme.dangerRed : const Color(0xFF38BDF8)).withOpacity(0.2),
+                                        blurRadius: 6,
+                                        offset: const Offset(0, 2),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _hasStockholmDemoPins ? Icons.delete_sweep_rounded : Icons.location_city_rounded,
+                                        size: 15,
+                                        color: _hasStockholmDemoPins ? AppTheme.dangerRed : const Color(0xFF38BDF8),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _hasStockholmDemoPins ? 'Clear Sthlm Pins' : '20 Sthlm Pins',
+                                        style: GoogleFonts.inter(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -4207,7 +4216,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   }
 
   Widget _buildLiveAudioBar({bool isDocked = false}) {
-    if (!FeatureFlags.enableMockLiveRehearsals || _audioController == null) {
+    if (!widget.showDemoData || _audioController == null) {
       return const SizedBox.shrink();
     }
 
@@ -4447,7 +4456,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           focusedTargetId: _focusedTargetId,
           onClose: () {
             final closedId = _selectedGig?.canonicalTargetId;
-            if (FeatureFlags.enableMockLiveRehearsals) {
+            if (widget.showDemoData) {
               _audioController?.setFocusedTargetId(null);
             }
             setState(() {
@@ -4555,7 +4564,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                 GestureDetector(
                   onTap: () {
                     final closedId = _selectedRehearsal?.id;
-                    if (FeatureFlags.enableMockLiveRehearsals) {
+                    if (widget.showDemoData) {
                       _audioController?.setFocusedTargetId(null);
                     }
                     setState(() {
@@ -4686,7 +4695,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       padding: const EdgeInsets.only(right: 6.0),
       child: GestureDetector(
         onTap: () {
-          if (FeatureFlags.enableMockLiveRehearsals) {
+          if (widget.showDemoData) {
             _audioController?.setFocusedTargetId(null);
           }
           setState(() {
@@ -4769,7 +4778,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       padding: const EdgeInsets.only(right: 6.0),
       child: GestureDetector(
         onTap: () {
-          if (FeatureFlags.enableMockLiveRehearsals) {
+          if (widget.showDemoData) {
             _audioController?.setFocusedTargetId(null);
           }
           setState(() {

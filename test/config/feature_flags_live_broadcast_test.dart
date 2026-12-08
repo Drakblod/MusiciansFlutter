@@ -8,9 +8,9 @@ void main() {
           const bool.fromEnvironment('ENABLE_LIVE_BROADCASTS'));
     });
 
-    test('2. enableMockLiveRehearsals remains enabled (non-breaking preservation)', () {
-      expect(FeatureFlags.enableMockLiveRehearsals, isTrue,
-          reason: 'Mock rehearsal prototype on Discovery Map must remain active.');
+    test('2. Map View demo data requires an explicit build opt-in', () {
+      expect(FeatureFlags.enableMapDemoData,
+          const bool.fromEnvironment('ENABLE_MAP_DEMO_DATA'));
     });
   });
 }

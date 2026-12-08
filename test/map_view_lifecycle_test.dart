@@ -198,6 +198,7 @@ void main() {
       child: MaterialApp(
         navigatorObservers: [appRouteObserver],
         home: GigMapPage(
+          showDemoData: true,
           liveBroadcastService: liveService,
           liveKitAudioController: liveKitController,
           mockRehearsalAudioController: rehearsalController,
