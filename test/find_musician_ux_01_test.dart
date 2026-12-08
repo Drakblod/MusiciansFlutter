@@ -22,6 +22,10 @@ import 'package:musicians_flutter/utils/map_view_unified_feed_helper.dart';
 import 'package:musicians_flutter/utils/sub_request_map_target.dart';
 import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
 
+const _mapPinHeading = 'Map View Pin Location';
+const _addressMapHelp = 'Show this request in Map View. If the exact address '
+    'location is unavailable, the pin may show an approximate city location.';
+
 class _MockFindMusicianService extends Fake implements FirebaseService {
   final Map<String, BandEvent> events = {};
   final Map<String, List<BandEvent>> bandEvents = {};
@@ -506,7 +510,11 @@ void main() {
       final city = find.byType(LocationPickerField);
       final mapSwitch = find.byType(RequestMapVisibilityField);
       expect(mapSwitch, findsOneWidget);
-      expect(tester.getTopLeft(mapSwitch).dy, tester.getBottomLeft(city).dy);
+      final heading = find.text(_mapPinHeading);
+      expect(heading, findsOneWidget);
+      expect(tester.getTopLeft(heading).dy, greaterThan(tester.getBottomLeft(city).dy));
+      expect(tester.getTopLeft(mapSwitch).dy, closeTo(tester.getBottomLeft(heading).dy, 0.1));
+      expect(find.text(_addressMapHelp), findsNothing);
 
       final locationState = tester.state<LocationPickerFieldState>(city);
       locationState.confirmLocationForTesting(
@@ -664,12 +672,11 @@ void main() {
       await tester.pump();
       final mapSwitch = find.byType(RequestMapVisibilityField);
       expect(mapSwitch, findsOneWidget);
-      expect(tester.getTopLeft(mapSwitch).dy, tester.getBottomLeft(find.byType(LocationPickerField)).dy);
       await tester.ensureVisible(mapSwitch);
       expect(find.text('Approximate city pin available.'), findsOneWidget);
       await tester.enterText(address, 'Torggatan 14, Ljusdal');
       await tester.pump();
-      expect(find.textContaining('Publishing uses a saved address pin'), findsOneWidget);
+      expect(find.text(_addressMapHelp), findsOneWidget);
       await tester.tap(mapSwitch);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
@@ -711,7 +718,14 @@ void main() {
 
       final switches = find.byType(RequestMapVisibilityField);
       expect(switches, findsNWidgets(2));
-      expect(tester.getTopLeft(switches.first).dy, tester.getBottomLeft(find.byType(LocationPickerField)).dy);
+      final heading = find.text(_mapPinHeading);
+      final help = find.text(_addressMapHelp);
+      expect(heading, findsOneWidget);
+      expect(help, findsOneWidget);
+      expect(tester.widget<Text>(heading).style, tester.widget<Text>(find.text('Paid Gig')).style);
+      expect(tester.getTopLeft(heading).dy, greaterThan(tester.getBottomLeft(find.byType(LocationPickerField)).dy));
+      expect(tester.getTopLeft(help).dy, greaterThan(tester.getBottomLeft(heading).dy));
+      expect(tester.getTopLeft(switches.first).dy, closeTo(tester.getBottomLeft(help).dy, 0.1));
       expect(tester.getBottomLeft(switches.last).dy, lessThan(tester.getTopLeft(find.text('Description / Details')).dy));
       expect(find.textContaining('Substitute 1 · Electric Guitar'), findsOneWidget);
       expect(find.textContaining('Substitute 2 · Electric Guitar'), findsOneWidget);
@@ -1025,7 +1039,12 @@ void main() {
       // Tap PUBLISH REQUEST
       final mapSwitch = find.byType(RequestMapVisibilityField);
       expect(mapSwitch, findsOneWidget);
-      expect(tester.getTopLeft(mapSwitch).dy, tester.getBottomLeft(find.byType(LocationPickerField)).dy);
+      final heading = find.text(_mapPinHeading);
+      final help = find.text(_addressMapHelp);
+      expect(heading, findsOneWidget);
+      expect(help, findsOneWidget);
+      expect(tester.getTopLeft(heading).dy, greaterThan(tester.getBottomLeft(find.byType(LocationPickerField)).dy));
+      expect(tester.getTopLeft(mapSwitch).dy, closeTo(tester.getBottomLeft(help).dy, 0.1));
       await tester.ensureVisible(mapSwitch);
       await tester.tap(mapSwitch);
       await tester.pump();

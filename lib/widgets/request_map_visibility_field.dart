@@ -25,15 +25,16 @@ class RequestMapVisibilityField extends StatelessWidget {
     final message = switch (location?.precision) {
       LocationPrecision.exact => 'Exact pin available.',
       LocationPrecision.city => 'Approximate city pin available.',
-      null when resolvesOnPublish => 'Publishing uses a saved address pin or shows an approximate location for a recognized city.',
+      null when resolvesOnPublish => null,
       null => 'No map position yet. An exact pin needs saved coordinates for '
           'this address. A recognized city can show an approximate pin. '
           'The request can still appear in the list.',
     };
+    final subtitle = [scopeLabel, message].nonNulls.join('\n');
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: const Text('Show this request on Map View'),
-      subtitle: Text(scopeLabel == null ? message : '$scopeLabel\n$message'),
+      subtitle: subtitle.isEmpty ? null : Text(subtitle),
       value: enabled,
       onChanged: onChanged,
     );

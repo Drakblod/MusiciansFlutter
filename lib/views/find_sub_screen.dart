@@ -1148,6 +1148,33 @@ class _FindSubScreenState extends State<_FindSubForm> {
     );
   }
 
+  Widget _formSectionHeading(String title) => Text(
+    title,
+    style: GoogleFonts.inter(
+      fontSize: 16,
+      fontWeight: FontWeight.w600,
+      color: Colors.white,
+    ),
+  );
+
+  Widget _mapVisibilityHeading({bool cityOnly = false}) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(header: true, child: _formSectionHeading('Map View Pin Location')),
+        if (!cityOnly) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Show this request in Map View. If the exact address location is '
+            'unavailable, the pin may show an approximate city location.',
+            style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+          ),
+        ],
+      ],
+    ),
+  );
+
   Widget _mapVisibilityField(EventStaffingSection section, {
     required bool enabled,
     required ValueChanged<bool> onChanged,
@@ -2142,6 +2169,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     hint: 'Search for your city',
                     showMapConfirmation: false,
                   ),
+                  _mapVisibilityHeading(cityOnly: true),
                   _mapVisibilityField(section,
                     enabled: _showNewMemberOnMap,
                     onChanged: (value) => setState(() => _showNewMemberOnMap = value),
@@ -2366,7 +2394,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     helperText: isSubstitute ? null : 'Street No. Required',
                     addressTextOnly: !FeatureToggles.enableMapAuthoringInForms,
                   ),
-                  if (isSubstitute)
+                  if (isSubstitute && section.slots.any((slot) => slot.status == 'draft')) ...[
+                    _mapVisibilityHeading(),
                     for (final (index, slot) in section.slots.indexed)
                       if (slot.status == 'draft')
                         _mapVisibilityField(
@@ -2377,11 +2406,14 @@ class _FindSubScreenState extends State<_FindSubForm> {
                               ? 'Substitute ${index + 1} · ${slot.instrument}'
                               : null,
                         ),
-                  if (!isSubstitute && identical(section, _eventSections.first))
+                  ],
+                  if (!isSubstitute && identical(section, _eventSections.first)) ...[
+                    _mapVisibilityHeading(),
                     _mapVisibilityField(section,
                       enabled: _showOtherOnMap,
                       onChanged: (value) => setState(() => _showOtherOnMap = value),
                     ),
+                  ],
                   EventAddressFieldLink(controller: section.locationController),
                   const SizedBox(height: 14),
 
@@ -3308,14 +3340,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Paid Gig',
-                style: GoogleFonts.inter(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
+              _formSectionHeading('Paid Gig'),
               Switch(
                 value: _isPaid,
                 activeColor: AppTheme.primaryAccent,
