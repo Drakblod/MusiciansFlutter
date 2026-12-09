@@ -133,7 +133,12 @@ function profileEdits(profile) {
     return [key, value];
   });
 }
-exports.commitUserCity = onCall({region:'europe-west1'},async request=>{
+exports.commitUserCity = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async request => {
   if(!request.auth)throw new HttpsError('unauthenticated','Sign in first.');
   const {profile,targetId,...data}=request.data||{},uid=request.auth.uid,db=admin.database();
   if((profile!==undefined||targetId!==undefined)&&targetId!==uid) {
@@ -224,7 +229,14 @@ if (isEmulator) {
 }
 
 // Server-owned authenticated discovery projections; never use event snapshots as authority.
-exports.onCatalogueUserWritten = onValueWritten({ref:'/users/{userId}',region:databaseTriggerRegion,retry:true},
+exports.onCatalogueUserWritten = onValueWritten({
+  ref: '/users/{userId}',
+  region: databaseTriggerRegion,
+  retry: true,
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+},
   event => require('./catalogue_projections').reconcile(admin.database(),'user',event.params.userId));
 exports.onCatalogueBandWritten = onValueWritten({
   ref: '/Bands/{bandId}',
@@ -323,7 +335,12 @@ const notificationOptions = {
   isPrivate: request => ['direct_invitation', 'favorites_only'].includes(classifySubRequest(request)),
 };
 
-exports.listNotificationFeed = onCall({ region: 'europe-west1' }, request =>
+exports.listNotificationFeed = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, request =>
   notificationAccess.list(admin.database(), notificationUid(request), notificationOptions));
 exports.resolveNotification = onCall({
   region: 'europe-west1',
@@ -423,7 +440,8 @@ function formatDateTimeLabel(dateVal, startTimeVal, endTimeVal) {
  * Triggered when a new event is created under /Bands/{bandId}/Events/{eventId}.
  * Sends a push notification to all band members except the event creator.
  */
-exports.onBandEventCreated = functions.region(databaseTriggerRegion).database
+exports.onBandEventCreated = functions.region(databaseTriggerRegion)
+  .runWith({ preserveExternalChanges: true }).database
   .ref('/Bands/{bandId}/Events/{eventId}')
   .onCreate(async (snapshot, context) => {
     const eventData = snapshot.val();
@@ -2300,7 +2318,8 @@ exports.getAppMetrics = functions.region('europe-west1').https.onRequest(async (
 });
 
 // Direct member RSVPs write their own canonical response leaf.
-exports.onEventResponseChanged = functions.region(databaseTriggerRegion).database
+exports.onEventResponseChanged = functions.region(databaseTriggerRegion)
+  .runWith({ preserveExternalChanges: true }).database
   .ref('/Bands/{bandId}/Events/{eventId}/Responses/{userId}')
   .onWrite(async (change, context) => {
     const { bandId, eventId, userId } = context.params;
@@ -2310,7 +2329,8 @@ exports.onEventResponseChanged = functions.region(databaseTriggerRegion).databas
   });
 
 // Run hourly; each 48-hour timeline has two bounded reminder windows.
-exports.checkEventReminders = functions.region('europe-west1').pubsub
+exports.checkEventReminders = functions.region('us-central1')
+  .runWith({ preserveExternalChanges: true }).pubsub
   .schedule('every 1 hours')
   .onRun(() => eventRsvpReminders.sendReminders(admin.database(), publishNotification));
 
