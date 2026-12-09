@@ -160,7 +160,7 @@ void main() {
         )),);
       await pumpUiTransitions(tester);
 
-      expect(find.text('BANDLEADER ACTIONS'), findsOneWidget);
+      expect(find.text('Bandleader Actions'), findsOneWidget);
       expect(find.text('Delete Band'), findsOneWidget);
     });
 
@@ -193,7 +193,7 @@ void main() {
         )),);
       await pumpUiTransitions(tester);
 
-      expect(find.text('BANDLEADER ACTIONS'), findsNothing);
+      expect(find.text('Bandleader Actions'), findsNothing);
       expect(find.text('Delete Band'), findsNothing);
     });
 

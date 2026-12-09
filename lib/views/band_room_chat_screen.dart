@@ -2394,7 +2394,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
                                     children: [
                                       Icon(Icons.star_outline_rounded, color: AppTheme.primaryAccent, size: 16),
                                       SizedBox(width: 8),
-                                      Flexible(child: Text('Transfer Leadership', style: GoogleFonts.inter(color: AppTheme.primaryAccent))),
+                                      Flexible(child: Text('Transfer ${bandMemberRoleLabel('Leader')} Role', style: GoogleFonts.inter(color: AppTheme.primaryAccent))),
                                     ],
                                   ),
                                 ),
@@ -3029,7 +3029,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'By: ${item['authorName'] ?? 'Leader'}',
+                'By: ${item['authorName'] ?? bandMemberRoleLabel('Leader')}',
                 style: GoogleFonts.inter(
                   fontSize: 11,
                   color: AppTheme.textMuted,

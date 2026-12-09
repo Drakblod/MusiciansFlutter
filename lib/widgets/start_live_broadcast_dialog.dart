@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../models/band.dart';
 import '../theme/app_theme.dart';
+import '../utils/band_member_role_label.dart';
 
 class StartLiveBroadcastDialog extends StatefulWidget {
   final Future<void> Function({
@@ -274,7 +275,7 @@ class _StartLiveBroadcastDialogState extends State<StartLiveBroadcastDialog> {
                     const Icon(Icons.security_rounded, color: Colors.white38, size: 36),
                     const SizedBox(height: 10),
                     Text(
-                      'Leader / Admin Access Required',
+                      '${bandMemberRoleLabel('Leader')} / Admin Access Required',
                       style: GoogleFonts.outfit(
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
@@ -283,7 +284,8 @@ class _StartLiveBroadcastDialogState extends State<StartLiveBroadcastDialog> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Only band leaders and admins can start live band broadcasts. Create a band or ask your band leader for admin access.',
+                      'Only ${bandMemberRoleLabel('Leader')}s and admins can start live band broadcasts. '
+                      'Create a band or ask your ${bandMemberRoleLabel('Leader')} for admin access.',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.inter(
                         fontSize: 12,

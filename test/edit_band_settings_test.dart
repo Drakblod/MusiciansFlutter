@@ -608,7 +608,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Set Admin Roles'));
       await pumpUiTransitions(tester);
-      await tester.tap(find.text('Transfer Leadership'));
+      await tester.tap(find.text('Transfer Bandleader Role'));
       await pumpUiTransitions(tester);
 
       expect(mockService.roleUpdates, [('band_edit_1', 'user_guitarist', 'Leader')]);

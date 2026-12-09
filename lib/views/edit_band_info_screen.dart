@@ -1141,7 +1141,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
                                     children: [
                                       Icon(Icons.star_outline_rounded, color: AppTheme.primaryAccent, size: 16),
                                       SizedBox(width: 8),
-                                      Flexible(child: Text('Transfer Leadership', style: GoogleFonts.inter(color: AppTheme.primaryAccent))),
+                                      Flexible(child: Text('Transfer ${bandMemberRoleLabel('Leader')} Role', style: GoogleFonts.inter(color: AppTheme.primaryAccent))),
                                     ],
                                   ),
                                 ),
@@ -1735,7 +1735,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
                             ),
                             const SizedBox(width: 8),
                             Expanded(child: Text(
-                              'BANDLEADER ACTIONS',
+                              '${bandMemberRoleLabel('Leader')} Actions',
                               style: GoogleFonts.outfit(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
