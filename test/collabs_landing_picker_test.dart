@@ -85,6 +85,10 @@ void main() {
 
       expect(find.byType(SearchableCategoryMultiSelectSheet), findsOneWidget);
       expect(find.text('Sessions'), findsOneWidget);
+      expect(
+        find.text('Plan a session or jam, or browse existing sessions.'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Done'));
       await tester.pump();
@@ -111,13 +115,13 @@ void main() {
 
       // Enter Description / Details
       await tester.enterText(
-        find.widgetWithText(TextFormField, "Describe what the collaboration is about (e.g. 'I am looking for a co-writer to compose acoustic tracks on weekends')"),
+        find.widgetWithText(TextFormField, 'Describe your project and the help you need.'),
         'Looking for acoustic track co-writer',
       );
       await pumpUiTransitions(tester);
 
       // Open Favorites List panel
-      await tester.tap(find.text('FAVORITES LIST'));
+      await tester.tap(find.text('CHOOSE FAVORITES'));
       await pumpUiTransitions(tester);
 
       // Initial state: starts unselected with "Select all" button and "0 selected"

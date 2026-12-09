@@ -138,7 +138,7 @@ void main() {
         );
         await pumpUiTransitions(tester);
 
-        final favListButton = find.text('FAVORITES LIST');
+        final favListButton = find.text('CHOOSE FAVORITES');
         expect(favListButton, findsOneWidget);
         await tester.tap(favListButton);
         await pumpUiTransitions(tester);
@@ -164,7 +164,7 @@ void main() {
       );
       await pumpUiTransitions(tester);
 
-      final textFinder = find.text('Tap to add area of collaboration...');
+      final textFinder = find.text('Choose the skills you need for this request.');
       expect(textFinder, findsOneWidget);
 
       final textWidget = tester.widget<Text>(textFinder);

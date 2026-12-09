@@ -140,6 +140,9 @@ class _CollabsLandingScreenState extends State<CollabsLandingScreen> {
       context: context,
       title: 'Collaboration Area',
       categoryMap: _allSkillsCategoryMap,
+      categorySubtitles: const {
+        'Sessions': 'Plan a session or jam, or browse existing sessions.',
+      },
       initialSelected: _selectedCollabAreas,
       presentation: CategoryPickerPresentation.skillsHierarchy,
     );
@@ -556,7 +559,7 @@ class _CollabsLandingScreenState extends State<CollabsLandingScreen> {
                     const SizedBox(height: 10),
                     if (_selectedCollabAreas.isEmpty)
                       Text(
-                        'Tap to add area of collaboration...',
+                        'Choose the skills you need for this request.',
                         style: GoogleFonts.inter(
                           fontSize: 13,
                           color: AppTheme.textSecondary,
@@ -638,7 +641,7 @@ class _CollabsLandingScreenState extends State<CollabsLandingScreen> {
                     maxLines: 4,
                     style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
                     decoration: const InputDecoration(
-                      hintText: "Describe what the collaboration is about (e.g. 'I am looking for a co-writer to compose acoustic tracks on weekends')",
+                      hintText: 'Describe your project and the help you need.',
                     ),
                   ),
                 ],
@@ -646,7 +649,7 @@ class _CollabsLandingScreenState extends State<CollabsLandingScreen> {
             ),
             const SizedBox(height: 24),
 
-            // 4. SELECT FAVORITE(S) Container
+            // 4. REQUEST AUDIENCE Container
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -658,7 +661,7 @@ class _CollabsLandingScreenState extends State<CollabsLandingScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'SELECT FAVORITE(S)',
+                    'REQUEST AUDIENCE',
                     style: GoogleFonts.outfit(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
@@ -693,7 +696,7 @@ class _CollabsLandingScreenState extends State<CollabsLandingScreen> {
                             ),
                             child: Center(
                               child: Text(
-                                'FAVORITES LIST',
+                                'CHOOSE FAVORITES',
                                 style: GoogleFonts.inter(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
@@ -731,7 +734,7 @@ class _CollabsLandingScreenState extends State<CollabsLandingScreen> {
                             ),
                             child: Center(
                               child: Text(
-                                'SEND TO ALL',
+                                'OPEN TO ALL',
                                 style: GoogleFonts.inter(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,

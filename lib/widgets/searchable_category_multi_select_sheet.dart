@@ -15,6 +15,7 @@ class SearchableCategoryMultiSelectSheet extends StatefulWidget {
   final String? prompt;
   final Widget? optionsHeader;
   final Map<String, List<String>> categoryMap;
+  final Map<String, String> categorySubtitles;
   final List<String> initialSelected;
   final bool isSingleSelect;
   final bool showBandleader;
@@ -28,6 +29,7 @@ class SearchableCategoryMultiSelectSheet extends StatefulWidget {
     this.prompt,
     this.optionsHeader,
     required this.categoryMap,
+    this.categorySubtitles = const {},
     required this.initialSelected,
     this.isSingleSelect = false,
     this.showBandleader = true,
@@ -42,6 +44,7 @@ class SearchableCategoryMultiSelectSheet extends StatefulWidget {
     String? prompt,
     Widget? optionsHeader,
     required Map<String, List<String>> categoryMap,
+    Map<String, String> categorySubtitles = const {},
     required List<String> initialSelected,
     bool isSingleSelect = false,
     bool showBandleader = true,
@@ -59,6 +62,7 @@ class SearchableCategoryMultiSelectSheet extends StatefulWidget {
         prompt: prompt,
         optionsHeader: optionsHeader,
         categoryMap: categoryMap,
+        categorySubtitles: categorySubtitles,
         initialSelected: initialSelected,
         isSingleSelect: isSingleSelect,
         showBandleader: showBandleader,
@@ -245,7 +249,9 @@ class _SearchableCategoryMultiSelectSheetState
         (_isSkillsHierarchy
             ? SkillsTaxonomy.getLeadingSymbolForCategory(categoryName)
             : null);
-    final subtitle = cat?.subtitle ??
+    final customSubtitle = widget.categorySubtitles[categoryName];
+    final subtitle = customSubtitle ??
+        cat?.subtitle ??
         (_isSkillsHierarchy
             ? SkillsTaxonomy.getSubtitleForCategory(categoryName)
             : null);
@@ -305,8 +311,8 @@ class _SearchableCategoryMultiSelectSheetState
               fontWeight: FontWeight.normal,
               color: AppTheme.textSecondary,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: customSubtitle == null ? 1 : null,
+            overflow: customSubtitle == null ? TextOverflow.ellipsis : null,
           ),
         ],
       );
