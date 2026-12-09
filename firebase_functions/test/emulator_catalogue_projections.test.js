@@ -13,6 +13,41 @@ for(const rules of ['database.rules.json','database.transitional.rules.json'])de
   await db.ref(`users/${prefix}_u`).set({info:{displayName:'Public',userType:'Guitar',instruments:['Guitar',' Piano ','piano'],genres:['Jazz'],Location:'Stockholm',Email:'secret@example.test',PushToken:'secret',Contact:'5550000000'},AppliedSubRequests:{secret:true},Agreements:{secret:true},unknown:{secret:true}});
   const v=await wait(`publicUserProfiles/${prefix}_u`,v=>v?.DisplayName==='Public');assert.deepStrictEqual(v.SecondarySkills,['Piano']);assert.strictEqual(v.userId,`${prefix}_u`);assert(!JSON.stringify(v).includes('secret'));assert(!('info'in v));
  });
+ it('publishes ordered additional links and preserves them across legacy edits',async()=>{
+  const id=prefix+'_social_owner',info='users/'+id+'/info',projection='publicUserProfiles/'+id;
+  const owner=env.authenticatedContext(id).database();
+  const visitor=env.authenticatedContext('social_visitor').database();
+  const spotify='https://open.spotify.com/artist/primary';
+  const extraSpotify='https://open.spotify.com/artist/additional';
+  const youtube='https://youtube.com/@primary';
+  const extraYoutube='https://youtube.com/@additional';
+  await db.ref(info).set({DisplayName:'Social owner',SpotifyUrl:spotify,YoutubeUrl:youtube});
+  await wait(projection,row=>row?.SpotifyUrl===spotify&&row.YoutubeUrl===youtube);
+  await assertSucceeds(owner.ref(info).update({
+   SpotifyUrl:spotify,YoutubeUrl:youtube,AdditionalSpotifyUrls:[extraSpotify],AdditionalYoutubeUrls:[extraYoutube],
+  }));
+  const withExtras=await wait(projection,row=>row?.AdditionalSpotifyUrls?.[0]===extraSpotify);
+  assert.deepStrictEqual(withExtras.AdditionalYoutubeUrls,[extraYoutube]);
+  await assertFails(visitor.ref(info+'/AdditionalSpotifyUrls').get());
+  await assertFails(visitor.ref(info+'/AdditionalYoutubeUrls').set([youtube]));
+  assert.deepStrictEqual((await assertSucceeds(visitor.ref(projection).get())).val().AdditionalSpotifyUrls,[extraSpotify]);
+  await assertFails(env.unauthenticatedContext().database().ref(projection).get());
+  await assertFails(owner.ref(info+'/AdditionalSpotifyUrls').set(['https://open.spotify.com.evil.test/artist/1']));
+  await assertFails(owner.ref(info+'/AdditionalYoutubeUrls').set(Array(10).fill(extraYoutube)));
+  await assertFails(owner.ref(info+'/AdditionalYoutubeUrls').set({bad:extraYoutube}));
+  await assertFails(owner.ref(info+'/AdditionalYoutubeUrls').set([23]));
+
+  // The old Edit Profile updates the scalar fields and never sends the extra fields.
+  const legacyEdit='https://open.spotify.com/artist/fromOldClient';
+  await assertSucceeds(owner.ref(info).update({SpotifyUrl:legacyEdit,YoutubeUrl:null,About:'Older client edit'}));
+  const legacySaved=await wait(projection,row=>row?.SpotifyUrl===legacyEdit&&!row.YoutubeUrl);
+  assert.deepStrictEqual(legacySaved.AdditionalSpotifyUrls,[extraSpotify]);
+  assert.deepStrictEqual(legacySaved.AdditionalYoutubeUrls,[extraYoutube]);
+  await assertSucceeds(owner.ref(info).update({AdditionalSpotifyUrls:null,YoutubeUrl:extraYoutube,AdditionalYoutubeUrls:null}));
+  const removed=await wait(projection,row=>row?.YoutubeUrl===extraYoutube&&!row.AdditionalSpotifyUrls);
+  assert.equal(removed.SpotifyUrl,legacyEdit);
+  assert.equal(removed.AdditionalYoutubeUrls,undefined);
+ });
  it('owner cannot forge server-written structured city or city authority markers',async()=>{
   const id=`${prefix}_city_owner`;
   await db.ref(`users/${id}`).set({info:{DisplayName:'Owner'}});

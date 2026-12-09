@@ -1,5 +1,6 @@
 'use strict';
 const { validMember } = require('./band_membership_index');
+const { additionalLinks } = require('./profile_social_links');
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const placeholders = new Set(['null','none','undefined','n/a','na','browse musicians','browse profiles','browse_musicians']);
 const text = (v, max=200) => typeof v === 'string' && v.trim() && v.trim().length <= max && !placeholders.has(v.trim().toLowerCase()) ? v.trim() : undefined;
@@ -65,6 +66,12 @@ function userProfile(uid, source) {
   for(const f of ['DisplayName','Nickname','UserType','MainInstrument','Level']) {const v=text(field(source,f));if(v)out[f]=v;}
   for(const f of ['About','CollabBio']) {const v=text(field(source,f),4000);if(v)out[f]=v;}
   for(const f of ['ProfilePictureUrl','SpotifyUrl','YoutubeUrl','AudioSnippetUrl']) {const v=url(field(source,f));if(v)out[f]=v;}
+  // The legacy first link remains independent of the additional ordered links.
+  for (const [name, service] of [['Spotify', 'spotify'], ['Youtube', 'youtube']]) {
+    const extra = 'Additional' + name + 'Urls';
+    const links = additionalLinks(service, source.info?.[extra], { primary: out[name + 'Url'] });
+    if (links.length) out[extra] = links;
+  }
   const title = out.AudioSnippetUrl && normalizeAudioSnippetTitle(source.info?.AudioSnippetTitle);
   if (title) out.AudioSnippetTitle = title;
   const location=publicLocation(source);if(location){out.Location=location.label;out.PublicLocation=location;}

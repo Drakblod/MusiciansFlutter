@@ -1,4 +1,5 @@
 import '../utils/secondary_skills_utils.dart';
+import '../utils/profile_social_links.dart';
 import 'city_location.dart';
 
 class UserProfile {
@@ -22,6 +23,14 @@ class UserProfile {
   final String? profilePictureUrl;
   final String? spotifyUrl;
   final String? youtubeUrl;
+  // Null leaves the saved additional links untouched on a partial update.
+  final List<String>? additionalSpotifyUrls;
+  final List<String>? additionalYoutubeUrls;
+
+  List<String> get spotifyUrls =>
+      ProfileSocialService.spotify.combined(spotifyUrl, additionalSpotifyUrls);
+  List<String> get youtubeUrls =>
+      ProfileSocialService.youtube.combined(youtubeUrl, additionalYoutubeUrls);
   final String? audioSnippetUrl;
   final String? audioSnippetTitle;
 
@@ -71,6 +80,8 @@ class UserProfile {
     this.profilePictureUrl,
     this.spotifyUrl,
     this.youtubeUrl,
+    this.additionalSpotifyUrls,
+    this.additionalYoutubeUrls,
     this.audioSnippetUrl,
     this.audioSnippetTitle,
     this.collabRoles = const [],
@@ -154,6 +165,8 @@ class UserProfile {
               infoMap['audioSnippetUrl'] ??
               json['audioSnippetUrl'])
           ?.toString(),
+      additionalSpotifyUrls: ProfileSocialService.decodeAdditional(infoMap['AdditionalSpotifyUrls']),
+      additionalYoutubeUrls: ProfileSocialService.decodeAdditional(infoMap['AdditionalYoutubeUrls']),
       audioSnippetTitle: normalizeAudioSnippetTitle(infoMap['AudioSnippetTitle']),
       collabRoles: _toList(
         infoMap['CollabRoles'] ??
@@ -191,6 +204,8 @@ class UserProfile {
       'ProfilePictureUrl': profilePictureUrl,
       'SpotifyUrl': spotifyUrl,
       'YoutubeUrl': youtubeUrl,
+      if (additionalSpotifyUrls != null) 'AdditionalSpotifyUrls': additionalSpotifyUrls,
+      if (additionalYoutubeUrls != null) 'AdditionalYoutubeUrls': additionalYoutubeUrls,
       'AudioSnippetUrl': audioSnippetUrl,
       'AudioSnippetTitle': audioSnippetUrl?.trim().isNotEmpty == true
           ? normalizeAudioSnippetTitle(audioSnippetTitle)

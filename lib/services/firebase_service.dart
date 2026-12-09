@@ -272,6 +272,8 @@ class FirebaseService {
       'ProfilePictureUrl',
       'SpotifyUrl',
       'YoutubeUrl',
+      'AdditionalSpotifyUrls',
+      'AdditionalYoutubeUrls',
       'AudioSnippetUrl',
       'AudioSnippetTitle',
       'CollabRoles',
@@ -327,6 +329,10 @@ class FirebaseService {
       'ProfilePictureUrl': profile.profilePictureUrl,
       'SpotifyUrl': profile.spotifyUrl,
       'YoutubeUrl': profile.youtubeUrl,
+      if (profile.additionalSpotifyUrls case final List<String> links)
+        'AdditionalSpotifyUrls': links.isEmpty ? null : links,
+      if (profile.additionalYoutubeUrls case final List<String> links)
+        'AdditionalYoutubeUrls': links.isEmpty ? null : links,
       'AudioSnippetUrl': profile.audioSnippetUrl,
       'AudioSnippetTitle': trackTitle,
       'CollabRoles': profile.collabRoles,
@@ -412,6 +418,10 @@ class FirebaseService {
               (await _dbRef('users/$targetId/info/$legacyKey').get()).value;
           if (value != null) info[field] = value;
         }(),
+      for (final field in ['AdditionalSpotifyUrls', 'AdditionalYoutubeUrls'])
+        _dbRef('users/$targetId/info/$field').get().then((snapshot) {
+          if (snapshot.exists) info[field] = snapshot.value;
+        }),
       _dbRef('users/$targetId/info/AudioSnippetTitle').get().then((snapshot) {
         if (snapshot.exists) info['AudioSnippetTitle'] = snapshot.value;
       }),

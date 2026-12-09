@@ -1,5 +1,6 @@
 import '../models/user_profile.dart';
 import '../models/band.dart';
+import 'profile_social_links.dart';
 
 /// Strict projection decoding. Never deserialize private profile/band descendants.
 class CatalogueProfiles {
@@ -46,6 +47,8 @@ class CatalogueProfiles {
       profilePictureUrl: text(value['ProfilePictureUrl']),
       spotifyUrl: text(value['SpotifyUrl']),
       youtubeUrl: text(value['YoutubeUrl']),
+      additionalSpotifyUrls: ProfileSocialService.decodeAdditional(value['AdditionalSpotifyUrls']),
+      additionalYoutubeUrls: ProfileSocialService.decodeAdditional(value['AdditionalYoutubeUrls']),
       audioSnippetUrl: text(value['AudioSnippetUrl']),
       audioSnippetTitle: UserProfile.normalizeAudioSnippetTitle(value['AudioSnippetTitle']),
       collabRoles: list(value['CollabRoles']),

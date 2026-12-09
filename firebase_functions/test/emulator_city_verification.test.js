@@ -86,7 +86,9 @@ describe(`INTERNATIONAL-CITY-PICKER-01 server grants and rules: ${rules}`,functi
         purpose:'profile',targetId:uid,city:selected.city,country:selected.country});
       const profile={DisplayName:'After',UserType:'Guitar',MainInstrument:'Guitar',Nickname:'Musician',
         Instruments:['Guitar','Piano'],Genres:['Rock'],CollabRoles:['Musician'],CollabRemote:true,
-        ProfilePictureUrl:'https://example.test/photo.jpg',SpotifyUrl:'https://example.test/link',
+        ProfilePictureUrl:'https://example.test/photo.jpg',SpotifyUrl:'https://open.spotify.com/artist/primary',
+        YoutubeUrl:'https://youtube.com/@primary',AdditionalSpotifyUrls:['https://open.spotify.com/artist/additional'],
+        AdditionalYoutubeUrls:['https://youtube.com/@additional'],
         AudioSnippetUrl:'https://example.test/track.wav',AudioSnippetTitle:'  Summer   Take  '};
       const save={nonce:receipt.nonce,operationId:'profile_save',location:receipt.location,targetId:uid,profile};
       const before=(await db.ref(user).get()).val();
@@ -111,6 +113,12 @@ describe(`INTERNATIONAL-CITY-PICKER-01 server grants and rules: ${rules}`,functi
       assert.deepStrictEqual(saved.PublicLocation,receipt.location);
       for(const [key,value] of Object.entries(profile))
         assert.deepStrictEqual(saved[key],key==='AudioSnippetTitle'?'Summer Take':value);
+      await assert.rejects(()=>call('commitUserCity',{clear:true,targetId:uid,
+        profile:{AdditionalSpotifyUrls:['https://spotify.com.evil.test/artist/additional']}}),
+        error=>error.code==='functions/invalid-argument');
+      await assert.rejects(()=>call('commitUserCity',{clear:true,targetId:uid,
+        profile:{YoutubeUrl:'https://youtube.com/@music',AdditionalYoutubeUrls:['https://youtube.com/@MUSIC']}}),
+        error=>error.code==='functions/invalid-argument');
       const beforeInvalidTrack=(await db.ref(user).get()).val();
       await assert.rejects(()=>call('commitUserCity',{clear:true,targetId:uid,
         profile:{About:'Must remain unchanged',AudioSnippetTitle:'/private/track.wav'}}),

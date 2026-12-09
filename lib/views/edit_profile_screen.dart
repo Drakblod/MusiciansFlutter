@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../utils/profile_social_links.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:file_picker/file_picker.dart';
@@ -34,8 +35,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String? _legacyLocation;
   final _aboutController = TextEditingController();
   final _collabBioController = TextEditingController();
-  final _spotifyController = TextEditingController();
-  final _youtubeController = TextEditingController();
+  final _spotifyControllers = [TextEditingController()];
+  final _youtubeControllers = [TextEditingController()];
   final _trackNameController = TextEditingController();
   
   List<String> _primarySkills = [];
@@ -105,8 +106,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (_cityLocation == null) _legacyLocation = user.location;
       _aboutController.text = user.about ?? '';
       _collabBioController.text = user.collabBio ?? '';
-      _spotifyController.text = user.spotifyUrl ?? '';
-      _youtubeController.text = user.youtubeUrl ?? '';
+      _loadSocialControllers(_spotifyControllers, user.spotifyUrls);
+      _loadSocialControllers(_youtubeControllers, user.youtubeUrls);
       _profilePictureUrl = user.profilePictureUrl;
       _audioSnippetUrl = user.audioSnippetUrl;
       _trackNameController.text = user.audioSnippetTitle ?? '';
@@ -128,26 +129,80 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _emailController.dispose();
     _aboutController.dispose();
     _collabBioController.dispose();
-    _spotifyController.dispose();
-    _youtubeController.dispose();
+    for (final controller in [..._spotifyControllers, ..._youtubeControllers]) {
+      controller.dispose();
+    }
     _trackNameController.dispose();
     super.dispose();
   }
 
-  String? _validateUrl(String? value, String platform) {
-    if (value == null || value.trim().isEmpty) return null;
-    final url = value.trim();
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasAbsolutePath || !(uri.scheme == 'http' || uri.scheme == 'https' || uri.scheme == 'spotify' || uri.scheme == 'youtube')) {
-      return 'Please enter a valid URL (starting with http:// or https://)';
-    }
-    if (platform == 'Spotify' && !url.toLowerCase().contains('spotify.com') && !url.toLowerCase().contains('spotify:')) {
-      return 'Please enter a valid Spotify link';
-    }
-    if (platform == 'YouTube' && !url.toLowerCase().contains('youtube.com') && !url.toLowerCase().contains('youtu.be') && !url.toLowerCase().contains('youtube:')) {
-      return 'Please enter a valid YouTube link';
-    }
-    return null;
+  void _loadSocialControllers(List<TextEditingController> controllers, List<String> urls) {
+    if (urls.isEmpty) return;
+    controllers.first.text = urls.first;
+    controllers.addAll(urls.skip(1).map((text) => TextEditingController(text: text)));
+  }
+
+  List<String> _socialValues(ProfileSocialService service, List<TextEditingController> controllers) =>
+      controllers.map((row) => service.normalize(row.text)).whereType<String>().toList();
+
+  Widget _buildSocialEditor(
+    ProfileSocialService service,
+    List<TextEditingController> controllers, {
+    required String title,
+    required String hint,
+    required IconData icon,
+    required Color color,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: GoogleFonts.outfit(
+          fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white,
+        )),
+        const SizedBox(height: 8),
+        for (final (index, controller) in controllers.indexed)
+          Padding(
+            key: ObjectKey(controller),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: TextFormField(
+              controller: controller,
+              keyboardType: TextInputType.url,
+              style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
+              decoration: InputDecoration(
+                labelText: '${service.label} link ${index + 1}',
+                hintText: hint,
+                prefixIcon: Icon(icon, color: color),
+                suffixIcon: IconButton(
+                  tooltip: 'Remove ${service.label} link ${index + 1}',
+                  icon: const Icon(Icons.close),
+                  onPressed: _isSaving ? null : () {
+                    setState(() => controllers.remove(controller));
+                    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+                  },
+                ),
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) return null;
+                final url = service.normalize(value);
+                if (url == null) return 'Please enter a valid ${service.label} link';
+                final identity = service.identity(url);
+                if (controllers.take(index).any((row) =>
+                    row.text.trim().isNotEmpty && service.identity(row.text) == identity)) {
+                  return 'This ${service.label} link is already added';
+                }
+                return null;
+              },
+            ),
+          ),
+        TextButton.icon(
+          onPressed: _isSaving || controllers.length >= ProfileSocialService.maxLinks
+              ? null
+              : () => setState(() => controllers.add(TextEditingController())),
+          icon: const Icon(Icons.add),
+          label: Text('Add ${service.label} link'),
+        ),
+      ],
+    );
   }
 
   Future<void> _showImagePickerOptions() async {
@@ -388,6 +443,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         );
         final mainInstrumentStr = _primarySkills.first;
 
+        final spotify = _socialValues(ProfileSocialService.spotify, _spotifyControllers);
+        final youtube = _socialValues(ProfileSocialService.youtube, _youtubeControllers);
         final updatedProfile = UserProfile(
           userId: user.userId,
           nickname: user.nickname,
@@ -408,8 +465,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           projects: user.projects,
           collabRoles: user.collabRoles,
           collabRemote: user.collabRemote,
-          spotifyUrl: _spotifyController.text.trim().isEmpty ? null : _spotifyController.text.trim(),
-          youtubeUrl: _youtubeController.text.trim().isEmpty ? null : _youtubeController.text.trim(),
+          spotifyUrl: spotify.firstOrNull ?? '',
+          youtubeUrl: youtube.firstOrNull ?? '',
+          additionalSpotifyUrls: spotify.skip(1).toList(),
+          additionalYoutubeUrls: youtube.skip(1).toList(),
           audioSnippetUrl: _audioSnippetUrl,
           audioSnippetTitle: _audioSnippetUrl == null
               ? null
@@ -977,35 +1036,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               ),
               const SizedBox(height: 16),
               
-              Text(
-                'Spotify Profile or Track Link',
-                style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _spotifyController,
-                style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                decoration: const InputDecoration(
-                  hintText: 'https://open.spotify.com/artist/...',
-                  prefixIcon: Icon(Icons.music_note, color: Colors.green),
-                ),
-                validator: (value) => _validateUrl(value, 'Spotify'),
+              _buildSocialEditor(
+                ProfileSocialService.spotify, _spotifyControllers,
+                title: 'Spotify Profile or Track Link',
+                hint: 'https://open.spotify.com/artist/...',
+                icon: Icons.music_note,
+                color: Colors.green,
               ),
               const SizedBox(height: 16),
-
-              Text(
-                'YouTube Channel or Video Link',
-                style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _youtubeController,
-                style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                decoration: const InputDecoration(
-                  hintText: 'https://www.youtube.com/...',
-                  prefixIcon: Icon(Icons.play_circle_fill, color: Colors.red),
-                ),
-                validator: (value) => _validateUrl(value, 'YouTube'),
+              _buildSocialEditor(
+                ProfileSocialService.youtube, _youtubeControllers,
+                title: 'YouTube Channel or Video Link',
+                hint: 'https://www.youtube.com/...',
+                icon: Icons.play_circle_fill,
+                color: Colors.red,
               ),
               const SizedBox(height: 24),
 

@@ -123,6 +123,22 @@
             ".write": "auth != null && auth.uid == $userId",
             ".validate": "newData.isString()"
           },
+          "AdditionalSpotifyUrls": {
+            ".read": "auth != null && auth.uid == $userId",
+            ".write": "auth != null && auth.uid == $userId",
+            ".validate": "newData.hasChildren()",
+            "$linkIndex": {
+              ".validate": "$linkIndex.matches(/^[0-8]$/) && newData.isString() && newData.val().length <= 2048 && newData.val().matches(/^https:\\/\\/(open\\.spotify\\.com|(www\\.)?spotify\\.com|artists\\.spotify\\.com)\\/[^ \u0000-\u001f\u007f-\u009f]+$/i) && !newData.val().contains('\\\\')"
+            }
+          },
+          "AdditionalYoutubeUrls": {
+            ".read": "auth != null && auth.uid == $userId",
+            ".write": "auth != null && auth.uid == $userId",
+            ".validate": "newData.hasChildren()",
+            "$linkIndex": {
+              ".validate": "$linkIndex.matches(/^[0-8]$/) && newData.isString() && newData.val().length <= 2048 && newData.val().matches(/^https:\\/\\/((www\\.|m\\.|music\\.)?youtube\\.com|youtu\\.be)\\/[^ \u0000-\u001f\u007f-\u009f]+$/i) && !newData.val().contains('\\\\')"
+            }
+          },
           "AudioSnippetUrl": {
             ".read": "auth != null && auth.uid == $userId",
             ".write": "auth != null && auth.uid == $userId",

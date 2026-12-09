@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/profile_social_links.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -116,6 +117,8 @@ class _MusicianProfileScreenState extends State<MusicianProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final spotifyUrl = widget.musician.spotifyUrls.firstOrNull;
+    final youtubeUrl = widget.musician.youtubeUrls.firstOrNull;
     final defaultAbout =
         "None specified";
 
@@ -289,14 +292,12 @@ class _MusicianProfileScreenState extends State<MusicianProfileScreen> {
                       ],
                     ),
                   ],
-                  if (widget.musician.spotifyUrl != null ||
-                      widget.musician.youtubeUrl != null) ...[
+                  if (spotifyUrl != null || youtubeUrl != null) ...[
                     const SizedBox(height: 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (widget.musician.spotifyUrl != null &&
-                            widget.musician.spotifyUrl!.isNotEmpty)
+                        if (spotifyUrl != null)
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8.0,
@@ -308,7 +309,7 @@ class _MusicianProfileScreenState extends State<MusicianProfileScreen> {
                                 size: 24,
                               ),
                               onPressed: () =>
-                                   _launchUrl(widget.musician.spotifyUrl!),
+                                   _launchUrl(spotifyUrl),
                               style: IconButton.styleFrom(
                                 backgroundColor: AppTheme.inputBackground,
                                 side: const BorderSide(
@@ -318,8 +319,7 @@ class _MusicianProfileScreenState extends State<MusicianProfileScreen> {
                               ),
                             ),
                           ),
-                        if (widget.musician.youtubeUrl != null &&
-                            widget.musician.youtubeUrl!.isNotEmpty)
+                        if (youtubeUrl != null)
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8.0,
@@ -331,7 +331,7 @@ class _MusicianProfileScreenState extends State<MusicianProfileScreen> {
                                 size: 24,
                               ),
                               onPressed: () =>
-                                  _launchUrl(widget.musician.youtubeUrl!),
+                                  _launchUrl(youtubeUrl),
                               style: IconButton.styleFrom(
                                 backgroundColor: AppTheme.inputBackground,
                                 side: const BorderSide(
@@ -586,155 +586,10 @@ class _MusicianProfileScreenState extends State<MusicianProfileScreen> {
                   ),
                   const SizedBox(height: 24),
 
-                  // 6. Social Links
-                  Text(
-                    'Social Links',
-                    style: GoogleFonts.outfit(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  Text(
-                    'Spotify Profile or Track Link',
-                    style: GoogleFonts.outfit(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  InkWell(
-                    onTap: (widget.musician.spotifyUrl != null &&
-                            widget.musician.spotifyUrl!.isNotEmpty)
-                        ? () => _launchUrl(widget.musician.spotifyUrl!)
-                        : null,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                      decoration: BoxDecoration(
-                        color: AppTheme.inputBackground,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFF2E2A4E), width: 1),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.music_note, color: Colors.green, size: 22),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Spotify',
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.green,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(width: 1, height: 16, color: Colors.white24),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              (widget.musician.spotifyUrl != null &&
-                                      widget.musician.spotifyUrl!.isNotEmpty)
-                                  ? widget.musician.spotifyUrl!
-                                  : 'None specified',
-                              style: GoogleFonts.inter(
-                                fontSize: 14,
-                                color: (widget.musician.spotifyUrl != null &&
-                                        widget.musician.spotifyUrl!.isNotEmpty)
-                                    ? Colors.white
-                                    : AppTheme.textMuted,
-                                fontStyle: (widget.musician.spotifyUrl != null &&
-                                        widget.musician.spotifyUrl!.isNotEmpty)
-                                    ? FontStyle.normal
-                                    : FontStyle.italic,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (widget.musician.spotifyUrl != null &&
-                              widget.musician.spotifyUrl!.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            const Icon(Icons.open_in_new_rounded, color: AppTheme.textSecondary, size: 18),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  Text(
-                    'YouTube Channel or Video Link',
-                    style: GoogleFonts.outfit(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  InkWell(
-                    onTap: (widget.musician.youtubeUrl != null &&
-                            widget.musician.youtubeUrl!.isNotEmpty)
-                        ? () => _launchUrl(widget.musician.youtubeUrl!)
-                        : null,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                      decoration: BoxDecoration(
-                        color: AppTheme.inputBackground,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFF2E2A4E), width: 1),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.play_circle_fill, color: Colors.red, size: 22),
-                          const SizedBox(width: 8),
-                          Text(
-                            'YouTube',
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.red,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(width: 1, height: 16, color: Colors.white24),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              (widget.musician.youtubeUrl != null &&
-                                      widget.musician.youtubeUrl!.isNotEmpty)
-                                  ? widget.musician.youtubeUrl!
-                                  : 'None specified',
-                              style: GoogleFonts.inter(
-                                fontSize: 14,
-                                color: (widget.musician.youtubeUrl != null &&
-                                        widget.musician.youtubeUrl!.isNotEmpty)
-                                    ? Colors.white
-                                    : AppTheme.textMuted,
-                                fontStyle: (widget.musician.youtubeUrl != null &&
-                                        widget.musician.youtubeUrl!.isNotEmpty)
-                                    ? FontStyle.normal
-                                    : FontStyle.italic,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (widget.musician.youtubeUrl != null &&
-                              widget.musician.youtubeUrl!.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            const Icon(Icons.open_in_new_rounded, color: AppTheme.textSecondary, size: 18),
-                          ],
-                        ],
-                      ),
-                    ),
+                  ProfileSocialLinks(
+                    spotifyUrls: widget.musician.spotifyUrls,
+                    youtubeUrls: widget.musician.youtubeUrls,
+                    onOpen: _launchUrl,
                   ),
                   const SizedBox(height: 24),
 

@@ -65,6 +65,18 @@ describe('SAFE-CATALOGUE-PROJECTIONS-01 sanitizers and safe backfill',()=>{
   assert.deepStrictEqual(plan({u:source},{}).updates['publicUserProfiles/u'],{userId:'u'});
  });
  it('omits arbitrary nested values and invalid/oversized/unsafe media',()=>{const p=userProfile('u',{DisplayName:{Email:'hidden'},About:'x'.repeat(4001),Instruments:[{nested:'secret'}],ProfilePictureUrl:'javascript:alert(1)',YoutubeUrl:'https://user:password@example.test/'});assert.deepStrictEqual(p,{userId:'u'});});
+ it('filters malformed and duplicate additional links while keeping valid service destinations',()=>{
+  const row=userProfile('u',{info:{
+   SpotifyUrl:'https://open.spotify.com/artist/primary',
+   AdditionalSpotifyUrls:['https://open.spotify.com/artist/primary?si=duplicate',
+    'https://open.spotify.com.evil.test/artist/additional',
+    'https://open.spotify.com/artist/%FF','https://open.spotify.com/artist/additional'],
+   YoutubeUrl:'https://www.youtube.com/watch?v=clip',
+   AdditionalYoutubeUrls:{0:'https://youtu.be/clip',2:'https://youtube.com/@music',3:'https://youtube.com/@MUSIC?si=a'},
+  }});
+  assert.deepStrictEqual(row.AdditionalSpotifyUrls,['https://open.spotify.com/artist/additional']);
+  assert.deepStrictEqual(row.AdditionalYoutubeUrls,['https://youtube.com/@music']);
+ });
  it('normalizes approved legacy public social URLs',()=>{assert.strictEqual(userProfile('u',{YoutubeUrl:'youtube.com/watch?v=1'}).YoutubeUrl,'https://youtube.com/watch?v=1');});
  it('band allowlist excludes private roster, events, invitations, assignments and settings',()=>{
   const p=bandProfile('b',{...privateData,Name:'Band',Description:'Public',EnsembleType:'Choir',Genres:['Jazz'],Style_band:['Classical'],Style:'Style',Level:'Pro',Qualification:'Public',Location:'Malmö',About:'About',Members_band:{a:{Role:'Leader',Status:'active'}},Events:{externalInvitees:'secret'},responses:{secret:true},substituteAssignments:{secret:true},settings:{secret:true},files:{secret:true}});

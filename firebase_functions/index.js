@@ -96,6 +96,8 @@ const profileTextFields = new Set(['DisplayName','Level','About','Contact','Hist
   'ProfilePictureUrl','SpotifyUrl','YoutubeUrl','AudioSnippetUrl','CollabBio','MainInstrument',
   'UserType','Nickname']);
 const profileListFields = new Set(['Instruments','Styles','Genres','CollabRoles']);
+const { additionalLinks } = require('./profile_social_links');
+const profileSocialFields = { AdditionalSpotifyUrls: 'spotify', AdditionalYoutubeUrls: 'youtube' };
 const profileMirrors = new Set(['DisplayName','UserType','Nickname']);
 function profileEdits(profile) {
   if (profile === undefined) return [];
@@ -108,6 +110,12 @@ function profileEdits(profile) {
   const valid = (key, value) => {
     if (key === 'AudioSnippetTitle') return value === null || normalizeTitle(value) !== null;
     if (profileTextFields.has(key)) return value === null || typeof value === 'string';
+    if (Object.hasOwn(profileSocialFields, key)) {
+      const firstLink = key === 'AdditionalSpotifyUrls' ? profile.SpotifyUrl : profile.YoutubeUrl;
+      return value === null || additionalLinks(profileSocialFields[key], value, {
+        primary: firstLink, strict: true,
+      }) !== null;
+    }
     if (profileListFields.has(key)) return value === null ||
       (Array.isArray(value) && value.every(item => typeof item === 'string'));
     return key === 'CollabRemote' && (value === null || typeof value === 'boolean');
@@ -115,7 +123,13 @@ function profileEdits(profile) {
   if (!entries.every(([key,value]) => valid(key,value))) {
     throw new HttpsError('invalid-argument','Invalid profile fields.');
   }
-  return entries.map(([key,value]) => [key,key === 'AudioSnippetTitle' ? normalizeTitle(value) : value]);
+  return entries.map(([key, value]) => {
+    if (key === 'AudioSnippetTitle') return [key, normalizeTitle(value)];
+    if (Object.hasOwn(profileSocialFields, key) && value !== null) {
+      return [key, additionalLinks(profileSocialFields[key], value)];
+    }
+    return [key, value];
+  });
 }
 exports.commitUserCity = onCall({region:'europe-west1'},async request=>{
   if(!request.auth)throw new HttpsError('unauthenticated','Sign in first.');

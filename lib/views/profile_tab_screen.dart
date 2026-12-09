@@ -1,5 +1,6 @@
 import '../utils/catalogue_loading.dart';
 import 'package:flutter/material.dart';
+import '../widgets/profile_social_links.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -599,145 +600,10 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
           ),
           const SizedBox(height: 24),
 
-          // 6. Social Links
-          Text(
-            'Social Links',
-            style: GoogleFonts.outfit(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          Text(
-            'Spotify Profile or Track Link',
-            style: GoogleFonts.outfit(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: (user.spotifyUrl != null && user.spotifyUrl!.isNotEmpty)
-                ? () => _launchUrl(user.spotifyUrl!)
-                : null,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              decoration: BoxDecoration(
-                color: AppTheme.inputBackground,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF2E2A4E), width: 1),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.music_note, color: Colors.green, size: 22),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Spotify',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.green,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(width: 1, height: 16, color: Colors.white24),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      (user.spotifyUrl != null && user.spotifyUrl!.isNotEmpty)
-                          ? user.spotifyUrl!
-                          : 'None specified',
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        color: (user.spotifyUrl != null && user.spotifyUrl!.isNotEmpty)
-                            ? Colors.white
-                            : AppTheme.textMuted,
-                        fontStyle: (user.spotifyUrl != null && user.spotifyUrl!.isNotEmpty)
-                            ? FontStyle.normal
-                            : FontStyle.italic,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (user.spotifyUrl != null && user.spotifyUrl!.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    const Icon(Icons.open_in_new_rounded, color: AppTheme.textSecondary, size: 18),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          Text(
-            'YouTube Channel or Video Link',
-            style: GoogleFonts.outfit(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: (user.youtubeUrl != null && user.youtubeUrl!.isNotEmpty)
-                ? () => _launchUrl(user.youtubeUrl!)
-                : null,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              decoration: BoxDecoration(
-                color: AppTheme.inputBackground,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF2E2A4E), width: 1),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.play_circle_fill, color: Colors.red, size: 22),
-                  const SizedBox(width: 8),
-                  Text(
-                    'YouTube',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.red,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(width: 1, height: 16, color: Colors.white24),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      (user.youtubeUrl != null && user.youtubeUrl!.isNotEmpty)
-                          ? user.youtubeUrl!
-                          : 'None specified',
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        color: (user.youtubeUrl != null && user.youtubeUrl!.isNotEmpty)
-                            ? Colors.white
-                            : AppTheme.textMuted,
-                        fontStyle: (user.youtubeUrl != null && user.youtubeUrl!.isNotEmpty)
-                            ? FontStyle.normal
-                            : FontStyle.italic,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (user.youtubeUrl != null && user.youtubeUrl!.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    const Icon(Icons.open_in_new_rounded, color: AppTheme.textSecondary, size: 18),
-                  ],
-                ],
-              ),
-            ),
+          ProfileSocialLinks(
+            spotifyUrls: user.spotifyUrls,
+            youtubeUrls: user.youtubeUrls,
+            onOpen: _launchUrl,
           ),
           const SizedBox(height: 24),
 
