@@ -269,6 +269,36 @@ void main() {
     expect(find.text('This notification is unavailable.'), findsOneWidget);
   });
 
+  testWidgets('A revoked substitute notice still routes to the exact Event', (tester) async {
+    await mount(tester, uid: 'a');
+    final when = DateTime.now().add(const Duration(days: 1)).toIso8601String();
+    service.notificationEvent = BandEvent.fromJson({
+      'title': 'Staffing changed',
+      'startDateTime': when,
+      'endDateTime': when,
+    }, 'exact-event');
+    const notice = 'This event is no longer ready to finalize. Review its current status in Event Details.';
+    service.resolve = (_, __, ___) => {
+      'type': 'event_ready_to_finalize',
+      'kind': 'event',
+      'bandId': 'exact-band',
+      'eventId': 'exact-event',
+      'memberAccess': true,
+      'eventNotice': notice,
+    };
+
+    await router.open(id);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+
+    expect(service.eventRead, ('exact-band', 'exact-event', true));
+    final page = tester.widget<EventDetailsPage>(find.byType(EventDetailsPage));
+    expect((page.bandId, page.eventId), ('exact-band', 'exact-event'));
+    expect(find.text(notice), findsOneWidget);
+    expect(service.notificationEvent!.isLocked, false);
+  });
+
   testWidgets('ready notification opens the exact Event with finalization',
       (tester) async {
     await mount(tester, uid: 'a');

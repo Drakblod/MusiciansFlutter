@@ -2810,6 +2810,7 @@ class FirebaseService {
       responses: event.responses,
       rsvpDeadline: event.rsvpDeadline,
       reminderIntervalHours: event.reminderIntervalHours,
+      rsvpTimeline: event.rsvpTimeline,
       temporaryRoomId: event.temporaryRoomId,
       parentEventId: event.parentEventId,
       subEventSequence: event.subEventSequence,

@@ -3,7 +3,7 @@
 // Server-owned Event read models. Every property below is an explicit public,
 // participant, or manager choice; canonical Event objects are never copied.
 const {validMember} = require('./band_membership_index');
-const {rsvpInteger} = require('./rsvp_deadline');
+const {rsvpInteger,stagedRsvpTimeline} = require('./rsvp_deadline');
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const key = value => typeof value === 'string' && value.length > 0 && value.length <= 128 &&
   !/[.#$\[\]/\u0000-\u001f\u007f]/.test(value) && !['__proto__','constructor','prototype'].includes(value);
@@ -44,6 +44,7 @@ function memberEvent(bandId,eventId,bandName,source,confirmed=[]) {
   for(const field of ['createdAt','rsvpDeadline','reminderIntervalHours']) {
     const value=rsvpInteger(source[field]);if(value!==null&&value>=0)out[field]=value;
   }
+  if(source.rsvpTimeline===stagedRsvpTimeline)out.rsvpTimeline=stagedRsvpTimeline;
   for(const field of ['requireResponse','isLocked'])if(typeof source[field]==='boolean')out[field]=source[field];
   const room=string(source.temporaryRoomId,128);if(room)out.temporaryRoomId=room;
   const schedule=parts(source);if(schedule.length)out.rehearsals=schedule;

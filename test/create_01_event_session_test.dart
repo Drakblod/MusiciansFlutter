@@ -538,7 +538,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Dropdown selected is 48 hours preset
-      expect(find.text('48 hours (From event is published)'), findsOneWidget);
+      expect(find.text('48 hours (first reminder)'), findsOneWidget);
       final options = tester.widget<DropdownButton<int>>(
         find.byType(DropdownButton<int>),
       ).items!;
@@ -700,7 +700,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.tap(find.text('48 hours (From event is published)').last);
+      await tester.tap(find.text('48 hours (first reminder)').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -712,7 +712,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(appState.mockFirebase.savedBandEvents.length, equals(1));
-      expect(appState.mockFirebase.savedBandEvents.first.reminderIntervalHours, equals(48));
+      final saved = appState.mockFirebase.savedBandEvents.first;
+      expect(saved.rsvpTimeline, BandEvent.stagedRsvpTimeline);
+      expect(saved.reminderIntervalHours, isNull);
+      expect(saved.rsvpDeadline, saved.createdAt! + const Duration(hours: 84).inMilliseconds);
     });
 
     testWidgets('RSVP preset option: No automatic reminder', (WidgetTester tester) async {

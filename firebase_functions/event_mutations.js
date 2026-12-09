@@ -3,6 +3,7 @@ const {HttpsError}=require('firebase-functions/v2/https');
 const {createHash}=require('node:crypto');
 const {key,manualInvite,legacyCalendarEvent}=require('./event_read_models');
 const {requireManager}=require('./membership_authority');
+const {effectiveRsvpDeadlineMs,isBeforeRsvpDeadline,stagedRsvpTimeline}=require('./rsvp_deadline');
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const text=(value,max=4000)=>typeof value==='string'&&value.trim().length>0&&
   value.trim().length<=max?value.trim():undefined;
@@ -91,17 +92,33 @@ async function mutate(db,uid,data) {
   if(!key(bandId)||!key(eventId))throw new HttpsError('invalid-argument','Invalid Event identity.');
   const ref=db.ref(`Bands/${bandId}/Events/${eventId}`);
   if(action==='inviteResponse'){
-    if((await ref.child('isLocked').get()).val()===true)
-      throw new HttpsError('failed-precondition','Event responses are locked.');
-    const prior=(await ref.child(`externalInvitees/${uid}`).get()).val();
-    if(!manualInvite(prior))throw new HttpsError('permission-denied','Invitation unavailable.');
     const status=text(data.status,20)?.toLowerCase();
     if(!['attending','maybe','declined'].includes(status))
       throw new HttpsError('invalid-argument','Invalid invitation response.');
     const comment=data.comment==null?null:text(data.comment,1000);
     if(data.comment!=null&&!comment)throw new HttpsError('invalid-argument','Invalid comment.');
-    const update={status,comment};
-    await ref.child(`externalInvitees/${uid}`).update(update);
+    const snapshot=await ref.get();
+    const responseError=event=>{
+      if(!manualInvite(event?.externalInvitees?.[uid]))
+        return new HttpsError('permission-denied','Invitation unavailable.');
+      if(event.isLocked===true || (event.rsvpTimeline===stagedRsvpTimeline &&
+        (!event.requireResponse || !isBeforeRsvpDeadline(effectiveRsvpDeadlineMs(event)))))
+        return new HttpsError('failed-precondition','Event responses are locked or the deadline passed.');
+      return null;
+    };
+    let rejected=responseError(snapshot.val());
+    if(rejected)throw rejected;
+    const result=await ref.transaction(event=>{
+      // RTDB may make an initial proposal against an empty local cache,
+      // then retry against the server value. Preserve null on that proposal.
+      if(event==null)return event;
+      rejected=responseError(event);
+      if(rejected)return;
+      return {...event,externalInvitees:{...event.externalInvitees,
+        [uid]:{...event.externalInvitees[uid],status,comment}}};
+    });
+    if(!result.committed||!result.snapshot.exists())
+      throw rejected ?? new HttpsError('not-found','Event unavailable.');
     return {success:true,eventId};
   }
   await requireManager(db,bandId,uid);
@@ -123,6 +140,11 @@ async function mutate(db,uid,data) {
     if(prior==null){
       const now=Date.now();
       const event={...safe,createdBy:uid,createdAt:now,updatedAt:now};
+      if(data.event.rsvpTimeline===stagedRsvpTimeline && event.requireResponse===true){
+        event.rsvpTimeline=stagedRsvpTimeline;
+        event.rsvpDeadline=effectiveRsvpDeadlineMs(event);
+        delete event.reminderIntervalHours;
+      }
       if(createEventChat){
         // A retry for the same event must refer to the same room.
         const roomId='event_'+createHash('sha256').update(eventId).digest('hex');
@@ -138,6 +160,10 @@ async function mutate(db,uid,data) {
         await ref.set(event);
       }
     }else{
+      if(prior.rsvpTimeline===stagedRsvpTimeline){
+        delete safe.rsvpDeadline;
+        safe.reminderIntervalHours=null;
+      }
       await ref.update({...safe,updatedAt:Date.now()});
     }
     return {success:true,eventId};

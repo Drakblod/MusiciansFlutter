@@ -194,6 +194,7 @@ void main() {
     required MockEventDetailsFirebaseService mockFirebase,
     String role = 'Member',
     String currentUserId = 'user_1',
+    DateTime Function()? clock,
   }) {
     mockFirebase.mockEvent = event;
     mockFirebase.mockMembers = [
@@ -207,12 +208,78 @@ void main() {
           bandId: 'band_1',
           eventId: event.id ?? 'evt_1',
           initialEvent: event,
+          clock: clock,
         ),
       ),
     );
   }
 
   group('EventDetailsPage RSVP Display Tests', () {
+    testWidgets('A staged direct RSVP displays the saved reply at closure', (tester) async {
+      final published = DateTime.utc(2027, 1, 1);
+      final deadline = published.add(const Duration(hours: 84));
+      var now = deadline.subtract(const Duration(milliseconds: 1));
+      final event = BandEvent.fromJson({
+        'title': 'Single performance',
+        'startDateTime': '2027-01-08T19:00:00Z',
+        'endDateTime': '2027-01-08T21:00:00Z',
+        'createdAt': published.millisecondsSinceEpoch,
+        'requireResponse': true,
+        'rsvpTimeline': BandEvent.stagedRsvpTimeline,
+        'Responses': {
+          'user_1': {'status':'YES', 'timestamp':published.toIso8601String()},
+        },
+      }, 'evt_1');
+      await tester.pumpWidget(createTestWidget(
+        event: event, mockFirebase: MockEventDetailsFirebaseService(), clock: () => now,
+      ));
+      await tester.pump();
+      await tester.tap(find.text('NO'));
+      await tester.pump();
+
+      now = deadline;
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.text('Response deadline passed'), findsOneWidget);
+      expect(find.text('YES'), findsOneWidget);
+      expect(find.text('NO'), findsNothing);
+      expect(find.text('Save RSVP'), findsNothing);
+    });
+
+    testWidgets('One answered date stays visible when staged RSVP closes for both dates', (tester) async {
+      final published = DateTime.utc(2027, 1, 1);
+      final deadline = published.add(const Duration(hours: 84));
+      var now = deadline.subtract(const Duration(milliseconds: 1));
+      final event = BandEvent.fromJson({
+        'title': 'Two dates',
+        'startDateTime': '2027-01-08T19:00:00Z',
+        'endDateTime': '2027-01-09T21:00:00Z',
+        'createdAt': published.millisecondsSinceEpoch,
+        'requireResponse': true,
+        'rsvpTimeline': BandEvent.stagedRsvpTimeline,
+        'rehearsals': [
+          {'id':'first_show', 'title':'Opening', 'date':'2027-01-08', 'startTime':'19:00'},
+          {'id':'last_show', 'title':'Closing', 'date':'2027-01-09', 'startTime':'19:00'},
+        ],
+        'ScheduleResponses': {
+          'first_show': {'user_1': {'status':'YES', 'timestamp':published.toIso8601String()}},
+        },
+      }, 'evt_1');
+      await tester.pumpWidget(createTestWidget(
+        event: event, mockFirebase: MockEventDetailsFirebaseService(), clock: () => now,
+      ));
+      // Load the stream before advancing the controlled clock.
+      await tester.pump();
+      expect(find.text('RSVP needed'), findsOneWidget);
+      expect(find.text('Response deadline passed'), findsNothing);
+
+      now = deadline;
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.text('Response deadline passed'), findsOneWidget);
+      expect(find.text('RSVP needed'), findsNothing);
+      expect(find.text('Save RSVP'), findsNothing);
+      expect(find.text('YES'), findsWidgets);
+    });
+
     testWidgets('1. Reflects Yes response when status is "Yes" in responses', (tester) async {
       final mockFb = MockEventDetailsFirebaseService();
       final event = createTestBandEvent(

@@ -121,7 +121,10 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
 
         final schedule = event.rehearsals;
         final needsResponse = schedule.isEmpty
-            ? !event.responses.containsKey(userId)
+            ? (event.rsvpTimeline == BandEvent.stagedRsvpTimeline
+                ? classifyEventResponse(event.responses[userId]?.status) ==
+                    EventResponseStatus.noAnswer
+                : !event.responses.containsKey(userId))
             : bandEventRsvpScheduleIds(schedule).any((id) =>
                 classifyEventResponse(event.scheduleResponses[id]?[userId]?.status) ==
                     EventResponseStatus.noAnswer);

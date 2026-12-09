@@ -6,22 +6,27 @@ class RsvpDeadlineUtils {
   ///
   /// Precedence rules:
   /// 1. If [event.requireResponse] is false, returns null.
-  /// 2. If [event.reminderIntervalHours] == 0, returns null (no automatic deadline).
-  /// 3. If [event.createdAt] > 0 and [event.reminderIntervalHours] > 0, calculates:
+  /// 2. The staged timeline closes 84 hours after original publication.
+  /// 3. If [event.reminderIntervalHours] == 0, returns null (no automatic deadline).
+  /// 4. If [event.createdAt] > 0 and [event.reminderIntervalHours] > 0, calculates:
   ///    `createdAt + (reminderIntervalHours * 3600 * 1000)`.
   ///    (This takes precedence over any legacy persisted rsvpDeadline calculated from event start).
-  /// 4. If publication metadata is missing/invalid, but a valid persisted
+  /// 5. If publication metadata is missing/invalid, but a valid persisted
   ///    [event.rsvpDeadline] (> 0) exists, uses rsvpDeadline as compatibility fallback.
-  /// 5. Otherwise returns null (never calculates from startDateTime).
+  /// 6. Otherwise returns null (never calculates from startDateTime).
   static int? calculateEffectiveRsvpDeadlineMs(BandEvent event) {
     if (!event.requireResponse) return null;
+
+    final createdAt = event.createdAt;
+    if (event.rsvpTimeline == BandEvent.stagedRsvpTimeline &&
+        createdAt > 0) {
+      return createdAt + const Duration(hours: 84).inMilliseconds;
+    }
 
     final interval = event.reminderIntervalHours;
     if (interval == 0) return null;
 
-    final createdAt = event.createdAt;
-    if (createdAt != null &&
-        createdAt > 0 &&
+    if (createdAt > 0 &&
         interval != null &&
         interval > 0) {
       return createdAt + (interval * 3600 * 1000);
@@ -33,6 +38,22 @@ class RsvpDeadlineUtils {
     }
 
     return null;
+  }
+
+  static String? stagedReminderCopy(BandEvent event, {required int nowMs}) {
+    if (!event.requireResponse || event.rsvpTimeline != BandEvent.stagedRsvpTimeline) return null;
+    final published = event.createdAt;
+    if (published <= 0 || hasRsvpDeadlinePassed(event, nowMs: nowMs)) {
+      return null;
+    }
+    final elapsed = Duration(milliseconds: nowMs - published);
+    if (elapsed >= const Duration(hours: 72)) {
+      return "FINAL REMINDER: Please note that if you don't respond within "
+          '12 hours, your Bandleader or Event Creator may start looking for a substitute.';
+    }
+    return elapsed >= const Duration(hours: 48)
+        ? 'ACTION REQUIRED: Please respond within 24 hours.'
+        : null;
   }
 
   static bool hasRsvpDeadlinePassed(BandEvent event, {required int nowMs}) {

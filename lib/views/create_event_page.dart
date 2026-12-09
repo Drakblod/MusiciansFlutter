@@ -1297,17 +1297,21 @@ class _CreateEventPageState extends State<CreateEventPage> {
       final now = DateTime.now().millisecondsSinceEpoch;
       // The server may have completed the write even if the reply was lost.
       final publishedAt = original == null ? (_newEventPublishStartedAt ??= now) : now;
+      final stagedTimeline = original?.rsvpTimeline == BandEvent.stagedRsvpTimeline ||
+          (original == null && _requireResponse && !_isCustomReminderHours &&
+              _responseWindowMinutes == 48 * 60);
       final originalPublishedAt = original?.createdAt ?? 0;
       final responseWindowStart = originalPublishedAt > 0 ? originalPublishedAt : publishedAt;
       final int? rsvpDeadline = switch (_responseWindowMinutes) {
         _ when !_requireResponse => null,
+        _ when stagedTimeline => responseWindowStart + const Duration(hours: 84).inMilliseconds,
         _keepSavedDeadline => _savedTimestampDeadline,
         > 0 => responseWindowStart + Duration(minutes: _responseWindowMinutes).inMilliseconds,
         _ => null,
       };
       // The persisted timestamp already supports minute precision. A legacy
       // whole-hour interval would override it in both deadline readers.
-      final reminderIntervalHours = _responseWindowMinutes >= 0 &&
+      final reminderIntervalHours = !stagedTimeline && _responseWindowMinutes >= 0 &&
               _responseWindowMinutes % 60 == 0
           ? _responseWindowMinutes ~/ 60
           : null;
@@ -1405,6 +1409,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         requireResponse: _requireResponse,
         rsvpDeadline: rsvpDeadline,
         reminderIntervalHours: reminderIntervalHours,
+        rsvpTimeline: stagedTimeline ? BandEvent.stagedRsvpTimeline : null,
         responses: widget.existingEvent?.responses ??
             (widget.existingGroupEvents != null && widget.existingGroupEvents!.isNotEmpty
                 ? widget.existingGroupEvents!.first.responses
@@ -1883,10 +1888,20 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                   ),
                                 ),
                               for (final preset in _responsePresets.entries)
-                                DropdownMenuItem(value: preset.key, child: Text(preset.value, overflow: TextOverflow.ellipsis)),
+                                DropdownMenuItem(
+                                  value: preset.key,
+                                  child: Text(
+                                    _originalEvent == null && preset.key == 48 * 60
+                                        ? '48 hours (first reminder)'
+                                        : preset.value,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               const DropdownMenuItem(value: 0, child: Text('No automatic reminder', overflow: TextOverflow.ellipsis)),
                             ],
-                            onChanged: (val) {
+                            onChanged: _originalEvent?.rsvpTimeline == BandEvent.stagedRsvpTimeline
+                                ? null
+                                : (val) {
                               if (val != null) {
                                 setState(() {
                                   if (val == _customHours) {
@@ -1899,6 +1914,16 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               }
                             },
                           ),
+                          if (_originalEvent?.rsvpTimeline == BandEvent.stagedRsvpTimeline ||
+                              (_originalEvent == null && !_isCustomReminderHours &&
+                                  _responseWindowMinutes == 48 * 60))
+                            const Padding(
+                              padding: EdgeInsets.only(top: 6),
+                              child: Text(
+                                'First reminder after 48 hours, final reminder after 72 hours. '
+                                'RSVP closes 84 hours after publication.',
+                              ),
+                            ),
                           if (_isCustomReminderHours) ...[
                             const SizedBox(height: 12),
                             TextFormField(

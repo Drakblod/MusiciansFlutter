@@ -1,6 +1,8 @@
 const notificationDelivery = require('./notification_delivery');
 const notificationAccess = require('./notification_access');
 const eventReadiness = require('./event_readiness');
+const eventRsvpReminders = require('./event_rsvp_reminders');
+const { stagedRsvpTimeline } = require('./rsvp_deadline');
 const { effectiveRsvpDeadlineMs, isBeforeRsvpDeadline } = require('./rsvp_deadline');
 const { currentMember: notificationMember } = notificationAccess;
 const functions = require('firebase-functions');
@@ -436,15 +438,26 @@ exports.onBandEventCreated = functions.region(databaseTriggerRegion).database
       const membersRef = admin.database().ref(`/Bands/${bandId}/Members_band`);
       const membersSnapshot = await membersRef.once('value');
       const members = membersSnapshot.val();
-      if (!members) {
-        console.log(`No members found for band ${bandId}`);
-        return null;
-      }
-
-      const recipients = Object.keys(members).filter(uid =>
-        uid !== creatorId && notificationMember(members[uid]));
-      await Promise.all(recipients.map(uid => publishNotification(uid, 'event_invite',
-        [bandId, eventId], { bandId, eventId })));
+      const staged = eventData.rsvpTimeline === stagedRsvpTimeline;
+      const recipients = staged
+        ? eventRsvpReminders.audience(eventData, members).filter(uid =>
+          eventRsvpReminders.eligible(eventData, members, uid))
+        : Object.keys(members || {}).filter(uid => notificationMember(members[uid]));
+      await Promise.all(recipients.filter(uid => uid !== creatorId).map(uid => publishNotification(
+        uid, 'event_invite', [bandId, eventId], { bandId, eventId }, staged ? {
+          deadlineMs: effectiveRsvpDeadlineMs(eventData),
+          canPublish: async () => {
+            const band = admin.database().ref(`Bands/${bandId}`);
+            const [eventSnap, memberSnap] = await Promise.all([
+              band.child(`Events/${eventId}`).get(), band.child(`Members_band/${uid}`).get(),
+            ]);
+            const live = eventSnap.val();
+            return live?.createdAt === eventData.createdAt && live.requireResponse === true &&
+              eventReadiness.eventCanFinalize(live) &&
+              isBeforeRsvpDeadline(effectiveRsvpDeadlineMs(live)) &&
+              eventRsvpReminders.eligible(live, { [uid]: memberSnap.val() }, uid);
+          },
+        } : undefined)));
       return null;
     } catch (error) {
       console.error('Error sending event push notification:', error);
@@ -2021,6 +2034,15 @@ exports.assignSubstitute = onCall({
     console.warn('Assignment notification unavailable:', error?.code || 'unknown');
   }
 
+  if (!alreadyAssignedToSame && targetBandId && targetEventId) {
+    try {
+      await eventReadiness.notifySubstituteAssignment(
+        db, callerId, targetBandId, targetEventId, subRequestId, publishNotification);
+    } catch (error) {
+      console.warn('Substitute readiness notification unavailable:', error?.code || 'unknown');
+    }
+  }
+
   return {
     success: true,
     subRequestId,
@@ -2287,105 +2309,10 @@ exports.onEventResponseChanged = functions.region(databaseTriggerRegion).databas
     return null;
   });
 
-/**
- * Scheduled cron job running every hour to send automatic RSVP reminders
- * to members who have not responded after 48h, 72h, and 84h.
- */
+// Run hourly; each 48-hour timeline has two bounded reminder windows.
 exports.checkEventReminders = functions.region('europe-west1').pubsub
   .schedule('every 1 hours')
-  .onRun(async (context) => {
-    try {
-      const now = Date.now();
-      const bandsRef = admin.database().ref('/Bands');
-      const bandsSnapshot = await bandsRef.once('value');
-      const bands = bandsSnapshot.val();
-
-      if (!bands) {
-        console.log('No bands found for reminders check.');
-        return null;
-      }
-
-      const bandIds = Object.keys(bands);
-
-      for (const bandId of bandIds) {
-        const eventsRef = admin.database().ref(`/Bands/${bandId}/Events`);
-        const eventsSnapshot = await eventsRef.once('value');
-        const events = eventsSnapshot.val();
-
-        if (!events) continue;
-
-        const eventIds = Object.keys(events);
-
-        for (const eventId of eventIds) {
-          const event = events[eventId];
-          if (!event) continue;
-          const deadlineMs = effectiveRsvpDeadlineMs(event);
-          if (!isBeforeRsvpDeadline(deadlineMs)) continue;
-
-          // Skip if locked
-          if (event.isLocked === true) continue;
-
-          // Skip if in the past
-          if (event.startDateTime) {
-            const startDate = new Date(event.startDateTime);
-            if (startDate.getTime() <= now) {
-              console.log(`Event ${eventId} has already started/passed. Skipping.`);
-              continue;
-            }
-          }
-
-          // Calculate hours elapsed since creation
-          const createdAt = event.createdAt;
-          if (!createdAt) continue;
-
-          const hoursElapsed = (now - createdAt) / (1000 * 60 * 60);
-          console.log(`Event ${eventId} created ${hoursElapsed.toFixed(1)} hours ago.`);
-
-          let send48 = false;
-          let send72 = false;
-          let send84 = false;
-
-          // Check flags using the exact model names
-          if (hoursElapsed >= 48 && hoursElapsed < 72 && !event.sentReminder48h) {
-            send48 = true;
-          } else if (hoursElapsed >= 72 && hoursElapsed < 84 && !event.sentReminder72h) {
-            send72 = true;
-          } else if (hoursElapsed >= 84 && !event.sentReminder84h) {
-            send84 = true;
-          }
-
-          if (send48 || send72 || send84) {
-            console.log(`Triggering reminder for event ${eventId} (48h: ${send48}, 72h: ${send72}, 84h: ${send84})`);
-
-            // Fetch band members
-            const membersRef = admin.database().ref(`/Bands/${bandId}/Members_band`);
-            const membersSnapshot = await membersRef.once('value');
-            const members = membersSnapshot.val() || {};
-            const responses = event.Responses || {};
-            const recipients = Object.keys(members).filter(uid => notificationMember(members[uid]) && !responses[uid]);
-            const reminderHours = send84 ? '84h' : send72 ? '72h' : '48h';
-            if (!isBeforeRsvpDeadline(deadlineMs)) continue;
-            const publications = await Promise.all(recipients.map(uid =>
-              publishNotification(uid, 'event_reminder', [bandId, eventId, reminderHours],
-                { bandId, eventId }, { deadlineMs })));
-            if (!isBeforeRsvpDeadline(deadlineMs) && publications.every(result => result == null)) continue;
-
-            // Update database flags using the exact model names
-            const updateObj = {};
-            if (send48) updateObj['sentReminder48h'] = true;
-            if (send72) updateObj['sentReminder72h'] = true;
-            if (send84) updateObj['sentReminder84h'] = true;
-
-            await admin.database().ref(`/Bands/${bandId}/Events/${eventId}`).update(updateObj);
-          }
-        }
-      }
-      return null;
-    } catch (err) {
-      console.error('Error in checkEventReminders scheduler:', err);
-      return null;
-    }
-  });
+  .onRun(() => eventRsvpReminders.sendReminders(admin.database(), publishNotification));
 
 exports.onCollabSessionApplicationChanged = onValueWritten({
   ref: '/Collabs/Applications/{sessionId}/{applicantId}',
@@ -3085,6 +3012,10 @@ exports.triggerEventReminder = onCall({
   const deadlineMs = effectiveRsvpDeadlineMs(eventData);
   const deadlineError = () => new HttpsError('failed-precondition', 'Response deadline passed.');
   if (!isBeforeRsvpDeadline(deadlineMs)) throw deadlineError();
+  if (eventData.rsvpTimeline === stagedRsvpTimeline &&
+      (eventData.requireResponse !== true || !eventReadiness.eventIsOpen(eventData, Date.now()))) {
+    throw new HttpsError('failed-precondition', 'This event is not open for RSVP reminders.');
+  }
 
   const membersSnap = await admin.database().ref(`/Bands/${bandId}/Members_band`).once('value');
   const members = membersSnap.val() || {};
@@ -3115,7 +3046,10 @@ exports.triggerEventReminder = onCall({
     Object.keys(eventData.attendees).forEach(uid => memberIdsSet.add(uid));
   }
 
-  const memberIds = Array.from(memberIdsSet).filter(uid => uid && typeof uid === 'string' && uid.trim().length > 0);
+  const memberIds = eventData.rsvpTimeline === stagedRsvpTimeline
+    ? eventRsvpReminders.audience(eventData, members).filter(uid =>
+      eventRsvpReminders.owesRsvp(eventData, members, uid))
+    : Array.from(memberIdsSet).filter(uid => uid && typeof uid === 'string' && uid.trim().length > 0);
 
   if (memberIds.length === 0) {
     return {

@@ -145,9 +145,9 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       connectFunctionsEmulator(functions, '127.0.0.1', 5001);
       return {
         uid: user.uid,
-        call: async (name, data = {}) => (await httpsCallable(functions, name)({
-          accountUid: user.uid, ...data,
-        })).data,
+        call: async (name, data = {}) => (await httpsCallable(functions, name)(
+          data.ownEventSubstitute ? data : {accountUid: user.uid, ...data},
+        )).data,
         rulesDb: env.authenticatedContext(user.uid).database(),
       };
     }
@@ -314,6 +314,227 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       for (const row of [sameInstallation, adopted, transferred]) {
         await successor.call('unregisterNotificationInstallation', { ...row, sequence: 3 });
       }
+    });
+
+    it('uses the original publication clock, pending schedule obligations and two retry-safe reminder windows', async () => {
+      const [leader, member, guest, excluded, pending] =
+        await Promise.all([client(), client(), client(), client(), client()]);
+      const bandId = 'staged_' + suffix;
+      const eventId = 'two_shows_' + suffix;
+      const missedId = 'missed_' + suffix;
+      const hour = 3_600_000;
+      const future = new Date(Date.now() + 240 * hour).toISOString();
+      const bandPath = `Bands/${bandId}`;
+      const eventPath = `${bandPath}/Events/${eventId}`;
+      await db.ref(bandPath).set({
+        Name: 'Synthetic timeline',
+        Members_band: {
+          [leader.uid]: {Role:'Leader', Status:'active'},
+          [member.uid]: {Role:'Member', Status:'active'},
+          [excluded.uid]: {Role:'Member', Status:'active'},
+          [pending.uid]: {Role:'Member', Status:'active'},
+        },
+      });
+      const event = {
+        title:'Synthetic concert', startDateTime:future, endDateTime:future, requireResponse:true,
+        rsvpTimeline:'48h-72h-84h-v1', reminderIntervalHours:48, rsvpDeadline:42,
+        excludedMemberIds:[excluded.uid],
+        externalInvitees:{[guest.uid]:{source:'manual',status:'pending'}},
+        rehearsals:[{id:'early_show'},{id:'late_show'}],
+      };
+      const save = (id, value) => leader.call('mutateBandEvent', {
+        action:'save', bandId, eventId:id, event:value,
+      });
+      const invite = row => row.eventId === eventId && row.type === 'event_invite';
+      // An immediate invitation must also work for a same-day local event.
+      const localTimeIn = hours => new Date(Date.now() + hours * hour).toISOString().slice(0, -1);
+      await waitForRoute(db, guest.uid, invite, () => save(eventId, {
+        ...event, startDateTime:localTimeIn(1), endDateTime:localTimeIn(2),
+      }));
+      assert.ok(!Object.values(await get(db, `notificationRoutesV2/${excluded.uid}`) || {}).some(invite));
+      await waitForRoute(db, guest.uid, row => invite(row) &&
+        row.dispatchState === 'no-current-installation', async () => {});
+      const published = await get(db, eventPath);
+      assert.equal(published.rsvpDeadline, published.createdAt + 84 * hour);
+      assert.equal(published.reminderIntervalHours, undefined);
+      await save(eventId, {...event, rsvpDeadline: 1, title:'Updated title'});
+      const edited = await get(db, eventPath);
+      assert.equal(edited.createdAt, published.createdAt);
+      assert.equal(edited.rsvpDeadline, published.rsvpDeadline);
+
+      const response = status => ({status, timestamp:new Date().toISOString(), comment:'Synthetic reply'});
+      const part = (id, actor) => actor.rulesDb.ref(`${eventPath}/ScheduleResponses/${id}/${actor.uid}`);
+      await assertSucceeds(part('early_show', member).set(response('Yes')));
+      await assertSucceeds(part('early_show', leader).set(response('No')));
+      await assertSucceeds(part('late_show', leader).set(response('Uncertain')));
+      const scheduled = require('../event_rsvp_reminders');
+      const clock = require('../rsvp_deadline');
+      const payloads = [];
+      await guest.call('registerNotificationInstallation', {
+        installation: randomBytes(16).toString('hex'),
+        proof: 'a'.repeat(64), sequence: 1, token: 'synthetic-rsvp-token-' + suffix,
+        soundProfile: 'android-v2',
+      });
+      const messaging = {send: async payload => {
+        payloads.push(payload);
+        return 'synthetic-only';
+      }};
+      const runAt = async ms => scheduled.sendReminders(db,
+        (uid, type, key, route, options) => delivery.publish(db, messaging,
+          uid, type, key, route, options), () => ms);
+      const reminders = async (actor, id = eventId) =>
+        Object.values(await get(db, `notificationRoutesV2/${actor.uid}`) || {})
+          .filter(row => row.eventId === id && row.type === 'event_reminder')
+          .map(row => row.reminderStage).sort();
+      const at = hours => published.createdAt + hours * hour;
+      await runAt(at(48)-1);
+      assert.deepEqual(await reminders(member), []);
+      await runAt(at(48));
+      await runAt(at(48)+1);
+      await runAt(at(72)-1);
+      assert.deepEqual(await reminders(member), ['48h']);
+      assert.deepEqual(await reminders(guest), ['48h']);
+      assert.deepEqual(await reminders(leader), []);
+      assert.deepEqual(await reminders(excluded), []);
+      await assertSucceeds(part('late_show', member).set(response('No')));
+
+      // This event had no scheduler run during its first window.
+      await db.ref(`${bandPath}/Events/${missedId}`).set({
+        ...edited, createdBy:guest.uid, Responses:{[leader.uid]:response('Yes')}, rehearsals:null,
+      });
+      await runAt(at(72));
+      await runAt(at(72)+1);
+      await runAt(at(84)-1);
+      assert.deepEqual(await reminders(member), ['48h']);
+      assert.deepEqual(await reminders(guest), ['48h','72h']);
+      assert.deepEqual(await reminders(guest, missedId), ['72h']);
+
+      for (const [ms, expected] of [[at(84)-1,true], [at(84),false], [at(84)+1,false]]) {
+        assert.equal(clock.isBeforeRsvpDeadline(clock.effectiveRsvpDeadlineMs(published), ms), expected);
+      }
+      // A late worker must not reach dispatch if eligibility changes after fan-out.
+      await scheduled.sendReminders(db, async (uid, type, key, route, options) => {
+        if (route.eventId !== eventId || uid !== pending.uid) return;
+        assert.equal(await options.canPublish(), true);
+        await part('early_show', pending).set(response('Yes'));
+        await part('late_show', pending).set(response('No'));
+        assert.equal(await options.canPublish(), false);
+      }, () => at(72));
+      await runAt(at(84));
+      await runAt(at(84)+1);
+      assert.deepEqual(await reminders(guest), ['48h','72h']);
+      const reminderPayloads = payloads.filter(payload =>
+        payload.token === 'synthetic-rsvp-token-' + suffix && payload.data.type === 'event_reminder');
+      assert.equal(reminderPayloads.length, 3); // Both stages plus the missed event's final stage.
+      assert.equal(new Set(reminderPayloads.map(payload => payload.data.notificationId)).size, 3);
+      for (const payload of reminderPayloads) {
+        assert.equal(payload.notification.body, 'Open the app to view details.');
+        assert.equal(payload.android.notification.sound, 'notification_event_rsvp_v2');
+        assert.deepEqual(Object.keys(payload.data).sort(), ['notificationId','schemaVersion','type']);
+      }
+
+      const parent = member.rulesDb.ref(`${eventPath}/Responses/${member.uid}`);
+      await assertSucceeds(parent.set(response('Yes')));
+      const now = Date.now();
+      await db.ref(eventPath).update({createdAt:now - 84 * hour, rsvpDeadline:now});
+      await assertFails(parent.set(response('No')));
+      await assertFails(part('early_show', member).set(response('No')));
+      await assertFails(part('early_show', guest).set(response('Yes')));
+      await assert.rejects(guest.call('mutateBandEvent', {
+        action:'inviteResponse', bandId, eventId, status:'attending',
+      }), {code:'functions/failed-precondition'});
+      assert.equal((await get(db, `${eventPath}/Responses/${member.uid}`)).status, 'Yes');
+      assert.equal((await get(db, `${eventPath}/ScheduleResponses/early_show/${member.uid}`)).status, 'Yes');
+    });
+
+    it('waits for unpublished scheduled substitute positions and rechecks readiness on open', async () => {
+      const [creator, leader, member, substitute] =
+        await Promise.all([client(), client(), client(), client()]);
+      const bandId = 'sub_ready_' + suffix;
+      const eventId = 'performance_' + suffix;
+      const date = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      await db.ref(`Bands/${bandId}`).set({
+        Name:'Synthetic staffing',
+        Members_band:{
+          [creator.uid]:{Role:'Admin',Status:'active'},
+          [leader.uid]:{Role:'Leader',Status:'active'},
+          [member.uid]:{Role:'Member',Status:'active',MusicalRole:'Trumpet'},
+        },
+        Events:{[eventId]:{
+          title:'Two performances', createdBy:creator.uid, createdAt:Date.now(),
+          startDateTime:date(5)+'T19:00:00Z', endDateTime:date(6)+'T21:00:00Z',
+          requireResponse:true, rehearsals:[
+            {id:'early_show',type:'Concert',date:date(5),startTime:'19:00',endTime:'21:00',location:'First Street 1'},
+            {id:'late_show',type:'Concert',date:date(6),startTime:'19:00',endTime:'21:00',location:'Second Street 2'},
+          ],
+        }},
+      });
+      const eventPath = `Bands/${bandId}/Events/${eventId}`;
+      const response = {status:'No', timestamp:new Date().toISOString()};
+      for (const id of ['early_show', 'late_show']) {
+        await assertSucceeds(member.rulesDb.ref(`${eventPath}/ScheduleResponses/${id}/${member.uid}`).set(response));
+      }
+      const preview = async scheduleItemId => {
+        const scope = {bandId, eventId, scheduleItemId};
+        const draft = await member.call('publishSubRequestGroup', {ownEventSubstitute:'preview', ...scope});
+        return {scope, draft};
+      };
+      const publish = async ({scope, draft}) => {
+        await member.call('publishSubRequestGroup', {ownEventSubstitute:'publish', stamp:draft.stamp, ...scope});
+        await substitute.call('respondToSubRequest', {subRequestId:draft.requestId});
+        return {subRequestId:draft.requestId, candidateUserId:substitute.uid};
+      };
+      const first = await publish(await preview('early_show'));
+      const lastDraft = await preview('late_show');
+      assert.equal(await get(db, `SubRequests/${lastDraft.draft.requestId}`), null);
+      const readyRows = async actor => Object.entries(await get(db, `notificationRoutesV2/${actor.uid}`) || {})
+        .filter(([, row]) => row.eventId === eventId && row.type === 'event_ready_to_finalize');
+      assert.deepEqual(await readyRows(creator), []);
+      await leader.call('assignSubstitute', first);
+      assert.deepEqual(await readyRows(creator), [], 'an unpublished required position still needs a substitute');
+      // A saved staffing draft also blocks readiness without a declining RSVP.
+      const draftPath = `SubRequests/saved_draft_${suffix}`;
+      const lateReply = `${eventPath}/ScheduleResponses/late_show/${member.uid}`;
+      await db.ref().update({
+        [draftPath]: {BandId:bandId, EventId:eventId, ScheduleItemId:'late_show',
+          RequestType:'Substitute', Status:'draft'},
+        [lateReply]: {...response, status:'Uncertain', comment:'Synthetic'},
+      });
+      const { substituteReadiness } = require('../event_readiness');
+      assert.equal((await substituteReadiness(db, creator.uid, bandId, eventId)).generation, null);
+      await db.ref().update({[draftPath]:null, [lateReply]:response});
+
+      const last = await publish(lastDraft);
+      await leader.call('assignSubstitute', last);
+      await leader.call('assignSubstitute', last);
+      const ready = await readyRows(creator);
+      assert.equal(ready.length, 1);
+      assert.equal(ready[0][1].reason, 'substitutes');
+      assert.deepEqual(await readyRows(leader), []);
+      assert.ok(Object.values(await get(db, `notificationRoutesV2/${substitute.uid}`))
+        .some(row => row.type === 'gig_finalized' && row.subRequestId === last.subRequestId));
+      const resolve = () => creator.call('resolveNotification', {notificationId:ready[0][0]});
+      const before = await resolve();
+      assert.deepEqual([before.kind,before.bandId,before.eventId], ['event',bandId,eventId]);
+      assert.equal(before.body, 'Your substitutes have now been confirmed. Would you like to finalize this event?');
+      const revoked = await leader.call('revokeSubstituteAssignment', last);
+      assert.equal(revoked.status, 'published');
+      assert.equal(await get(db, `${eventPath}/substituteAssignments/${last.subRequestId}`), null);
+      assert.equal((await readyRows(creator)).length, 1);
+      const after = await resolve();
+      assert.deepEqual([after.kind,after.bandId,after.eventId], ['event',bandId,eventId]);
+      assert.equal(after.title, 'Event Status Changed');
+      assert.match(after.eventNotice, /no longer ready/);
+      const refreshed = await creator.call('listNotificationFeed');
+      assert.equal(refreshed.find(row => row.id === ready[0][0])?.title, after.title);
+      assert.equal((await get(db, `Bands/${bandId}/Events/${eventId}`)).isLocked, undefined);
+      await db.ref(`Bands/${bandId}/Members_band/${creator.uid}/Status`).set('removed');
+      await assert.rejects(resolve(), notFound);
+      await leader.call('assignSubstitute', last);
+      const fallback = await readyRows(leader);
+      assert.equal(fallback.length, 1);
+      const fallbackRoute = await leader.call('resolveNotification', {notificationId:fallback[0][0]});
+      assert.equal(fallbackRoute.body, before.body);
     });
 
     it('claims ready Events once per canonical RSVP audience and rechecks exact-band manager authority', async () => {

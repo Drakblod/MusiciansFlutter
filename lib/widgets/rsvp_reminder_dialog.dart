@@ -91,6 +91,17 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     return deadline == null ? null : deadline - _nowMs;
   }
 
+  int? get _nextReminderMs {
+    if (widget.event.rsvpTimeline != BandEvent.stagedRsvpTimeline ||
+        !widget.event.requireResponse) {
+      return null;
+    }
+    final published = widget.event.createdAt;
+    if (published <= 0) return null;
+    final first = published + const Duration(hours: 48).inMilliseconds - _nowMs;
+    return first > 0 ? first : null;
+  }
+
   // Receipt state
   bool _isReceiptState = false;
   String? _submittedStatus;
@@ -165,6 +176,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   Future<void> _submitRsvp(String status, {String? comment}) async {
     final schedule = widget.event.rehearsals;
     if (_isSubmitting ||
+        (_remainingMs ?? 1) <= 0 ||
         _hasMultipleItems ||
         (schedule.isNotEmpty && schedule.single.id.trim().isEmpty)) {
       return;
@@ -373,6 +385,18 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (RsvpDeadlineUtils.stagedReminderCopy(widget.event, nowMs: _nowMs)
+              case final String copy) ...[
+            Text(copy, textAlign: TextAlign.center,
+                style: GoogleFonts.inter(fontSize: 13, color: Colors.black87)),
+            const SizedBox(height: 8),
+          ],
+          if (_nextReminderMs case final int remaining)
+            Text(
+              'First reminder in ${_formatRemainingTime(remaining)}',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(fontSize: 13, color: Colors.black87),
+            ),
           // Reminder header text
           remainingMs != null && remainingMs > 0
               ? RichText(
@@ -384,7 +408,8 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                       fontWeight: FontWeight.w600,
                     ),
                     children: [
-                      const TextSpan(text: 'Time left for your answer: '),
+                      TextSpan(text: widget.event.rsvpTimeline == BandEvent.stagedRsvpTimeline
+                          ? 'RSVP closes in: ' : 'Time left for your answer: '),
                       TextSpan(
                         text: _formatRemainingTime(remainingMs),
                         style: GoogleFonts.inter(

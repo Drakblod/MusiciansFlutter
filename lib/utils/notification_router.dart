@@ -213,7 +213,10 @@ class NotificationRouter {
           bandId, eventId, memberAccess: route['memberAccess'] == true,
         );
         if (event == null) return null;
-        return EventDetailsPage(bandId: bandId, eventId: eventId, initialEvent: event);
+        return EventDetailsPage(
+          bandId: bandId, eventId: eventId, initialEvent: event,
+          notificationNotice: route['eventNotice'] as String?,
+        );
       case 'other':
         final conversationId = route['conversationId'] as String?;
         switch (route['type']) {

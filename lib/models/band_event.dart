@@ -356,6 +356,8 @@ class BandEvent {
   final Map<String, ExternalInvitee> externalInvitees;
   final Map<String, SubstituteAssignment> substituteAssignments;
   final int? rsvpDeadline; // epoch millis
+  static const stagedRsvpTimeline = '48h-72h-84h-v1';
+  final String? rsvpTimeline;
   final int? reminderIntervalHours; // e.g. 24, 48, 72
   final String? temporaryRoomId;
   final String? parentEventId;
@@ -397,6 +399,7 @@ class BandEvent {
     this.substituteAssignments = const {},
     this.rsvpDeadline,
     this.reminderIntervalHours,
+    this.rsvpTimeline,
     this.temporaryRoomId,
     this.parentEventId,
     this.subEventSequence,
@@ -555,6 +558,7 @@ class BandEvent {
       rsvpDeadline: json['rsvpDeadline'] is int
           ? json['rsvpDeadline'] as int
           : int.tryParse(json['rsvpDeadline']?.toString() ?? ''),
+      rsvpTimeline: json['rsvpTimeline'] == stagedRsvpTimeline ? stagedRsvpTimeline : null,
       reminderIntervalHours: json['reminderIntervalHours'] is int
           ? json['reminderIntervalHours'] as int
           : int.tryParse(json['reminderIntervalHours']?.toString() ?? ''),
@@ -633,6 +637,7 @@ class BandEvent {
       if (scheduleResponsesMap.isNotEmpty) 'ScheduleResponses': scheduleResponsesMap,
       if (excludedMemberIds.isNotEmpty) 'excludedMemberIds': excludedMemberIds,
       if (rsvpDeadline != null) 'rsvpDeadline': rsvpDeadline,
+      if (rsvpTimeline != null) 'rsvpTimeline': rsvpTimeline,
       if (reminderIntervalHours != null)
         'reminderIntervalHours': reminderIntervalHours,
       if (temporaryRoomId != null) 'temporaryRoomId': temporaryRoomId,

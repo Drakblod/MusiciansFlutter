@@ -93,6 +93,7 @@ void main() {
     List<EventRehearsal> rehearsals = const [],
     Map<String, EventResponse> responses = const {},
     int? rsvpDeadline,
+    DateTime? publishedAt,
   }) {
     return BandEvent(
       id: id,
@@ -104,7 +105,9 @@ void main() {
       endDateTime: '2026-09-20T22:00:00Z',
       additionalNotes: '',
       createdBy: 'leader_1',
-      createdAt: DateTime.now().millisecondsSinceEpoch - (2 * 3600 * 1000),
+      createdAt: publishedAt?.millisecondsSinceEpoch ??
+          DateTime.now().millisecondsSinceEpoch - (2 * 3600 * 1000),
+      rsvpTimeline: publishedAt == null ? null : BandEvent.stagedRsvpTimeline,
       updatedAt: DateTime.now().millisecondsSinceEpoch,
       requireResponse: true,
       rsvpDeadline: rsvpDeadline,
@@ -256,6 +259,33 @@ void main() {
       now = deadline.add(const Duration(milliseconds: 1));
       await tester.pump(const Duration(milliseconds: 1));
       expect(find.text('Response deadline passed'), findsOneWidget);
+    });
+
+    testWidgets('Staged RSVP countdown and copy follow the publication clock', (tester) async {
+      final published = DateTime.utc(2027, 1, 1);
+      var now = published.add(const Duration(hours: 47, minutes: 59));
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(publishedAt: published),
+        mockFirebase: MockRsvpFirebaseService(),
+        clock: () => now,
+      ));
+      expect(find.text('First reminder in 1m'), findsOneWidget);
+      expect(find.textContaining('ACTION REQUIRED'), findsNothing);
+
+      now = published.add(const Duration(hours: 48));
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.text('ACTION REQUIRED: Please respond within 24 hours.'), findsOneWidget);
+      expect(find.text('RSVP closes in: 36h', findRichText: true), findsOneWidget);
+
+      now = published.add(const Duration(hours: 72, minutes: 17));
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.textContaining('FINAL REMINDER'), findsOneWidget);
+      expect(find.text('RSVP closes in: 11h 43m', findRichText: true), findsOneWidget);
+
+      now = published.add(const Duration(hours: 84));
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.text('Response deadline passed'), findsOneWidget);
+      expect(find.textContaining('FINAL REMINDER'), findsNothing);
     });
 
     testWidgets('Countdown displays the remaining hours and minutes and refreshes',

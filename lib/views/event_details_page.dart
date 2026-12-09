@@ -17,6 +17,7 @@ import 'event_room_chat_screen.dart';
 import 'create_event_page.dart';
 import 'event_results_page.dart';
 import '../utils/date_parser.dart';
+import '../utils/rsvp_deadline_utils.dart';
 import '../utils/band_event_presentation.dart';
 import '../widgets/band_event_overview_card.dart';
 import '../widgets/compact_recipient_details.dart';
@@ -59,6 +60,8 @@ class EventDetailsPage extends StatefulWidget {
   final String eventId;
   final BandEvent initialEvent;
   final bool? isFromNewEvents;
+  final DateTime Function()? clock;
+  final String? notificationNotice;
 
   const EventDetailsPage({
     super.key,
@@ -66,6 +69,8 @@ class EventDetailsPage extends StatefulWidget {
     required this.eventId,
     required this.initialEvent,
     this.isFromNewEvents,
+    this.clock,
+    this.notificationNotice,
   });
 
   @override
@@ -75,6 +80,24 @@ class EventDetailsPage extends StatefulWidget {
 class _EventDetailsPageState extends State<EventDetailsPage> {
   final ScrollController _scrollController = ScrollController();
   BandEvent? _event;
+  Timer? _rsvpCloseTimer;
+
+  DateTime get _now => (widget.clock ?? DateTime.now)();
+
+  bool _rsvpClosed(BandEvent event) =>
+      event.rsvpTimeline == BandEvent.stagedRsvpTimeline &&
+      RsvpDeadlineUtils.hasRsvpDeadlinePassed(event, nowMs: _now.millisecondsSinceEpoch);
+
+  void _scheduleRsvpClose(BandEvent? event) {
+    _rsvpCloseTimer?.cancel();
+    if (event == null || event.rsvpTimeline != BandEvent.stagedRsvpTimeline) return;
+    final deadline = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(event);
+    if (deadline == null) return;
+    final delay = deadline - _now.millisecondsSinceEpoch;
+    if (delay > 0) {
+      _rsvpCloseTimer = Timer(Duration(milliseconds: delay), () => setState(() {}));
+    }
+  }
   bool _eventResolved = false;
   StreamSubscription<BandEvent?>? _eventSubscription;
   String? _bandName;
@@ -160,6 +183,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
   void dispose() {
     _observedAppState?.removeListener(_onSessionChanged);
     _eventSubscription?.cancel();
+    _rsvpCloseTimer?.cancel();
     _scrollController.dispose();
     for (final controller in _draftCommentControllers.values) {
       controller.dispose();
@@ -189,6 +213,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
             }
           }
         });
+        _scheduleRsvpClose(_event);
         if (firstLoad) {
           unawaited(_loadMembersAndProfiles());
           unawaited(_loadOwnBandMusicalRole(appState, uid, selectedBand));
@@ -439,15 +464,17 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
     final startLocal = DateTime.tryParse(_event!.startDateTime)?.toLocal();
     final endLocal = DateTime.tryParse(_event!.endDateTime)?.toLocal() ?? startLocal;
-    final now = DateTime.now();
+    final now = _now;
     final isEventPast = endLocal != null ? endLocal.isBefore(now) : (startLocal != null && startLocal.isBefore(now));
 
-    if (_event!.isLocked || isEventPast) {
+    if (event.isLocked || isEventPast || _rsvpClosed(event)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(_event!.isLocked
               ? "This event is locked and responses can no longer be changed."
-              : "This event has already passed. Responses can no longer be submitted."),
+              : _rsvpClosed(event)
+                  ? 'Response deadline passed'
+                  : 'This event has already passed. Responses can no longer be submitted.'),
           backgroundColor: AppTheme.danger,
         ),
       );
@@ -632,8 +659,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final event = _event!;
     final startLocal = DateTime.tryParse(event.startDateTime)?.toLocal();
     final endLocal = DateTime.tryParse(event.endDateTime)?.toLocal() ?? startLocal;
-    final isEventPast = endLocal != null ? endLocal.isBefore(DateTime.now()) : (startLocal != null && startLocal.isBefore(DateTime.now()));
-    final isRsvpDisabled = event.isLocked || isEventPast;
+    final now = _now;
+    final isEventPast = (endLocal ?? startLocal)?.isBefore(now) ?? false;
+    final rsvpClosed = _rsvpClosed(event);
+    final isRsvpDisabled = event.isLocked || isEventPast || rsvpClosed;
     final isNewEvent = widget.isFromNewEvents ?? (!isEventPast && event.requireResponse && !event.isLocked);
 
     final appState = Provider.of<AppState>(context);
@@ -645,13 +674,14 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final canRequestOwnSubstitute = !_isAdmin && currentUserId != null &&
         _isActiveEventMember &&
         !event.excludedMemberIds.contains(currentUserId) &&
-        !isRsvpDisabled;
+        !event.isLocked && !isEventPast;
 
     final scheduleItems = _buildScheduleItems(event, currentUserId);
     final hasSchedule = event.rehearsals.isNotEmpty;
     final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
     final legacyDetails = hasSchedule ? null : scheduleItems.single;
-    final canReplyToSchedule = event.requireResponse && !isRsvpDisabled;
+    final canReplyToSchedule = event.requireResponse && !isRsvpDisabled &&
+        currentUserId != null && !event.excludedMemberIds.contains(currentUserId);
 
     final needsScheduleResponse = scheduleItems.any((item) =>
         responseIds.contains(item.scheduleItemId) &&
@@ -667,6 +697,16 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
           controller: _scrollController,
           padding: const EdgeInsets.all(20),
           children: [
+            if (widget.notificationNotice case final String notice)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(notice),
+              ),
+            if (rsvpClosed && !event.isLocked)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text('Response deadline passed'),
+              ),
             // Finalized / Locked Banner
             if (event.isLocked) ...[
               Container(
@@ -765,6 +805,14 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
             // Schedule and RSVP
             if (hasSchedule || event.requireResponse) ...[
               if (!hasSchedule) ...[
+                if (rsvpClosed) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _buildSavedStatusBadge(classifyEventResponse(legacyDetails?.status)),
+                  ),
+                  if (legacyDetails?.comment case final String comment when comment.isNotEmpty)
+                    Text(comment),
+                ] else
                 // Single-Event Direct RSVP Controls
                 Builder(builder: (context) {
                   final item = scheduleItems[0];
@@ -1115,7 +1163,10 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      _buildSavedStatusBadge(savedStatusEnum),
+                                      if (canReplyToItem && savedStatusEnum == EventResponseStatus.noAnswer)
+                                        const Text('RSVP needed')
+                                      else
+                                        _buildSavedStatusBadge(savedStatusEnum),
                                       if (canReplyToItem) ...[
                                         const SizedBox(height: 6),
                                         Icon(
