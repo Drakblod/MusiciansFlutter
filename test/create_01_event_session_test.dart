@@ -542,7 +542,7 @@ void main() {
       final options = tester.widget<DropdownButton<int>>(
         find.byType(DropdownButton<int>),
       ).items!;
-      expect(options.map((item) => item.value), [-1, 48, 24, 12, 0]);
+      expect(options.map((item) => item.value), [-1, 2880, 1440, 720, 120, 60, 30, 15, 0]);
       expect((options.first.child as Text).data, 'Set your own time');
       expect((options.last.child as Text).data, 'No automatic reminder');
 
@@ -612,6 +612,71 @@ void main() {
       expect(saved.rsvpDeadline, isNotNull);
       final expectedDeadlineApprox = beforePublish + (36 * 3600 * 1000);
       expect((saved.rsvpDeadline! - expectedDeadlineApprox).abs() < 5000, isTrue);
+    });
+
+    for (final (label, minutes) in [('2 hours', 120), ('1 hour', 60), ('30 minutes', 30), ('15 minutes', 15)]) {
+      testWidgets('RSVP preset $label saves its exact response deadline', (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final appState = MockAppStateForCreate01Test();
+        await tester.pumpWidget(createTestWrapper(
+          appState: appState,
+          child: const CreateEventPage(bandId: 'band_1'),
+        ));
+        await pumpUiTransitions(tester);
+        await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Short RSVP test');
+        await addBandEventScheduleItem(tester, 'Berlin');
+        final dropdown = find.byType(DropdownButtonFormField<int>);
+        await tester.ensureVisible(dropdown);
+        await tester.tap(dropdown);
+        await pumpUiTransitions(tester);
+        await tester.tap(find.text(label).last);
+        await pumpUiTransitions(tester);
+        final publish = find.text('Publish Event');
+        await tester.ensureVisible(publish);
+        await tester.tap(publish);
+        await pumpUiTransitions(tester);
+
+        final saved = appState.mockFirebase.savedBandEvents.single;
+        expect(saved.rsvpDeadline, saved.createdAt! + Duration(minutes: minutes).inMilliseconds);
+        expect(saved.reminderIntervalHours, minutes % 60 == 0 ? minutes ~/ 60 : null);
+      });
+    }
+
+    testWidgets('Editing a minute-precision event preserves its saved deadline', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final appState = MockAppStateForCreate01Test();
+      final publishedAt = DateTime.now().subtract(const Duration(minutes: 5));
+      final deadline = publishedAt.add(const Duration(minutes: 15)).millisecondsSinceEpoch;
+      final futureDate = publishedAt.add(const Duration(days: 3)).toIso8601String();
+      final existing = BandEvent.fromJson({
+        'title': 'Short RSVP test', 'eventType': 'Concert',
+        'createdAt': publishedAt.millisecondsSinceEpoch,
+        'startDateTime': futureDate, 'endDateTime': futureDate,
+        'requireResponse': true, 'rsvpDeadline': deadline,
+        'rehearsals': [{'id': 'show', 'date': futureDate, 'startTime': '19:00', 'endTime': '21:00'}],
+      }, 'short-rsvp');
+      await tester.pumpWidget(createTestWrapper(
+        appState: appState,
+        child: CreateEventPage(bandId: 'band_1', existingEvent: existing),
+      ));
+      await pumpUiTransitions(tester);
+      expect(find.textContaining('Keep saved deadline'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Updated title');
+      final publish = find.text('Publish Event');
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await pumpUiTransitions(tester);
+
+      final saved = appState.mockFirebase.savedBandEvents.single;
+      expect(saved.title, 'Updated title');
+      expect(saved.rsvpDeadline, deadline);
+      expect(saved.reminderIntervalHours, isNull);
     });
 
     testWidgets('RSVP preset option: predefined 48 hours', (WidgetTester tester) async {

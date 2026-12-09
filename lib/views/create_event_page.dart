@@ -54,6 +54,18 @@ class CreateEventPage extends StatefulWidget {
   State<CreateEventPage> createState() => _CreateEventPageState();
 }
 class _CreateEventPageState extends State<CreateEventPage> {
+  static const _customHours = -1;
+  static const _keepSavedDeadline = -2;
+  static const _responsePresets = <int, String>{
+    48 * 60: '48 hours (From event is published)',
+    24 * 60: '24 hours (From event is published)',
+    12 * 60: '12 hours (From event is published)',
+    120: '2 hours',
+    60: '1 hour',
+    30: '30 minutes',
+    15: '15 minutes',
+  };
+
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
@@ -72,7 +84,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
   TimeOfDay _endTime = const TimeOfDay(hour: 21, minute: 0);
   bool _requireResponse = true;
   bool _createEventRoom = true;
-  int _reminderIntervalHours = 48;
+  int _responseWindowMinutes = 48 * 60;
   bool _isCustomReminderHours = false;
   bool _isSaving = false;
   bool _isLoadingRole = true;
@@ -91,6 +103,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
           : null);
 
   bool get _showsLegacyEventFields => _originalEvent?.rehearsals.isEmpty == true;
+
+  int? get _savedTimestampDeadline {
+    final event = _originalEvent;
+    final deadline = event?.rsvpDeadline;
+    return event?.reminderIntervalHours == null && deadline != null && deadline > 0
+        ? deadline
+        : null;
+  }
   @override
   void initState() {
     super.initState();
@@ -127,27 +147,16 @@ class _CreateEventPageState extends State<CreateEventPage> {
           status: LocationResolutionStatus.resolved,
         );
       }
-      // Existing event RSVP compatibility
       final existingInterval = existing.reminderIntervalHours;
-      if (existingInterval == 0) {
-        // An explicit 0 disables automatic reminders.
-        _isCustomReminderHours = false;
-        _reminderIntervalHours = 0;
-        _customReminderController.text = '';
-      } else if (existingInterval == 48 || existingInterval == 24 || existingInterval == 12) {
-        _isCustomReminderHours = false;
-        _reminderIntervalHours = existingInterval!;
-        _customReminderController.text = '';
-      } else if (existingInterval != null && existingInterval > 0) {
-        // Other positive integer (e.g. 36) -> Custom mode
-        _isCustomReminderHours = true;
-        _reminderIntervalHours = existingInterval;
-        _customReminderController.text = '$existingInterval';
-      } else {
-        // null or missing key -> Verified historical default fallback (48 hours)
-        _isCustomReminderHours = false;
-        _reminderIntervalHours = 48;
-        _customReminderController.text = '';
+      if (existingInterval != null && existingInterval >= 0) {
+        _responseWindowMinutes = existingInterval * 60;
+        _isCustomReminderHours = existingInterval > 0 &&
+            !_responsePresets.containsKey(_responseWindowMinutes);
+        if (_isCustomReminderHours) {
+          _customReminderController.text = '$existingInterval';
+        }
+      } else if (_savedTimestampDeadline != null) {
+        _responseWindowMinutes = _keepSavedDeadline;
       }
       final startLocal = DateTime.tryParse(existing.startDateTime)?.toLocal() ?? DateTime.now();
       final endLocal = DateTime.tryParse(existing.endDateTime)?.toLocal() ?? startLocal;
@@ -1256,7 +1265,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         if (parsed == null || parsed <= 0) {
           return;
         }
-        _reminderIntervalHours = parsed;
+        _responseWindowMinutes = parsed * 60;
       }
       _updateDateRangeFromRehearsals();
       final start = DateTime(
@@ -1288,8 +1297,19 @@ class _CreateEventPageState extends State<CreateEventPage> {
       final now = DateTime.now().millisecondsSinceEpoch;
       // The server may have completed the write even if the reply was lost.
       final publishedAt = original == null ? (_newEventPublishStartedAt ??= now) : now;
-      final int? rsvpDeadline = (_requireResponse && _reminderIntervalHours > 0)
-          ? publishedAt + (_reminderIntervalHours * 3600 * 1000)
+      final originalPublishedAt = original?.createdAt ?? 0;
+      final responseWindowStart = originalPublishedAt > 0 ? originalPublishedAt : publishedAt;
+      final int? rsvpDeadline = switch (_responseWindowMinutes) {
+        _ when !_requireResponse => null,
+        _keepSavedDeadline => _savedTimestampDeadline,
+        > 0 => responseWindowStart + Duration(minutes: _responseWindowMinutes).inMilliseconds,
+        _ => null,
+      };
+      // The persisted timestamp already supports minute precision. A legacy
+      // whole-hour interval would override it in both deadline readers.
+      final reminderIntervalHours = _responseWindowMinutes >= 0 &&
+              _responseWindowMinutes % 60 == 0
+          ? _responseWindowMinutes ~/ 60
           : null;
       final nowMs = publishedAt;
       final creatorId = appState.currentUserId ?? '';
@@ -1384,7 +1404,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         updatedAt: publishedAt,
         requireResponse: _requireResponse,
         rsvpDeadline: rsvpDeadline,
-        reminderIntervalHours: _reminderIntervalHours,
+        reminderIntervalHours: reminderIntervalHours,
         responses: widget.existingEvent?.responses ??
             (widget.existingGroupEvents != null && widget.existingGroupEvents!.isNotEmpty
                 ? widget.existingGroupEvents!.first.responses
@@ -1844,7 +1864,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                           ),
                           const SizedBox(height: 6),
                           DropdownButtonFormField<int>(
-                            value: _isCustomReminderHours ? -1 : _reminderIntervalHours,
+                            value: _isCustomReminderHours ? _customHours : _responseWindowMinutes,
                             isExpanded: true,
                             dropdownColor: const Color(0xFF16132D),
                             style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
@@ -1852,21 +1872,28 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                               border: OutlineInputBorder(),
                             ),
-                            items: const [
-                              DropdownMenuItem(value: -1, child: Text('Set your own time', overflow: TextOverflow.ellipsis)),
-                              DropdownMenuItem(value: 48, child: Text('48 hours (From event is published)', overflow: TextOverflow.ellipsis)),
-                              DropdownMenuItem(value: 24, child: Text('24 hours (From event is published)', overflow: TextOverflow.ellipsis)),
-                              DropdownMenuItem(value: 12, child: Text('12 hours (From event is published)', overflow: TextOverflow.ellipsis)),
-                              DropdownMenuItem(value: 0, child: Text('No automatic reminder', overflow: TextOverflow.ellipsis)),
+                            items: [
+                              const DropdownMenuItem(value: _customHours, child: Text('Set your own time', overflow: TextOverflow.ellipsis)),
+                              if (_savedTimestampDeadline case final int deadline)
+                                DropdownMenuItem(
+                                  value: _keepSavedDeadline,
+                                  child: Text(
+                                    'Keep saved deadline (${DateFormat('d MMM, HH:mm').format(DateTime.fromMillisecondsSinceEpoch(deadline))})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              for (final preset in _responsePresets.entries)
+                                DropdownMenuItem(value: preset.key, child: Text(preset.value, overflow: TextOverflow.ellipsis)),
+                              const DropdownMenuItem(value: 0, child: Text('No automatic reminder', overflow: TextOverflow.ellipsis)),
                             ],
                             onChanged: (val) {
                               if (val != null) {
                                 setState(() {
-                                  if (val == -1) {
+                                  if (val == _customHours) {
                                     _isCustomReminderHours = true;
                                   } else {
                                     _isCustomReminderHours = false;
-                                    _reminderIntervalHours = val;
+                                    _responseWindowMinutes = val;
                                   }
                                 });
                               }
@@ -1901,14 +1928,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                 final parsed = int.tryParse(val.trim());
                                 if (parsed != null && parsed > 0) {
                                   setState(() {
-                                    _reminderIntervalHours = parsed;
+                                    _responseWindowMinutes = parsed * 60;
                                   });
                                 }
                               },
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Initial response window will be $_reminderIntervalHours hours from when event is published.',
+                              'Initial response window will be ${_responseWindowMinutes ~/ 60} hours from when event is published.',
                               style: GoogleFonts.inter(fontSize: 11, color: AppTheme.primaryAccent),
                             ),
                           ],

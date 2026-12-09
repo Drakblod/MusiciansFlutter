@@ -279,6 +279,29 @@ void main() {
       expect(find.textContaining('1h 31m', findRichText: true), findsOneWidget);
     });
 
+    testWidgets('Countdown steps from one hour through 30 and 15 minutes', (tester) async {
+      final deadline = DateTime.utc(2026, 9, 18, 12);
+      var now = deadline.subtract(const Duration(hours: 1));
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(rsvpDeadline: deadline.millisecondsSinceEpoch),
+        mockFirebase: MockRsvpFirebaseService(),
+        clock: () => now,
+      ));
+      Finder remaining(String value) => find.text(
+        'Time left for your answer: $value', findRichText: true,
+      );
+      expect(remaining('1h'), findsOneWidget);
+      now = deadline.subtract(const Duration(minutes: 30));
+      await tester.pump(const Duration(minutes: 30));
+      expect(remaining('30m'), findsOneWidget);
+      now = deadline.subtract(const Duration(minutes: 15));
+      await tester.pump(const Duration(minutes: 15));
+      expect(remaining('15m'), findsOneWidget);
+      now = deadline;
+      await tester.pump(const Duration(minutes: 15));
+      expect(find.text('Response deadline passed'), findsOneWidget);
+    });
+
     testWidgets('1. Renders initial prompt with title, options, and MUSICIANS header', (tester) async {
       final mockFb = MockRsvpFirebaseService();
       final event = createTestEvent();
