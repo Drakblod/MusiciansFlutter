@@ -5,6 +5,11 @@ const text = (record, upper, lower) => (record?.[upper] ?? record?.[lower] ?? ''
 const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
 const sweden = /^(sweden|sverige|se)$/i;
 
+const publicationLocalities = new Map([
+  // Approximate point for the Lidingö urban area (Wikidata Q54349).
+  ['lidingö', { lat: 59.3642, lng: 18.1310, name: 'Lidingö' }],
+]);
+
 function parseLocality(label) {
   const [city = '', country = ''] = label.split(',').map(part => part.trim())
     .filter(part => part && !/^\d{3}\s?\d{2}$/u.test(part));
@@ -25,8 +30,8 @@ function addressLocality(address) {
 
 function knownCentroid(city, country, knownCity) {
   if (!city || (country && !sweden.test(country))) return null;
-  const point = knownCity(city);
   const label = normalize(city);
+  const point = publicationLocalities.get(label) ?? knownCity(city);
   if (!point || (label !== normalize(point.name) && !(label === 'gothenburg' && point.name === 'Göteborg'))) {
     return null;
   }

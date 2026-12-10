@@ -561,6 +561,25 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
           [city.lat, city.lng, 'city']);
         await assertFails(outsider.ref(privatePath).get());
 
+        const lidingo = 'Askrikevägen 2, Lidingö';
+        const lidingoWithPostcode = 'Askrikevägen 2, 181 28 Lidingö, Sverige';
+        await call('lidingo_list', [slot('lidingo_list', lidingo, { showOnMapView: false })], { bandId });
+        const listOnly = await publicRow('lidingo_list');
+        assert.strictEqual(listOnly.location, lidingo);
+        assert.strictEqual(listOnly.showOnMapView, false);
+        assert.strictEqual(listOnly.latitude, undefined);
+
+        await call('lidingo_pins', [slot('lidingo_sub', lidingo),
+          slot('lidingo_other', lidingoWithPostcode, { RequestType: 'Other' })], { bandId });
+        for (const [id, label] of [['lidingo_sub', lidingo], ['lidingo_other', lidingoWithPostcode]]) {
+          const row = await publicRow(id);
+          assert.strictEqual(row.location, label);
+          assert.strictEqual(row.city, 'Lidingö');
+          assert.strictEqual(row.showOnMapView, true);
+          assert.deepStrictEqual(pointOf(row), [59.3642, 18.1310, 'city']);
+          assert.strictEqual((await canonical(id).get()).val().Location, label);
+        }
+
         await call('linked', [slot('linked', 'Torggatan 14')], { bandId, eventId: 'linked' });
         const linked = await publicRow('linked');
         assert.strictEqual(linked.location, 'Torggatan 14');
