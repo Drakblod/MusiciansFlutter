@@ -20,6 +20,7 @@ const eventReadModels = require('./event_read_models');
 const eventMutations = require('./event_mutations');
 const selfEventSubstitute = require('./self_event_substitute');
 const userSafety = require('./user_safety');
+const accountDeletion = require('./account_deletion');
 exports.userSafety = onCall({ region: 'europe-west1' }, request => userSafety.handler(admin, request));
 const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
 const { resolvePublicationLocation } = require('./sub_request_publication_location');
@@ -162,47 +163,49 @@ exports.commitUserCity = onCall({
     throw new HttpsError('invalid-argument','Invalid city confirmation.');
   }
   await userSafety.assertActive(db, uid);
-  const edits=profileEdits(profile);
-  userSafety.filterFields(profile, ['DisplayName','Nickname','About','CollabBio','History','Projects',
-    'Contact','MainInstrument','AudioSnippetTitle','Level','UserType','Instruments','Genres','Styles','CollabRoles']);
-  if (profile?.ProfilePictureUrl || profile?.AudioSnippetUrl) {
-    const current = (await db.ref('users/' + uid + '/info').get()).val();
-    await Promise.all([
-      userSafety.requireReviewedUpload(db, uid, profile.ProfilePictureUrl, 'profilePicture', current?.ProfilePictureUrl),
-      userSafety.requireReviewedUpload(db, uid, profile.AudioSnippetUrl, 'profileAudio', current?.AudioSnippetUrl),
-    ]);
-  }
-  const receipt=clear?null:await cityGate.consumeGrant(db,uid,'profile',uid,
-    data.nonce,data.operationId,data.location);
-  const operationId=clear?`clear_${crypto.randomBytes(12).toString('hex')}`:data.operationId;
-  const startedAt=receipt?.consumedAt??Date.now();
-  // Keep profile fields, compatibility mirrors and the verified city in one write.
-  const committed=await db.ref(`users/${uid}`).transaction(current=>{
-    if(current!=null&&(typeof current!=='object'||Array.isArray(current)))return;
-    current ||= {};
-    if(current.info!=null&&(typeof current.info!=='object'||Array.isArray(current.info)))return;
-    const info=current.info ||= {};
-    if(info.CityOperationId===operationId)return current;
-    if((info.CityUpdatedAt||0)>startedAt)return;
-    for(const [key,value] of edits) {
-      info[key]=value;
-      if(profileMirrors.has(key))current[key]=value;
+  return accountDeletion.withContentWrite(db, uid, async () => {
+    const edits=profileEdits(profile);
+    userSafety.filterFields(profile, ['DisplayName','Nickname','About','CollabBio','History','Projects',
+      'Contact','MainInstrument','AudioSnippetTitle','Level','UserType','Instruments','Genres','Styles','CollabRoles']);
+    if (profile?.ProfilePictureUrl || profile?.AudioSnippetUrl) {
+      const current = (await db.ref('users/' + uid + '/info').get()).val();
+      await Promise.all([
+        userSafety.requireReviewedUpload(db, uid, profile.ProfilePictureUrl, 'profilePicture', current?.ProfilePictureUrl),
+        userSafety.requireReviewedUpload(db, uid, profile.AudioSnippetUrl, 'profileAudio', current?.AudioSnippetUrl),
+      ]);
     }
-    const hasSnippet = typeof info.AudioSnippetUrl === 'string' && info.AudioSnippetUrl.trim();
-    if (Object.hasOwn(profile || {}, 'AudioSnippetTitle') && info.AudioSnippetTitle && !hasSnippet) return;
-    if (Object.hasOwn(profile || {}, 'AudioSnippetUrl') && !hasSnippet) {
-      delete info.AudioSnippetTitle;
-    }
-    Object.assign(info,{
-      Location:clear?null:`${receipt.location.city}, ${receipt.location.country}`,
-      PublicLocation:receipt?.location??null,
-      LocationCleared:clear,CityOperationId:operationId,CityUpdatedAt:Date.now(),
-    });
-    return current;
-  },undefined,false);
-  if(!committed.committed)
-    throw new HttpsError('failed-precondition','Profile could not be saved.');
-  return {success:true};
+    const receipt=clear?null:await cityGate.consumeGrant(db,uid,'profile',uid,
+      data.nonce,data.operationId,data.location);
+    const operationId=clear?`clear_${crypto.randomBytes(12).toString('hex')}`:data.operationId;
+    const startedAt=receipt?.consumedAt??Date.now();
+    // Keep profile fields, compatibility mirrors and the verified city in one write.
+    const committed=await db.ref(`users/${uid}`).transaction(current=>{
+      if(current!=null&&(typeof current!=='object'||Array.isArray(current)))return;
+      current ||= {};
+      if(current.info!=null&&(typeof current.info!=='object'||Array.isArray(current.info)))return;
+      const info=current.info ||= {};
+      if(info.CityOperationId===operationId)return current;
+      if((info.CityUpdatedAt||0)>startedAt)return;
+      for(const [key,value] of edits) {
+        info[key]=value;
+        if(profileMirrors.has(key))current[key]=value;
+      }
+      const hasSnippet = typeof info.AudioSnippetUrl === 'string' && info.AudioSnippetUrl.trim();
+      if (Object.hasOwn(profile || {}, 'AudioSnippetTitle') && info.AudioSnippetTitle && !hasSnippet) return;
+      if (Object.hasOwn(profile || {}, 'AudioSnippetUrl') && !hasSnippet) {
+        delete info.AudioSnippetTitle;
+      }
+      Object.assign(info,{
+        Location:clear?null:`${receipt.location.city}, ${receipt.location.country}`,
+        PublicLocation:receipt?.location??null,
+        LocationCleared:clear,CityOperationId:operationId,CityUpdatedAt:Date.now(),
+      });
+      return current;
+    },undefined,false);
+    if(!committed.committed)
+      throw new HttpsError('failed-precondition','Profile could not be saved.');
+    return {success:true};
+  });
 });
 exports.cleanupCityVerificationState = onSchedule({schedule:'every 30 minutes',
   region:'europe-west1'},()=>cityGate.cleanup(admin.database()));
@@ -577,33 +580,13 @@ exports.onPublicEventWritten = functions.region(databaseTriggerRegion).runWith({
   maxInstances: 3000,
 }).database
   .ref('/PublicEvents/{eventId}')
-  .onWrite(async (change, context) => {
+  .onWrite(async (_change, context) => {
     const eventId = context.params.eventId;
     const db = admin.database();
-    const sourceKey = `public:${eventId}`;
-
     try {
-      const prevIndexSnap = await db.ref(`/mapEventProjectionIndex/${sourceKey}`).once('value');
-      const prevIndex = prevIndexSnap.val() || null;
-
-      const eventData = change.after.exists() ? change.after.val() : null;
-      const organizerName = eventData ? (eventData.organizerName || '') : '';
-
-      const { updates } = calculateReconciliationDiff({
-        source: 'public_calendar',
-        eventId,
-        bandId: null,
-        bandName: organizerName,
-        bandData: null,
-        eventData,
-        prevIndex,
-      });
-
-      if (Object.keys(updates).length > 0) {
-        await db.ref().update(updates);
-      }
+      await require('./event_projection').reconcilePublicCalendarEvent(db, eventId);
     } catch (err) {
-      console.error(`[onPublicEventWritten] Error reconciling public event projections for ${sourceKey}: ${err.message}`);
+      console.error('[onPublicEventWritten] Error reconciling public event projection:', err.message);
     }
     return null;
   });
@@ -4234,7 +4217,7 @@ exports.onBandFileUploaded = functions.region(databaseTriggerRegion).database
   });
 
 /**
- * Permanently deletes the caller's user account and all associated data.
+ * Deletes the caller's account and their individually owned content.
  * If the user is the leader of a band:
  *   - If other members exist, leadership is automatically transferred to an Admin or next member.
  *   - If no other members exist, the orphaned band is deleted.
@@ -4261,7 +4244,9 @@ exports.deleteUserAccount = onCall({ region: 'europe-west1' }, async (request) =
       await membershipAuthority.mutate(db,callerUid,{action:'departAccount',bandId,operationId:'delete_account'});
     }
 
-    // 2. Clean up user's sub-requests
+    await accountDeletion.closeContentWrites(db, callerUid);
+
+    // Clean up personal requests and their discovery copies.
     const subRequestsSnap = await db.ref('/SubRequests').once('value');
     if (subRequestsSnap.exists() && subRequestsSnap.val()) {
       const allSubRequests = subRequestsSnap.val();
@@ -4278,6 +4263,15 @@ exports.deleteUserAccount = onCall({ region: 'europe-west1' }, async (request) =
             if ((await db.ref(`Bands/${owningBand}`).get()).exists()) continue;
           }
           subUpdates[`/SubRequests/${subId}`] = null;
+          subUpdates[`/publicSubRequests/${subId}`] = null;
+          subUpdates[`/publicMapPinFeed/${subId}`] = null;
+          const audience = (await db.ref(`subRequestAudience/${subId}`).get()).val() || {};
+          const targets = item.TargetUserIds ?? item.targetUserIds;
+          const recipients = new Set([...Object.keys(audience), ...(Array.isArray(targets) ? targets : [])]);
+          for (const recipient of recipients) {
+            if (!eventReadModels.key(recipient)) continue;
+            subUpdates[`/userSubRequestFeed/${recipient}/${subId}`] = null;
+          }
           subUpdates[`/subRequestAudience/${subId}`] = null;
         }
       }
@@ -4322,8 +4316,7 @@ exports.deleteUserAccount = onCall({ region: 'europe-west1' }, async (request) =
     // Revoke V2 token ownership before deleting the private notification data.
     await notificationDelivery.revokeAccount(db, callerUid);
 
-    // 4. Clean up user-specific nodes
-    const rootUpdates = {};
+    const rootUpdates = await accountDeletion.cleanupOwnedContent(db, admin.storage().bucket(), callerUid);
     rootUpdates[`/users/${callerUid}`] = null;
     rootUpdates[`/userBandMembershipIndex/${callerUid}`] = null;
     for (const path of [notificationDelivery.feedPath, notificationDelivery.routesPath, notificationDelivery.signalPath]) {
@@ -4345,7 +4338,7 @@ exports.deleteUserAccount = onCall({ region: 'europe-west1' }, async (request) =
   } catch (err) {
     if (err instanceof HttpsError) throw err;
     console.error(`Error deleting user account for ${callerUid}:`, err);
-    throw new HttpsError('internal', `Failed to delete user account: ${err.message}`);
+    throw new HttpsError('internal', 'Account deletion could not be completed. Please try again.');
   }
 });
 

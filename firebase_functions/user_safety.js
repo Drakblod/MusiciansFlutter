@@ -5,6 +5,7 @@ const {HttpsError} = require('firebase-functions/v2/https');
 const {key, manualInvite, memberEvent} = require('./event_read_models');
 const {currentMember, authorizedEvent} = require('./notification_access');
 const authority = require('./membership_authority');
+const {withContentWrite} = require('./account_deletion');
 
 // This small denylist is a first-line filter. Reports and human review handle
 // meaning, obfuscation and languages outside the list.
@@ -382,6 +383,16 @@ async function review(admin, db, uid, input) {
     throw badInput();
   }
   const ref = db.ref('moderationReports/' + input.reportId);
+  const candidate = (await ref.get()).val();
+  const apply = () => applyReview(admin, db, uid, input, ref);
+  const personalHide = input.decision === 'hide' &&
+    ['profile', 'listing', 'public_event'].includes(candidate?.kind);
+  return (candidate?.type === 'media' || personalHide) && candidate.ownerId
+    ? withContentWrite(db, candidate.ownerId, apply)
+    : apply();
+}
+
+async function applyReview(admin, db, uid, input, ref) {
   const lock = await ref.transaction(current => current == null ? current : current.status === 'pending' ?
     {...current, status: 'reviewing', reviewedBy: uid} : undefined);
   if (!lock.committed || !lock.snapshot.exists()) throw unavailable();

@@ -7,6 +7,7 @@ const {HttpsError} = require('firebase-functions/v2/https');
 const authority = require('./membership_authority');
 const {validMember} = require('./band_membership_index');
 const {assertActive, filterText, mediaKinds} = require('./user_safety');
+const {withContentWrite} = require('./account_deletion');
 
 const publicKind = kind => ['profilePicture', 'profileAudio', 'listingImage', 'eventImage'].includes(kind);
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -258,42 +259,44 @@ function handler(admin) {
         return;
       }
       if (!uid) denied();
-      if (request.method === 'POST' && action === 'begin') {
-        response.json(await begin(db, uid, request.body));
-      } else if (request.method === 'PUT' && action === 'part') {
-        await part(db, bucket, uid, id, Number(request.query.index), request.rawBody);
-        response.json({success:true});
-      } else if (request.method === 'POST' && action === 'finish') {
-        response.json(await finish(db, bucket, uid, id));
-      } else if (request.method === 'POST' && action === 'register-band-file') {
-        if (!objectId(id)) denied();
-        const record = (await db.ref('storageMediaObjects/' + id).get()).val();
-        if (record?.kind !== 'band' || record.ownerId !== uid || record.bandId !== request.body?.bandId) denied();
-        await authorize(db, uid, record, 'write');
-        const category = request.body?.category;
-        if (typeof category !== 'string' || category.length > 100) denied();
-        filterText(category);
-        if (record.state === 'ready' && record.category === category) {
-          response.json({success:true});
-          return;
+      const result = await withContentWrite(db, uid, async () => {
+        if (request.method === 'POST' && action === 'begin') {
+          return begin(db, uid, request.body);
+        } else if (request.method === 'PUT' && action === 'part') {
+          await part(db, bucket, uid, id, Number(request.query.index), request.rawBody);
+          return {success:true};
+        } else if (request.method === 'POST' && action === 'finish') {
+          return finish(db, bucket, uid, id);
+        } else if (request.method === 'POST' && action === 'register-band-file') {
+          if (!objectId(id)) denied();
+          const record = (await db.ref('storageMediaObjects/' + id).get()).val();
+          if (record?.kind !== 'band' || record.ownerId !== uid || record.bandId !== request.body?.bandId) denied();
+          await authorize(db, uid, record, 'write');
+          const category = request.body?.category;
+          if (typeof category !== 'string' || category.length > 100) denied();
+          filterText(category);
+          if (record.state === 'ready' && record.category === category) {
+            return {success:true};
+          }
+          if (record.state !== 'pending') denied();
+          await db.ref('storageMediaObjects/' + id + '/category').set(category);
+          await db.ref('moderationReports/media_' + id).transaction(current => current || mediaReview(id, record));
+          return {success:true};
+        } else if (request.method === 'DELETE' && objectId(id)) {
+          const record = (await db.ref(`storageMediaObjects/${id}`).get()).val();
+          if (request.query.bandId != null && record?.bandId !== request.query.bandId) denied();
+          await authorize(db, uid, record, 'delete');
+          await db.ref(`storageMediaObjects/${id}/state`).set('deleting');
+          await bucket.file(record.path).delete({ignoreNotFound:true});
+          const updates = {[`storageMediaObjects/${id}`]:null};
+          if (record.kind === 'band') updates[`files/${record.bandId}/${id}`] = null;
+          await db.ref().update(updates);
+          return {success:true};
         }
-        if (record.state !== 'pending') denied();
-        await db.ref('storageMediaObjects/' + id + '/category').set(category);
-        await db.ref('moderationReports/media_' + id).transaction(current => current || mediaReview(id, record));
-        response.json({success:true});
-      } else if (request.method === 'DELETE' && objectId(id)) {
-        const record = (await db.ref(`storageMediaObjects/${id}`).get()).val();
-        if (request.query.bandId != null && record?.bandId !== request.query.bandId) denied();
-        await authorize(db, uid, record, 'delete');
-        await db.ref(`storageMediaObjects/${id}/state`).set('deleting');
-        await bucket.file(record.path).delete({ignoreNotFound:true});
-        const updates = {[`storageMediaObjects/${id}`]:null};
-        if (record.kind === 'band') updates[`files/${record.bandId}/${id}`] = null;
-        await db.ref().update(updates);
-        response.json({success:true});
-      } else {
-        response.status(400).json({error:'Invalid media request.'});
-      }
+        return null;
+      });
+      if (result === null) response.status(400).json({error:'Invalid media request.'});
+      else response.json(result);
     } catch (error) {
       if (response.headersSent) { response.destroy(); return; }
       const status = error?.code === 'invalid-argument' ? 400 :

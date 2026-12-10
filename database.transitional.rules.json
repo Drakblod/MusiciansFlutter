@@ -68,6 +68,7 @@
       ".read": false,
       "$userId": {
         ".write": false,
+        ".validate": "!root.child('accountContentState').child($userId).child('deleting').exists()",
         "Favorites": {
           ".read": "auth != null && auth.uid == $userId",
           ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
@@ -238,7 +239,7 @@
           ".read": "auth != null && auth.uid == $userId"
         },
         "PublicEvents": {
-          ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+          ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true && !root.child('accountContentState').child(auth.uid).child('deleting').exists()",
           ".read": "auth != null && auth.uid == $userId",
           "$eventId": {
             "title": {
@@ -706,8 +707,9 @@
     },
     "marketplaceListings": {
       ".read": "auth != null",
+      ".indexOn": ["userId", "UserId"],
       "$listingId": {
-        ".write": "(auth != null && ((!data.exists() && newData.child('userId').val() == auth.uid) || (data.child('userId').val() == auth.uid && (!newData.exists() || newData.child('userId').val() == auth.uid)))) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+        ".write": "(auth != null && ((!data.exists() && newData.child('userId').val() == auth.uid) || (data.child('userId').val() == auth.uid && (!newData.exists() || newData.child('userId').val() == auth.uid)))) && root.child('moderationSuspensions').child(auth.uid).val() != true && !root.child('accountContentState').child(auth.uid).child('deleting').exists()",
         "title": {
           ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
         },
@@ -751,7 +753,7 @@
         "eventType"
       ],
       "$eventId": {
-        ".write": "(auth != null && ((!data.exists() && newData.child('createdBy').val() == auth.uid) || (data.child('createdBy').val() == auth.uid && (!newData.exists() || newData.child('createdBy').val() == auth.uid)))) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+        ".write": "(auth != null && ((!data.exists() && newData.child('createdBy').val() == auth.uid) || (data.child('createdBy').val() == auth.uid && (!newData.exists() || newData.child('createdBy').val() == auth.uid)))) && root.child('moderationSuspensions').child(auth.uid).val() != true && !root.child('accountContentState').child(auth.uid).child('deleting').exists()",
         "title": {
           ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
         },
@@ -955,6 +957,20 @@
       "$broadcastId": {
         ".write": false
       }
+    },
+    "accountContentState": {
+      ".read": false,
+      ".write": false
+    },
+    "storageMediaObjects": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": "ownerId"
+    },
+    "storageUploadSessions": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": "ownerId"
     },
     "moderationReports": {
       ".read": false,

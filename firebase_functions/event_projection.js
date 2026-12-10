@@ -1,3 +1,5 @@
+const {isDeepStrictEqual} = require('node:util');
+
 /**
  * MAP-VIEW-FEED-02: Centralized Event-to-Map Projection Builder.
  * Shared by Cloud Function triggers, backfill scripts, and tests.
@@ -477,7 +479,30 @@ function calculateReconciliationDiff({
   };
 }
 
+
+// Use the current source, not a delayed trigger snapshot. Recheck after
+// writing to repair a projection that raced with deletion or an edit.
+async function reconcilePublicCalendarEvent(db, eventId) {
+  const source = db.ref('PublicEvents/' + eventId);
+  const index = db.ref('mapEventProjectionIndex/public:' + eventId);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const [current, previous] = await Promise.all([source.get(), index.get()]);
+    const eventData = current.val();
+    const {updates} = calculateReconciliationDiff({
+      source: 'public_calendar',
+      eventId,
+      bandName: eventData?.organizerName || '',
+      eventData,
+      prevIndex: previous.val(),
+    });
+    if (!current.exists()) updates['/publicMapEventFeed/event:public:' + eventId] = null;
+    await db.ref().update(updates);
+    if (isDeepStrictEqual(eventData, (await source.get()).val())) return;
+  }
+}
+
 module.exports = {
+  reconcilePublicCalendarEvent,
   isValidCoordinate,
   buildMapItemId,
   buildProjectionIndexKey,

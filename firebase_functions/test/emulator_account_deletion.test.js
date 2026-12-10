@@ -1,0 +1,233 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const admin = require('firebase-admin');
+const {initializeTestEnvironment, assertFails} = require('@firebase/rules-unit-testing');
+const {initializeApp, deleteApp} = require('firebase/app');
+const {getAuth, connectAuthEmulator, signInWithCustomToken} = require('firebase/auth');
+const {getFunctions, connectFunctionsEmulator, httpsCallable} = require('firebase/functions');
+const {getDatabase, connectDatabaseEmulator, ref, get, set} = require('firebase/database');
+const {withContentWrite} = require('../account_deletion');
+const {reconcilePublicCalendarEvent} = require('../event_projection');
+
+const projectId = 'demo-musicians-test';
+const bucketName = projectId + '.appspot.com';
+const bytes = Buffer.from('synthetic media for account deletion');
+
+for (const rules of ['database.rules.json', 'database.transitional.rules.json']) {
+  describe('Account content deletion with ' + rules, function () {
+    this.timeout(120000);
+    const tag = rules.includes('transitional') ? 'transitional' : 'canonical';
+    const owner = 'account_cleanup_' + tag;
+    const viewer = 'account_cleanup_viewer_' + tag;
+    const band = 'cleanup_band_' + tag;
+    const listing = 'cleanup_listing_' + tag;
+    const event = 'cleanup_event_' + tag;
+    const request = 'cleanup_request_' + tag;
+    let app, db, bucket, env, a, b;
+    const clients = [];
+    const read = async key => (await db.ref(key).get()).val();
+    const publicRead = async (client, key) => (await get(ref(client.db, key))).val();
+
+    async function client(uid) {
+      await app.auth().createUser({uid});
+      if (uid === viewer) await app.auth().setCustomUserClaims(uid,{ugcModerator:true});
+      const sdk = initializeApp({projectId,apiKey:'emulator-only'},uid);
+      clients.push(sdk);
+      const auth = getAuth(sdk);
+      connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+      const {user} = await signInWithCustomToken(auth,await app.auth().createCustomToken(uid));
+      const functions = getFunctions(sdk,'europe-west1');
+      connectFunctionsEmulator(functions,'127.0.0.1',5001);
+      const database = getDatabase(sdk,'https://' + projectId + '.firebaseio.com');
+      connectDatabaseEmulator(database,'127.0.0.1',9000);
+      return {db:database, user, call:async (name,data = {}) =>
+        (await httpsCallable(functions,name,{timeout:110000})(data)).data};
+    }
+
+    async function media(client, method, params, body) {
+      const url = new URL('http://127.0.0.1:5001/' + projectId + '/europe-west1/storageMedia');
+      url.search = new URLSearchParams(params);
+      const headers = client ? {authorization:'Bearer ' + await client.user.getIdToken()} : {};
+      if (body) headers['Content-Type'] = Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json';
+      return fetch(url,{method,headers,body:body && (Buffer.isBuffer(body) ? body : JSON.stringify(body))});
+    }
+
+    async function upload(client, kind, {bandId, complete = true, approve = false} = {}) {
+      const contentType = kind === 'profileAudio' ? 'audio/mpeg' : 'image/jpeg';
+      const params = {kind,bandId,fileName:'synthetic.jpg',contentType,byteLength:bytes.length};
+      const response = await media(client,'POST',{action:'begin'},params);
+      assert.equal(response.status,200,await response.clone().text());
+      const {id} = await response.json();
+      assert.equal((await media(client,'PUT',{action:'part',id,index:'0'},bytes)).status,200);
+      if (complete) assert.equal((await media(client,'POST',{action:'finish',id})).status,200);
+      if (kind === 'band' && complete) {
+        assert.equal((await media(client,'POST',{action:'register-band-file',id},{bandId,category:'test'})).status,200);
+      }
+      if (approve) await b.call('userSafety',{action:'review',reportId:'media_' + id,decision:'approve'});
+      return id;
+    }
+
+    async function oldLink(object) {
+      const token = randomUUID();
+      await bucket.file(object).save(bytes,{resumable:false,metadata:{metadata:{firebaseStorageDownloadTokens:token}}});
+      return 'http://127.0.0.1:9199/v0/b/' + bucketName + '/o/' + encodeURIComponent(object) + '?alt=media&token=' + token;
+    }
+
+    before(async () => {
+      assert.equal(globalThis.__EMULATOR_ISOLATION_GUARD_ACTIVE__,true);
+      assert.equal(process.env.GCLOUD_PROJECT,projectId);
+      assert.equal(process.env.FIREBASE_STORAGE_EMULATOR_HOST,'127.0.0.1:9199');
+      app = admin.initializeApp({projectId,storageBucket:bucketName,databaseURL:'http://127.0.0.1:9000?ns=' + projectId},owner);
+      db = app.database();
+      bucket = app.storage().bucket();
+      const root = path.join(__dirname,'../..');
+      env = await initializeTestEnvironment({projectId,
+        database:{host:'127.0.0.1',port:9000,rules:fs.readFileSync(path.join(root,rules),'utf8')},
+        storage:{host:'127.0.0.1',port:9199,rules:fs.readFileSync(path.join(root,'storage.rules'),'utf8')},
+      });
+      a = await client(owner);
+      b = await client(viewer);
+    });
+    after(async () => {
+      await Promise.all(clients.map(deleteApp));
+      await env?.cleanup();
+      await app?.delete();
+    });
+
+    it('retries after an admitted write and removes owned app content and both generations of media', async () => {
+      await assert.rejects(b.call('deleteUserAccount',{userId:owner}),error=>error.code==='functions/permission-denied');
+
+      const approvedPhoto = await upload(a,'profilePicture',{approve:true});
+      const approvedAudio = await upload(a,'profileAudio',{approve:true});
+      const pendingCover = await upload(a,'eventImage');
+      const partialImage = await upload(a,'listingImage',{complete:false});
+      const otherAudio = await upload(b,'profileAudio',{approve:true});
+      await db.ref('Bands/' + band).set({Name:'Shared band',Members_band:{
+        [viewer]:{Role:'Leader',Status:'active'},[owner]:{Role:'Member',Status:'active'},
+      },Events:{shared:{title:'Shared event',createdBy:owner,startDateTime:'2099-12-10T18:00:00Z'}}});
+      await db.ref('userBandMembershipIndex/' + owner + '/' + band).set(true);
+      const pendingBandFile = await upload(a,'band',{bandId:band});
+      const sharedFile = await upload(a,'band',{bandId:band,approve:true});
+      const photoUrl = 'http://127.0.0.1:5001/' + projectId + '/europe-west1/storageMedia?id=' + approvedPhoto;
+      const coverUrl = 'http://127.0.0.1:5001/' + projectId + '/europe-west1/storageMedia?id=' + pendingCover;
+
+      const ownedLegacy = [
+        'publicMedia/profilePictures/' + owner + '/old.jpg',
+        'publicMedia/profileAudio/' + owner + '/draft.mp3',
+        'publicMedia/marketplaceImages/' + owner + '/' + listing + '/image.jpg',
+        'publicMedia/publicEventImages/' + owner + '/' + event + '/cover.jpg',
+        'profilePictures/profile_' + owner + '_123.jpg',
+        'profileAudio/' + owner + '/snippet_123.mp3',
+        'marketplaceImages/' + listing + '/image_0_123.jpg',
+        'publicEventImages/' + event + '/cover_123.jpg',
+      ];
+      const links = await Promise.all(ownedLegacy.map(oldLink));
+      const unknownLink = await oldLink('profilePictures/unclassified_' + tag + '.jpg');
+      const otherLink = await oldLink('publicMedia/profilePictures/' + viewer + '/keep.jpg');
+
+      await set(ref(a.db,'users/' + owner + '/info/DisplayName'),'Delete this musician');
+      await set(ref(a.db,'users/' + owner + '/info/ProfilePictureUrl'),photoUrl);
+      await set(ref(a.db,'marketplaceListings/' + listing),{title:'Delete this listing',userId:owner});
+      const publicEvent = {title:'Delete this concert',createdBy:owner,eventType:'Concert',status:'published',
+        startDateTime:'2099-12-10T18:00:00Z',endDateTime:'2099-12-10T20:00:00Z',
+        latitude:59.3,longitude:18.1,imageUrl:coverUrl};
+      await set(ref(a.db,'PublicEvents/' + event),publicEvent);
+      await set(ref(a.db,'users/' + owner + '/PublicEvents/' + event),publicEvent);
+      await set(ref(b.db,'marketplaceListings/keep_' + listing),{title:'Keep this listing',userId:viewer});
+      await set(ref(b.db,'PublicEvents/keep_' + event),{...publicEvent,createdBy:viewer,imageUrl:null});
+      await db.ref().update({
+        ['marketplaceListings/legacy_' + listing]:{UserId:owner,title:'Legacy listing'},
+        ['marketplaceListings/conflict_' + listing]:{userId:viewer,UserId:owner,title:'Ownership conflict'},
+        ['SubRequests/' + request]:{CreatorUserId:owner,BandId:'freelance',Status:'published',TargetUserIds:[viewer]},
+        ['publicSubRequests/' + request]:{Title:'Delete this request'},
+        ['publicMapPinFeed/' + request]:{Title:'Delete this pin'},
+        ['subRequestAudience/' + request + '/' + viewer]:true,
+        ['userSubRequestFeed/' + viewer + '/' + request]:{Title:'Delete this recipient copy'},
+        ['conversations/keep_' + tag + '/participants']:{[owner]:true,[viewer]:true},
+        ['conversations/keep_' + tag + '/agreement']:{id:'shared'},
+        ['conversations/keep_' + tag + '/messages/m']: {text:'Existing message',senderId:owner},
+        ['moderationReports/keep_' + tag]:{type:'report',kind:'profile',ownerId:owner,status:'pending',evidence:{name:'Restricted evidence'}},
+      });
+      await require('../catalogue_projections').reconcile(db,'user',owner);
+      await reconcilePublicCalendarEvent(db,event);
+      for (const key of ['publicUserProfiles/' + owner,'marketplaceListings/' + listing,
+        'PublicEvents/' + event,'publicMapEventFeed/event:public:' + event,'publicSubRequests/' + request,
+        'publicMapPinFeed/' + request,'userSubRequestFeed/' + viewer + '/' + request]) {
+        assert.ok(await publicRead(b,key),key);
+      }
+      for (const link of links) assert.equal((await fetch(link)).status,200);
+      assert.equal((await media(null,'GET',{id:approvedPhoto})).status,200);
+      assert.equal((await media(b,'GET',{id:pendingCover,review:'true'})).status,200);
+      assert.equal((await media(b,'GET',{id:sharedFile})).status,200);
+
+      let start, release;
+      const admitted = new Promise(resolve => { start = resolve; });
+      const held = new Promise(resolve => { release = resolve; });
+      const inFlight = withContentWrite(db,owner,async () => {
+        start();
+        await held;
+        await db.ref('users/' + owner + '/info/DisplayName').set('Last admitted profile write');
+      });
+      try {
+        await admitted;
+        await assert.rejects(a.call('deleteUserAccount'),error=>error.code==='functions/failed-precondition');
+        assert.equal((await app.auth().getUser(owner)).uid,owner);
+        assert.equal((await media(a,'POST',{action:'finish',id:partialImage})).status,409);
+        await assert.rejects(b.call('userSafety',{action:'review',reportId:'media_' + pendingCover,decision:'approve'}),
+          error=>error.code==='functions/failed-precondition');
+        await assert.rejects(a.call('commitUserCity',{clear:true}),error=>error.code==='functions/failed-precondition');
+        await assertFails(set(ref(a.db,'users/' + owner + '/info/DisplayName'),'Cannot change'));
+        await assertFails(set(ref(a.db,'PublicEvents/late_' + event),publicEvent));
+        await assertFails(set(ref(a.db,'marketplaceListings/late_' + listing),{title:'Late',userId:owner}));
+        await assertFails(env.authenticatedContext(owner).database().ref('accountContentState/' + owner).remove());
+      } finally {release();await inFlight;}
+      assert.deepEqual(await a.call('deleteUserAccount'),{success:true});
+      await assert.rejects(app.auth().getUser(owner),error=>error.code==='auth/user-not-found');
+      assert.equal((await app.auth().getUser(viewer)).uid,viewer);
+
+      for (const key of ['publicUserProfiles/' + owner,'marketplaceListings/' + listing,
+        'marketplaceListings/legacy_' + listing,'PublicEvents/' + event,'publicMapEventFeed/event:public:' + event,
+        'publicSubRequests/' + request,'publicMapPinFeed/' + request,'userSubRequestFeed/' + viewer + '/' + request]) {
+        assert.equal(await publicRead(b,key),null,key);
+      }
+      assert.equal(await read('users/' + owner),null);
+      assert.equal(await read('mapEventProjectionIndex/public:' + event),null);
+      // A late public-event reconciliation reads the canonical source.
+      await reconcilePublicCalendarEvent(db,event);
+      assert.equal(await publicRead(b,'publicMapEventFeed/event:public:' + event),null);
+
+      for (const [index, link] of links.entries()) {
+        const object = ownedLegacy[index];
+        assert.equal((await bucket.file(object).exists())[0],false,object);
+        const {status} = await fetch(link);
+        assert.ok(status === 403 || status === 404,object + ' still serves its old link');
+      }
+      assert.equal((await fetch(otherLink)).status,200);
+      assert.equal((await fetch(unknownLink)).status,200);
+      for (const id of [approvedPhoto,approvedAudio,pendingCover,partialImage,pendingBandFile]) {
+        assert.equal((await media(b,'GET',{id,review:'true'})).status,403);
+        assert.equal(await read('storageMediaObjects/' + id),null);
+        assert.equal(await read('storageUploadSessions/' + id),null);
+        assert.equal((await bucket.getFiles({prefix:'privateMedia/' + id + '/'}))[0].length,0);
+        assert.equal((await bucket.getFiles({prefix:'privateMediaParts/' + id + '/'}))[0].length,0);
+      }
+      assert.equal((await media(null,'GET',{id:approvedPhoto})).status,403);
+      for (const id of [pendingCover,pendingBandFile]) assert.equal(await read('moderationReports/media_' + id),null);
+      assert.equal(await read('moderationReports/media_' + approvedPhoto + '/status'),'approve');
+
+      for (const key of ['marketplaceListings/keep_' + listing,'PublicEvents/keep_' + event,
+        'marketplaceListings/conflict_' + listing,'Bands/' + band + '/Events/shared',
+        'conversations/keep_' + tag + '/agreement','conversations/keep_' + tag + '/messages/m',
+        'files/' + band + '/' + sharedFile,'moderationReports/keep_' + tag]) assert.ok(await read(key),key);
+      assert.equal((await media(b,'GET',{id:sharedFile})).status,200);
+      assert.equal((await media(b,'GET',{id:otherAudio})).status,200);
+      const oldSession = env.authenticatedContext(owner).database();
+      await assertFails(oldSession.ref('users/' + owner + '/info/DisplayName').set('Stale login'));
+      await assertFails(oldSession.ref('PublicEvents/late_' + event).set(publicEvent));
+    });
+  });
+}
