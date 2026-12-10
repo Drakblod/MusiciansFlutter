@@ -229,5 +229,57 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       await assertFails(oldSession.ref('users/' + owner + '/info/DisplayName').set('Stale login'));
       await assertFails(oldSession.ref('PublicEvents/late_' + event).set(publicEvent));
     });
+
+    it('rejects contact to a deleted account while preserving both kinds of chat history', async () => {
+      const recipient = owner + '_contact';
+      const other = await client(recipient);
+      const newcomer = await client(owner + '_newcomer');
+      const opened = await b.call('getOrCreateDirectConversation',{otherUserId:recipient});
+      const direct = 'conversations/' + opened.conversationId;
+      await other.call('sendDirectMessage',{conversationId:opened.conversationId,text:'Saved direct message'});
+
+      const agreementId = 'retained_agreement_' + tag;
+      const agreement = 'conversations/' + agreementId;
+      await db.ref(agreement).set({
+        conversationType:'agreement', participants:{[viewer]:true,[recipient]:true},
+        agreement:{id:agreementId,choirLeaderId:recipient,vocalistId:viewer,description:'Saved terms'},
+      });
+      await other.call('sendDirectMessage',{conversationId:agreementId,text:'Saved agreement message'});
+      assert.deepEqual(await other.call('deleteUserAccount'),{success:true});
+      await assert.rejects(app.auth().getUser(recipient),error=>error.code==='auth/user-not-found');
+
+      const viewerDb = env.authenticatedContext(viewer).database();
+      const viewerRead = async key => (await viewerDb.ref(key).get()).val();
+      const before = await Promise.all([viewerRead(direct),viewerRead(agreement)]);
+      assert.equal(Object.values(before[0].messages)[0].text,'Saved direct message');
+      assert.equal(Object.values(before[1].messages)[0].text,'Saved agreement message');
+      assert.equal(before[1].agreement.description,'Saved terms');
+      const pairKeys = await read('directConversationKeys');
+      const closed = error=>error.code==='functions/failed-precondition';
+      await assert.rejects(b.call('getOrCreateDirectConversation',{otherUserId:recipient}),closed);
+      await assert.rejects(newcomer.call('getOrCreateDirectConversation',{otherUserId:recipient}),closed);
+      for (const conversationId of [opened.conversationId,agreementId]) {
+        await assert.rejects(b.call('sendDirectMessage',{conversationId,text:'Blocked message'}),closed);
+      }
+      assert.deepEqual(await read('directConversationKeys'),pairKeys);
+      assert.deepEqual(await Promise.all([viewerRead(direct),viewerRead(agreement)]),before);
+      for (const root of ['userConversations','userNotifications','notificationFeedV2',
+        'notificationRoutesV2','notificationFeedSignals']) {
+        assert.equal(await read(root + '/' + recipient),null,root);
+      }
+
+      // An account deleted before the deletion marker existed is also unavailable.
+      const legacyUid = owner + '_legacy_contact';
+      await client(legacyUid);
+      const legacyThread = (await b.call('getOrCreateDirectConversation',{otherUserId:legacyUid})).conversationId;
+      await app.auth().deleteUser(legacyUid);
+      assert.equal(await read('accountContentState/' + legacyUid),null);
+      await db.ref('userConversations/' + legacyUid).remove();
+      const missing = error=>error.code==='functions/permission-denied';
+      await assert.rejects(newcomer.call('getOrCreateDirectConversation',{otherUserId:legacyUid}),missing);
+      await assert.rejects(b.call('sendDirectMessage',{conversationId:legacyThread,text:'Blocked legacy message'}),missing);
+      assert.equal(await read('userConversations/' + legacyUid),null);
+      assert.equal(await read('notificationFeedV2/' + legacyUid),null);
+    });
   });
 }

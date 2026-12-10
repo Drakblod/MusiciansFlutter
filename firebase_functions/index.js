@@ -2432,21 +2432,39 @@ exports.getOrCreateDirectConversation = onCall({ region: 'europe-west1' }, async
 
   const db = admin.database();
   await userSafety.assertActive(db, uid1);
-  await userSafety.requireContact(db, uid1, uid2);
+  return withActiveDirectContact(db, uid1, uid2, () => openDirectConversation(db, uid1, uid2));
+});
 
+async function withActiveDirectContact(db, senderId, recipientId, operation) {
+  await userSafety.requireContact(db, senderId, recipientId);
+  // Both conversation indexes may be written. Hold admission through the last
+  // side effect so a concurrent account deletion cannot race those writes.
+  return accountDeletion.withContentWrite(db, senderId, () =>
+    accountDeletion.withContentWrite(db, recipientId, async () => {
+      try {
+        await Promise.all([senderId, recipientId].map(uid => admin.auth().getUser(uid)));
+      } catch (error) {
+        if (error.code !== 'auth/user-not-found') throw error;
+        throw new HttpsError('permission-denied', 'Direct contact is unavailable for this conversation.');
+      }
+      return operation();
+    }));
+}
+
+async function openDirectConversation(db, uid1, uid2) {
   // Deterministic SHA-256 pair key
   const sorted = [uid1, uid2].sort();
   const pairKeyRaw = `${sorted[0]}_${sorted[1]}`;
   const pairHash = crypto.createHash('sha256').update(pairKeyRaw).digest('hex');
 
-  const pairRef = admin.database().ref(`/directConversationKeys/${pairHash}`);
+  const pairRef = db.ref(`/directConversationKeys/${pairHash}`);
 
   let conversationId;
   const txResult = await pairRef.transaction((current) => {
     if (current && current.conversationId) {
       return current;
     }
-    const newId = admin.database().ref('/conversations').push().key;
+    const newId = db.ref('/conversations').push().key;
     return {
       conversationId: newId,
       createdTimestamp: new Date().toISOString(),
@@ -2464,7 +2482,7 @@ exports.getOrCreateDirectConversation = onCall({ region: 'europe-west1' }, async
   }
 
   // Check existing canonical conversation
-  const convRef = admin.database().ref(`/conversations/${conversationId}`);
+  const convRef = db.ref(`/conversations/${conversationId}`);
   const convSnap = await convRef.once('value');
   const convVal = convSnap.val();
 
@@ -2497,8 +2515,8 @@ exports.getOrCreateDirectConversation = onCall({ region: 'europe-west1' }, async
   }
 
   // Idempotent repair phase: Requirement 4 - merge ONLY missing structural fields
-  const user1ConvRef = admin.database().ref(`/userConversations/${uid1}/${conversationId}`);
-  const user2ConvRef = admin.database().ref(`/userConversations/${uid2}/${conversationId}`);
+  const user1ConvRef = db.ref(`/userConversations/${uid1}/${conversationId}`);
+  const user2ConvRef = db.ref(`/userConversations/${uid2}/${conversationId}`);
 
   const [u1Snap, u2Snap] = await Promise.all([
     user1ConvRef.once('value'),
@@ -2526,7 +2544,7 @@ exports.getOrCreateDirectConversation = onCall({ region: 'europe-west1' }, async
   }
 
   return { conversationId };
-});
+}
 
 /**
  * 2. createAgreementConversation
@@ -2828,10 +2846,18 @@ exports.sendDirectMessage = onCall(messagesCallableRuntime, async (request) => {
     if (new Set(members).size !== 2 || !receiverUid) {
       throw new HttpsError('failed-precondition', 'Could not determine receiver for this message.');
     }
-    await userSafety.requireContact(db, senderUid, receiverUid);
   }
 
-  const msgRef = admin.database().ref(`/conversations/${conversationId}/messages`).push();
+  const send = () => writeConversationMessage(db, {
+    conversationId, text, senderUid, receiverUid, isSessionChat, pMap,
+  });
+  return isSessionChat ? send() : withActiveDirectContact(db, senderUid, receiverUid, send);
+});
+
+async function writeConversationMessage(db, {
+  conversationId, text, senderUid, receiverUid, isSessionChat, pMap,
+}) {
+  const msgRef = db.ref(`/conversations/${conversationId}/messages`).push();
   const msgId = msgRef.key;
   const timestampIso = new Date().toISOString();
 
@@ -2874,7 +2900,7 @@ exports.sendDirectMessage = onCall(messagesCallableRuntime, async (request) => {
     updates[`/userConversations/${receiverUid}/${conversationId}/hasUnread`] = true;
   }
 
-  await admin.database().ref().update(updates);
+  await db.ref().update(updates);
 
   try {
     if (isSessionChat) {
@@ -2891,7 +2917,7 @@ exports.sendDirectMessage = onCall(messagesCallableRuntime, async (request) => {
   }
 
   return { messageId: msgId };
-});
+}
 
 function isParticipantMember(pMap, targetUid) {
   if (!pMap || !targetUid || typeof targetUid !== 'string') return false;
