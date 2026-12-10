@@ -47,7 +47,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   final TextEditingController _priceController = TextEditingController();
   final TextEditingController _shortDescController = TextEditingController();
   final TextEditingController _descController = TextEditingController();
-  final TextEditingController _imageUrlController = TextEditingController();
+  String _savedImageUrl = '';
 
   PublicEventType? _selectedType;
   PublicEventType get _initialType => widget.eventToEdit?.eventType ?? PublicEventType.liveGig;
@@ -129,7 +129,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       _shortDescController.text = e.shortDescription;
       _descController.text = e.description;
       if (e.imageUrl != null && e.imageUrl!.isNotEmpty) {
-        _imageUrlController.text = e.imageUrl!;
+        _savedImageUrl = e.imageUrl!;
       }
       _posterFit = e.imageFitMode == 'contain' ? BoxFit.contain : BoxFit.cover;
       _selectedDate = e.startDateTime;
@@ -157,7 +157,6 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     _priceController.dispose();
     _shortDescController.dispose();
     _descController.dispose();
-    _imageUrlController.dispose();
     super.dispose();
   }
 
@@ -356,7 +355,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     setState(() {
       _selectedCoverImage = null;
       _coverImageBytes = null;
-      _imageUrlController.clear();
+      _savedImageUrl = '';
     });
   }
 
@@ -425,14 +424,16 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
               : _descController.text.trim());
 
       String? resolvedImageUrl;
+      var coverSubmittedForReview = false;
       if (_selectedCoverImage != null) {
         try {
           resolvedImageUrl = await appState.firebaseService.uploadPublicEventCoverImageAsync(_selectedCoverImage!);
+          coverSubmittedForReview = true;
         } catch (e) {
           debugPrint("Failed to upload cover image, proceeding without uploaded file: $e");
         }
-      } else if (_imageUrlController.text.trim().isNotEmpty) {
-        resolvedImageUrl = _imageUrlController.text.trim();
+      } else if (_savedImageUrl.isNotEmpty) {
+        resolvedImageUrl = _savedImageUrl;
       }
 
       final repo = widget.repository ??
@@ -484,7 +485,9 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Event "${updatedEvent.title}" updated successfully!${missingPin ? noPin : ''}',
+                !coverSubmittedForReview
+                    ? 'Event "${updatedEvent.title}" updated successfully!${missingPin ? noPin : ''}'
+                    : 'Event saved. The cover image will appear after review.${missingPin ? noPin : ''}',
                 style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold),
               ),
               backgroundColor: AppTheme.primaryAccent,
@@ -536,7 +539,9 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Event "${newEvent.title}" published successfully!${missingPin ? noPin : ''}',
+                !coverSubmittedForReview
+                    ? 'Event "${newEvent.title}" published successfully!${missingPin ? noPin : ''}'
+                    : 'Event saved. The cover image will appear after review.${missingPin ? noPin : ''}',
                 style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold),
               ),
               backgroundColor: AppTheme.primaryAccent,
@@ -749,7 +754,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                     _buildGenreSelector(),
                     const SizedBox(height: 24),
 
-                    // Cover Image Section (Upload from Camera/Gallery or URL)
+                    // Cover Image Section
                     _buildCoverImageSection(),
                     const SizedBox(height: 24),
 
@@ -948,7 +953,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   Widget _buildCoverImageSection() {
     final hasImage = _coverImageBytes != null ||
         _selectedCoverImage != null ||
-        _imageUrlController.text.trim().isNotEmpty;
+        _savedImageUrl.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -986,9 +991,9 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                       File(_selectedCoverImage!.path),
                       fit: _posterFit,
                     )
-                  else if (_imageUrlController.text.trim().isNotEmpty)
+                  else if (_savedImageUrl.isNotEmpty)
                     Image.network(
-                      _imageUrlController.text.trim(),
+                      _savedImageUrl,
                       fit: _posterFit,
                       errorBuilder: (context, error, stackTrace) => Center(
                         child: Column(
@@ -1168,12 +1173,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        _buildInputField(
-          controller: _imageUrlController,
-          label: 'Or paste image link (Optional)',
-          hint: 'https://example.com/poster.jpg',
-          onChanged: (val) => setState(() {}),
-        ),
+        const Text('New cover images are reviewed before they appear publicly.'),
       ],
     );
   }

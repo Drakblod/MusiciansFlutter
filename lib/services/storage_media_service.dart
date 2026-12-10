@@ -7,10 +7,16 @@ import 'package:http/http.dart' as http;
 /// Private media requests carry a fresh Auth token. The server checks current
 /// canonical membership on each operation and never returns a download token.
 class StorageMediaService {
-  Uri get endpoint => Uri.https(
-    'europe-west1-${Firebase.app().options.projectId}.cloudfunctions.net',
-    '/storageMedia',
-  );
+  Uri get endpoint {
+    final project = Firebase.app().options.projectId;
+    const emulatorOrigin = String.fromEnvironment('FIREBASE_FUNCTIONS_EMULATOR_ORIGIN');
+    if (project.startsWith('demo-') && emulatorOrigin.isNotEmpty) {
+      return Uri.parse('$emulatorOrigin/$project/europe-west1/storageMedia');
+    }
+    return Uri.https('europe-west1-$project.cloudfunctions.net', '/storageMedia');
+  }
+
+  String publicUrl(String id) => endpoint.replace(queryParameters: {'id': id}).toString();
 
   Future<http.Response> _request(String method, Map<String, String> query,
       {Object? json, Uint8List? bytes, String? range}) async {
@@ -67,14 +73,15 @@ class StorageMediaService {
       json:{'category':category,'bandId':bandId});
   }
 
-  Future<Uint8List> download(String id) async {
-    final metadata = jsonDecode((await _request('GET', {'id':id,'action':'metadata'})).body) as Map<String,dynamic>;
+  Future<Uint8List> download(String id, {bool moderationReview = false}) async {
+    final query = {'id': id, if (moderationReview) 'review': 'true'};
+    final metadata = jsonDecode((await _request('GET', {...query, 'action':'metadata'})).body) as Map<String,dynamic>;
     final length = metadata['byteLength'] as int;
     final output = BytesBuilder(copy: false);
     const chunkBytes = 4 * 1024 * 1024;
     for (var offset = 0; offset < length; offset += chunkBytes) {
       final end = offset + chunkBytes < length ? offset + chunkBytes - 1 : length - 1;
-      final result = await _request('GET', {'id':id}, range:'bytes=$offset-$end');
+      final result = await _request('GET', query, range:'bytes=$offset-$end');
       if (result.bodyBytes.length != end - offset + 1) throw StateError('Incomplete media download.');
       output.add(result.bodyBytes);
     }

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
+import '../widgets/user_safety_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -74,6 +75,8 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!isCreator)
+              Align(alignment: Alignment.centerRight, child: ReportAction(kind: 'request', itemId: gig.subRequestId ?? gig.id)),
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: Text(

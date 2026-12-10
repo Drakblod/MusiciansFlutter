@@ -1,3 +1,4 @@
+import 'user_safety_actions.dart';
 import 'dart:ui';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -257,7 +258,8 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
               ],
             ),
             padding: const EdgeInsets.all(24),
-            child: Column(
+            child: SingleChildScrollView(
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
@@ -350,6 +352,19 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                   },
                 ),
                 const SizedBox(height: 12),
+                _buildMenuItem(
+                  context,
+                  icon: Icons.support_agent,
+                  title: 'Help & Support',
+                  color: AppTheme.primaryAccent,
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const SafetySettingsPage(),
+                    ));
+                  },
+                ),
+                const SizedBox(height: 12),
                 Consumer<AppState>(
                   builder: (context, state, _) {
                     final isWhite = state.isWhiteMapTheme;
@@ -402,6 +417,7 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                   },
                 ),
               ],
+              ),
             ),
           ),
         );

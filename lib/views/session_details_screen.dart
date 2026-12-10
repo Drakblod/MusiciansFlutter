@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'package:flutter/material.dart';
 import '../widgets/open_event_address_button.dart';
 import 'package:provider/provider.dart';
@@ -343,6 +344,8 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.session.creatorId != selfId)
+                Align(alignment: Alignment.centerRight, child: ReportAction(kind: 'session', itemId: widget.session.id)),
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(

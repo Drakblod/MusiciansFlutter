@@ -70,9 +70,9 @@
         ".write": false,
         "Favorites": {
           ".read": "auth != null && auth.uid == $userId",
-          ".write": "auth != null && auth.uid == $userId",
+          ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
           "$targetUserId": {
-            ".write": "auth != null && auth.uid == $userId"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true"
           }
         },
         "info": {
@@ -80,52 +80,52 @@
           ".validate": "!newData.child('AudioSnippetTitle').exists() || (newData.child('AudioSnippetUrl').isString() && newData.child('AudioSnippetUrl').val().length > 0)",
           "DisplayName": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "Level": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "About": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "Contact": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "History": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "Projects": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "ProfilePictureUrl": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && (newData.val() == '' || newData.val() == data.val() || newData.val().matches(/^https:\\/\\/europe-west1-musiciansapp-35f70\\.cloudfunctions\\.net\\/storageMedia\\?id=[a-f0-9]{32}$/) || newData.val().matches(/^http:\\/\\/127\\.0\\.0\\.1:[0-9]+\\/demo-[a-z0-9-]+\\/europe-west1\\/storageMedia\\?id=[a-f0-9]{32}$/))"
           },
           "SpotifyUrl": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isString()"
           },
           "YoutubeUrl": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isString()"
           },
           "AdditionalSpotifyUrls": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.hasChildren()",
             "$linkIndex": {
               ".validate": "$linkIndex.matches(/^[0-8]$/) && newData.isString() && newData.val().length <= 2048 && newData.val().matches(/^https:\\/\\/(open\\.spotify\\.com|(www\\.)?spotify\\.com|artists\\.spotify\\.com)\\/[^ \u0000-\u001f\u007f-\u009f]+$/i) && !newData.val().contains('\\\\')"
@@ -133,7 +133,7 @@
           },
           "AdditionalYoutubeUrls": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.hasChildren()",
             "$linkIndex": {
               ".validate": "$linkIndex.matches(/^[0-8]$/) && newData.isString() && newData.val().length <= 2048 && newData.val().matches(/^https:\\/\\/((www\\.|m\\.|music\\.)?youtube\\.com|youtu\\.be)\\/[^ \u0000-\u001f\u007f-\u009f]+$/i) && !newData.val().contains('\\\\')"
@@ -141,74 +141,74 @@
           },
           "AudioSnippetUrl": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && (newData.val() == '' || newData.val() == data.val() || newData.val().matches(/^https:\\/\\/europe-west1-musiciansapp-35f70\\.cloudfunctions\\.net\\/storageMedia\\?id=[a-f0-9]{32}$/) || newData.val().matches(/^http:\\/\\/127\\.0\\.0\\.1:[0-9]+\\/demo-[a-z0-9-]+\\/europe-west1\\/storageMedia\\?id=[a-f0-9]{32}$/))"
           },
           "AudioSnippetTitle": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString() && newData.val().length <= 80 && newData.val().matches(/^[^ \\/\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]+(( \\/)? [^ \\/\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]+)*$/) && !newData.val().contains('\\\\') && !newData.val().contains('\\u2028') && !newData.val().contains('\\u2029')"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "(newData.isString() && newData.val().length <= 80 && newData.val().matches(/^[^ \\/\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]+(( \\/)? [^ \\/\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]+)*$/) && !newData.val().contains('\\\\') && !newData.val().contains('\\u2028') && !newData.val().contains('\\u2029')) && newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "CollabBio": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "MainInstrument": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "UserType": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "Nickname": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "Instruments": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.hasChildren()",
             "$index": {
-              ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString()"
+              ".validate": "($index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString()) && newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
             }
           },
           "Styles": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.hasChildren()",
             "$index": {
-              ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString()"
+              ".validate": "($index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString()) && newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
             }
           },
           "Genres": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.hasChildren()",
             "$index": {
-              ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString()"
+              ".validate": "($index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString()) && newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
             }
           },
           "CollabRoles": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.hasChildren()",
             "$index": {
-              ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString()"
+              ".validate": "($index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString()) && newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
             }
           },
           "CollabRemote": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId",
+            ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isBoolean()"
           },
           "Email": {
             ".read": "auth != null && auth.uid == $userId",
-            ".write": "auth != null && auth.uid == $userId && auth.token.email != null && newData.val() == auth.token.email",
+            ".write": "(auth != null && auth.uid == $userId && auth.token.email != null && newData.val() == auth.token.email) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isString()"
           },
           "$legacyProfileField": {
@@ -220,24 +220,52 @@
           }
         },
         "UserType": {
-          ".write": "auth != null && auth.uid == $userId",
+          ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
           ".read": "auth != null && auth.uid == $userId"
         },
         "Nickname": {
-          ".write": "auth != null && auth.uid == $userId",
-          ".read": "auth != null && auth.uid == $userId"
+          ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+          ".read": "auth != null && auth.uid == $userId",
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
         },
         "DisplayName": {
-          ".write": "auth != null && auth.uid == $userId",
-          ".read": "auth != null && auth.uid == $userId"
+          ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+          ".read": "auth != null && auth.uid == $userId",
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
         },
         "metrics": {
-          ".write": "auth != null && auth.uid == $userId",
+          ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
           ".read": "auth != null && auth.uid == $userId"
         },
         "PublicEvents": {
-          ".write": "auth != null && auth.uid == $userId",
-          ".read": "auth != null && auth.uid == $userId"
+          ".write": "(auth != null && auth.uid == $userId) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+          ".read": "auth != null && auth.uid == $userId",
+          "$eventId": {
+            "title": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "description": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "venueName": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "address": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "organizerName": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "city": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "shortDescription": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "imageUrl": {
+              ".validate": "newData.isString() && (newData.val() == '' || newData.val() == data.val() || newData.val().matches(/^https:\\/\\/europe-west1-musiciansapp-35f70\\.cloudfunctions\\.net\\/storageMedia\\?id=[a-f0-9]{32}$/) || newData.val().matches(/^http:\\/\\/127\\.0\\.0\\.1:[0-9]+\\/demo-[a-z0-9-]+\\/europe-west1\\/storageMedia\\?id=[a-f0-9]{32}$/))"
+            }
+          }
         },
         "Bands": {
           ".read": false,
@@ -318,7 +346,7 @@
           }
         },
         "GigsNews": {
-          ".write": "auth != null && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i)))",
+          ".write": "(auth != null && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i)))) && root.child('moderationSuspensions').child(auth.uid).val() != true",
           ".read": "auth != null && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i)))"
         },
         "Events": {
@@ -326,15 +354,27 @@
             ".write": false,
             "Responses": {
               "$userId": {
-                ".write": "auth != null && auth.uid == $userId && root.child('Bands').child($bandId).child('Events').child($eventId).child('isLocked').val() != true && (root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpTimeline').val() != '48h-72h-84h-v1' || (root.child('Bands').child($bandId).child('Events').child($eventId).child('requireResponse').val() == true && root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpDeadline').isNumber() && now < root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpDeadline').val())) && ((root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i)))) || (root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).exists() && (root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('source').val() == 'manual' || root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('source').val() == 'direct') && root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('status').val().matches(/^ *(pending|attending|maybe|declined) *$/i)))",
-                ".validate": "newData.hasChildren(['status', 'timestamp']) && (newData.child('status').val() == 'YES' || newData.child('status').val() == 'NO' || newData.child('status').val() == 'UNCERTAIN' || newData.child('status').val() == 'Yes' || newData.child('status').val() == 'No' || newData.child('status').val() == 'Uncertain' || newData.child('status').val() == 'attending' || newData.child('status').val() == 'declined' || newData.child('status').val() == 'maybe') && ( (newData.child('status').val() != 'UNCERTAIN' && newData.child('status').val() != 'Uncertain' && newData.child('status').val() != 'maybe') || (newData.child('uncertainReason').isString() && newData.child('uncertainReason').val().length > 0) || (newData.child('comment').isString() && newData.child('comment').val().length > 0) )"
+                ".write": "(auth != null && auth.uid == $userId && root.child('Bands').child($bandId).child('Events').child($eventId).child('isLocked').val() != true && (root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpTimeline').val() != '48h-72h-84h-v1' || (root.child('Bands').child($bandId).child('Events').child($eventId).child('requireResponse').val() == true && root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpDeadline').isNumber() && now < root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpDeadline').val())) && ((root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i)))) || (root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).exists() && (root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('source').val() == 'manual' || root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('source').val() == 'direct') && root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('status').val().matches(/^ *(pending|attending|maybe|declined) *$/i)))) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+                ".validate": "newData.hasChildren(['status', 'timestamp']) && (newData.child('status').val() == 'YES' || newData.child('status').val() == 'NO' || newData.child('status').val() == 'UNCERTAIN' || newData.child('status').val() == 'Yes' || newData.child('status').val() == 'No' || newData.child('status').val() == 'Uncertain' || newData.child('status').val() == 'attending' || newData.child('status').val() == 'declined' || newData.child('status').val() == 'maybe') && ( (newData.child('status').val() != 'UNCERTAIN' && newData.child('status').val() != 'Uncertain' && newData.child('status').val() != 'maybe') || (newData.child('uncertainReason').isString() && newData.child('uncertainReason').val().length > 0) || (newData.child('comment').isString() && newData.child('comment').val().length > 0) )",
+                "comment": {
+                  ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+                },
+                "uncertainReason": {
+                  ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+                }
               }
             },
             "ScheduleResponses": {
               "$scheduleItemId": {
                 "$userId": {
-                  ".write": "auth != null && auth.uid == $userId && root.child('Bands').child($bandId).child('Events').child($eventId).child('isLocked').val() != true && (root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpTimeline').val() != '48h-72h-84h-v1' || (root.child('Bands').child($bandId).child('Events').child($eventId).child('requireResponse').val() == true && root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpDeadline').isNumber() && now < root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpDeadline').val())) && ((root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i)))) || (root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).exists() && (root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('source').val() == 'manual' || root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('source').val() == 'direct') && root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('status').val().matches(/^ *(pending|attending|maybe|declined) *$/i)))",
-                  ".validate": "newData.hasChildren(['status', 'timestamp']) && (newData.child('status').val() == 'YES' || newData.child('status').val() == 'NO' || newData.child('status').val() == 'UNCERTAIN' || newData.child('status').val() == 'Yes' || newData.child('status').val() == 'No' || newData.child('status').val() == 'Uncertain' || newData.child('status').val() == 'attending' || newData.child('status').val() == 'declined' || newData.child('status').val() == 'maybe') && ( (newData.child('status').val() != 'UNCERTAIN' && newData.child('status').val() != 'Uncertain' && newData.child('status').val() != 'maybe') || (newData.child('uncertainReason').isString() && newData.child('uncertainReason').val().length > 0) || (newData.child('comment').isString() && newData.child('comment').val().length > 0) )"
+                  ".write": "(auth != null && auth.uid == $userId && root.child('Bands').child($bandId).child('Events').child($eventId).child('isLocked').val() != true && (root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpTimeline').val() != '48h-72h-84h-v1' || (root.child('Bands').child($bandId).child('Events').child($eventId).child('requireResponse').val() == true && root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpDeadline').isNumber() && now < root.child('Bands').child($bandId).child('Events').child($eventId).child('rsvpDeadline').val())) && ((root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i)))) || (root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).exists() && (root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('source').val() == 'manual' || root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('source').val() == 'direct') && root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Events').child($eventId).child('externalInvitees').child(auth.uid).child('status').val().matches(/^ *(pending|attending|maybe|declined) *$/i)))) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+                  ".validate": "newData.hasChildren(['status', 'timestamp']) && (newData.child('status').val() == 'YES' || newData.child('status').val() == 'NO' || newData.child('status').val() == 'UNCERTAIN' || newData.child('status').val() == 'Yes' || newData.child('status').val() == 'No' || newData.child('status').val() == 'Uncertain' || newData.child('status').val() == 'attending' || newData.child('status').val() == 'declined' || newData.child('status').val() == 'maybe') && ( (newData.child('status').val() != 'UNCERTAIN' && newData.child('status').val() != 'Uncertain' && newData.child('status').val() != 'maybe') || (newData.child('uncertainReason').isString() && newData.child('uncertainReason').val().length > 0) || (newData.child('comment').isString() && newData.child('comment').val().length > 0) )",
+                  "comment": {
+                    ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+                  },
+                  "uncertainReason": {
+                    ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+                  }
                 }
               }
             },
@@ -632,7 +672,25 @@
         },
         "messages": {
           "$messageId": {
-            ".write": "auth != null && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && root.child('bandconversations').child($bandId).child('members').child(auth.uid).val() == true && !data.exists() && newData.child('SenderId').val() == auth.uid"
+            ".write": "(auth != null && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && root.child('bandconversations').child($bandId).child('members').child(auth.uid).val() == true && !data.exists() && newData.child('SenderId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            "Text": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "text": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "ReplyToText": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "replyToText": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "ReplyToSenderName": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            },
+            "SenderName": {
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+            }
           }
         },
         ".read": "auth != null && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i)))"
@@ -649,31 +707,40 @@
     "marketplaceListings": {
       ".read": "auth != null",
       "$listingId": {
-        ".write": "auth != null && ((!data.exists() && newData.child('userId').val() == auth.uid) || (data.child('userId').val() == auth.uid && (!newData.exists() || newData.child('userId').val() == auth.uid)))"
+        ".write": "(auth != null && ((!data.exists() && newData.child('userId').val() == auth.uid) || (data.child('userId').val() == auth.uid && (!newData.exists() || newData.child('userId').val() == auth.uid)))) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+        "title": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "description": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "Title": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "Description": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "location": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "Location": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "imageUrls": {
+          "$index": {
+            ".validate": "newData.isString() && (newData.val() == '' || newData.val() == data.val() || newData.val().matches(/^https:\\/\\/europe-west1-musiciansapp-35f70\\.cloudfunctions\\.net\\/storageMedia\\?id=[a-f0-9]{32}$/) || newData.val().matches(/^http:\\/\\/127\\.0\\.0\\.1:[0-9]+\\/demo-[a-z0-9-]+\\/europe-west1\\/storageMedia\\?id=[a-f0-9]{32}$/))"
+          }
+        },
+        "ImageUrls": {
+          "$index": {
+            ".validate": "newData.isString() && (newData.val() == '' || newData.val() == data.val() || newData.val().matches(/^https:\\/\\/europe-west1-musiciansapp-35f70\\.cloudfunctions\\.net\\/storageMedia\\?id=[a-f0-9]{32}$/) || newData.val().matches(/^http:\\/\\/127\\.0\\.0\\.1:[0-9]+\\/demo-[a-z0-9-]+\\/europe-west1\\/storageMedia\\?id=[a-f0-9]{32}$/))"
+          }
+        }
       }
     },
     "reportedListings": {
       ".read": false,
-      ".write": false,
-      "$reportId": {
-        ".write": "auth != null && !data.exists() && newData.child('reportedByUserId').val() == auth.uid",
-        ".validate": "newData.hasChildren(['listingId','reportedByUserId','reason','timestamp'])",
-        "listingId": {
-          ".validate": "newData.isString()"
-        },
-        "reportedByUserId": {
-          ".validate": "newData.isString()"
-        },
-        "reason": {
-          ".validate": "newData.isString()"
-        },
-        "timestamp": {
-          ".validate": "newData.isString()"
-        },
-        "$other": {
-          ".validate": false
-        }
-      }
+      ".write": false
     },
     "PublicEvents": {
       ".read": "auth != null",
@@ -684,7 +751,31 @@
         "eventType"
       ],
       "$eventId": {
-        ".write": "auth != null && ((!data.exists() && newData.child('createdBy').val() == auth.uid) || (data.child('createdBy').val() == auth.uid && (!newData.exists() || newData.child('createdBy').val() == auth.uid)))"
+        ".write": "(auth != null && ((!data.exists() && newData.child('createdBy').val() == auth.uid) || (data.child('createdBy').val() == auth.uid && (!newData.exists() || newData.child('createdBy').val() == auth.uid)))) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+        "title": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "description": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "venueName": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "address": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "organizerName": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "city": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "shortDescription": {
+          ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+        },
+        "imageUrl": {
+          ".validate": "newData.isString() && (newData.val() == '' || newData.val() == data.val() || newData.val().matches(/^https:\\/\\/europe-west1-musiciansapp-35f70\\.cloudfunctions\\.net\\/storageMedia\\?id=[a-f0-9]{32}$/) || newData.val().matches(/^http:\\/\\/127\\.0\\.0\\.1:[0-9]+\\/demo-[a-z0-9-]+\\/europe-west1\\/storageMedia\\?id=[a-f0-9]{32}$/))"
+        }
       }
     },
     "BandEvents": {
@@ -695,64 +786,64 @@
       "Sessions": {
         ".read": "auth != null",
         "$sessionId": {
-          ".write": "auth != null && ( (!data.exists() && newData.child('CreatorId').val() == auth.uid) || (!newData.exists() && data.child('CreatorId').val() == auth.uid) )",
+          ".write": "(auth != null && ( (!data.exists() && newData.child('CreatorId').val() == auth.uid) || (!newData.exists() && data.child('CreatorId').val() == auth.uid) )) && root.child('moderationSuspensions').child(auth.uid).val() != true",
           ".validate": "!newData.exists() || (newData.hasChildren(['CreatorId', 'Title', 'Description', 'SessionType', 'Status']) && (!data.exists() || data.child('CreatorId').val() == newData.child('CreatorId').val()))",
           "Title": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "Description": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "SessionType": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isString()"
           },
           "SessionCategory": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isString()"
           },
           "IsDateFlexible": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isBoolean()"
           },
           "StartDateTime": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isString()"
           },
           "EndDateTime": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isString()"
           },
           "Location": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
-            ".validate": "newData.isString()"
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
           },
           "Genres": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             "$entry": {
               ".validate": "newData.isString()"
             }
           },
           "RequireResponse": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isBoolean()"
           },
           "RsvpDeadline": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isNumber()"
           },
           "ReminderIntervalHours": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isNumber()"
           },
           "UpdatedAt": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isNumber()"
           },
           "Status": {
-            ".write": "auth != null && data.parent().child('CreatorId').val() == auth.uid",
+            ".write": "(auth != null && data.parent().child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.isString()"
           },
           "CreatorId": {
@@ -790,25 +881,37 @@
       "Studios": {
         ".read": "auth != null",
         "$studioId": {
-          ".write": "auth != null && ((!data.exists() && newData.child('CreatorId').val() == auth.uid) || (data.child('CreatorId').val() == auth.uid && (!newData.exists() || newData.child('CreatorId').val() == auth.uid)))",
-          ".validate": "newData.hasChildren(['CreatorId', 'Name', 'Description', 'Location']) && (!data.exists() || data.child('CreatorId').val() == newData.child('CreatorId').val())"
+          ".write": "(auth != null && ((!data.exists() && newData.child('CreatorId').val() == auth.uid) || (data.child('CreatorId').val() == auth.uid && (!newData.exists() || newData.child('CreatorId').val() == auth.uid)))) && root.child('moderationSuspensions').child(auth.uid).val() != true",
+          ".validate": "newData.hasChildren(['CreatorId', 'Name', 'Description', 'Location']) && (!data.exists() || data.child('CreatorId').val() == newData.child('CreatorId').val())",
+          "Name": {
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+          },
+          "Description": {
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+          },
+          "Location": {
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+          },
+          "Address": {
+            ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
+          }
         }
       },
       "Applications": {
         "$sessionId": {
           "$applicantId": {
             ".read": "auth != null && (auth.uid == $applicantId || root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid)",
-            ".write": "auth != null && ( (!data.exists() && auth.uid == $applicantId && newData.child('Status').val() == 'pending') || (!newData.exists() && (auth.uid == $applicantId || root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid)) )",
+            ".write": "(auth != null && ( (!data.exists() && auth.uid == $applicantId && newData.child('Status').val() == 'pending') || (!newData.exists() && (auth.uid == $applicantId || root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid)) )) && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "!newData.exists() || (newData.hasChildren(['Status', 'CreatorId']) && newData.child('Status').val() == 'pending' && newData.child('CreatorId').val() == root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val())"
           },
           ".read": "auth != null && root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid",
-          ".write": "auth != null && !newData.exists() && root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid"
+          ".write": "(auth != null && !newData.exists() && root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true"
         }
       },
       "SessionResponses": {
         "$sessionId": {
           "$userId": {
-            ".write": "auth != null && auth.uid == $userId && root.child('Collabs').child('Applications').child($sessionId).child(auth.uid).child('Status').val() == 'accepted'",
+            ".write": "(auth != null && auth.uid == $userId && root.child('Collabs').child('Applications').child($sessionId).child(auth.uid).child('Status').val() == 'accepted') && root.child('moderationSuspensions').child(auth.uid).val() != true",
             ".validate": "newData.hasChildren(['status', 'timestamp']) && (newData.child('status').val() == 'YES' || newData.child('status').val() == 'NO' || newData.child('status').val() == 'UNCERTAIN' || newData.child('status').val() == 'attending' || newData.child('status').val() == 'declined' || newData.child('status').val() == 'maybe') && newData.hasChildren(['status', 'timestamp'])",
             ".read": "auth != null && auth.uid == $userId",
             "status": {
@@ -818,17 +921,17 @@
               ".validate": "newData.isString()"
             },
             "comment": {
-              ".validate": "newData.isString()"
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
             },
             "uncertainReason": {
-              ".validate": "newData.isString()"
+              ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
             },
             "$other": {
               ".validate": false
             }
           },
           ".read": "auth != null && root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid",
-          ".write": "auth != null && !newData.exists() && root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid"
+          ".write": "(auth != null && !newData.exists() && root.child('Collabs').child('Sessions').child($sessionId).child('CreatorId').val() == auth.uid) && root.child('moderationSuspensions').child(auth.uid).val() != true"
         }
       }
     },
@@ -852,6 +955,19 @@
       ".write": false
     },
     ".read": false,
-    ".write": false
+    ".write": false,
+    "moderationReports": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": "status"
+    },
+    "moderationSuspensions": {
+      ".read": false,
+      ".write": false
+    },
+    "userBlocks": {
+      ".read": false,
+      ".write": false
+    }
   }
 }

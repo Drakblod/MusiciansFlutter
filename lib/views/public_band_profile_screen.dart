@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'package:flutter/material.dart';
 import '../models/band.dart';
 import '../widgets/gradient_scaffold.dart';
@@ -12,6 +13,7 @@ class PublicBandProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) => GradientScaffold(
     appBar: const CustomTopBar(title: 'Band Profile', showBack: true),
     body: ListView(padding: const EdgeInsets.all(20), children: [
+      Align(alignment: Alignment.centerRight, child: ReportAction(kind: 'band_profile', itemId: band.id)),
       Text(band.name ?? 'Band', style: Theme.of(context).textTheme.headlineSmall),
       if (band.ensembleType?.isNotEmpty ?? false) Text(band.ensembleType!),
       if (band.location?.isNotEmpty ?? false) Text(band.location!),

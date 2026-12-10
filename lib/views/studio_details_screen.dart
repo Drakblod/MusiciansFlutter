@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -80,6 +81,8 @@ class _StudioDetailsScreenState extends State<StudioDetailsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (!isOwner)
+                Align(alignment: Alignment.centerRight, child: ReportAction(kind: 'studio', itemId: widget.studio.id)),
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(

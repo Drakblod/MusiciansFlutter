@@ -4,8 +4,8 @@ service firebase.storage {
     // UID ownership is immutable in the path. These media are public by design.
     match /publicMedia/{kind}/{uid}/{path=**} {
       allow read: if kind in ['profilePictures', 'profileAudio', 'marketplaceImages', 'publicEventImages'];
-      allow write: if request.auth != null && request.auth.uid == uid
-        && kind in ['profilePictures', 'profileAudio', 'marketplaceImages', 'publicEventImages'];
+      // New media uses storageMedia and stays private until a moderator approves it.
+      allow write: if false;
     }
     // Legacy published images remain readable, but their paths cannot prove
     // ownership. No client may change or delete them.

@@ -236,8 +236,10 @@ class _CreateListingPageState extends State<CreateListingPage> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Listing created successfully!'),
+          SnackBar(
+            content: Text(_selectedImages.isEmpty
+                ? 'Listing created successfully!'
+                : 'Listing created. Images will appear after review.'),
             backgroundColor: AppTheme.success,
           ),
         );

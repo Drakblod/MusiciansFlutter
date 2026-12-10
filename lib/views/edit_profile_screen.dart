@@ -318,7 +318,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Profile picture updated!'),
+              content: Text('Profile picture submitted. It will appear after review.'),
               backgroundColor: AppTheme.success,
             ),
           );
@@ -381,7 +381,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Track uploaded! Remember to save your profile to keep changes.'),
+                content: Text('Track submitted for review. Save your profile to keep it.'),
                 backgroundColor: AppTheme.success,
               ),
             );

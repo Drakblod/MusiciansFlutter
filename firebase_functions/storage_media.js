@@ -6,6 +6,11 @@ const {pipeline} = require('node:stream/promises');
 const {HttpsError} = require('firebase-functions/v2/https');
 const authority = require('./membership_authority');
 const {validMember} = require('./band_membership_index');
+const {assertActive, filterText, mediaKinds} = require('./user_safety');
+
+const publicKind = kind => ['profilePicture', 'profileAudio', 'listingImage', 'eventImage'].includes(kind);
+const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const audioTypes = ['audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/aac', 'audio/ogg'];
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
 const SESSION_MS = 60 * 60 * 1000;
@@ -13,7 +18,11 @@ const objectId = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(val
 const denied = () => { throw new HttpsError('permission-denied', 'Media access denied.'); };
 
 async function authorize(db, uid, record, action) {
-  if (!uid || !record || !['band', 'map'].includes(record.kind)) denied();
+  if (!uid || !record || !mediaKinds.has(record.kind)) denied();
+  if (publicKind(record.kind)) {
+    if (uid !== record.ownerId) denied();
+    return;
+  }
   if (record.kind === 'band') {
     authority.bandKey(record.bandId);
     const member = (await db.ref(`Bands/${record.bandId}/Members_band/${uid}`).get()).val();
@@ -49,10 +58,10 @@ async function bindMap(db, uid, pinId, bandId, value, projectId) {
     if (url.origin + url.pathname !== base) denied();
     id = url.searchParams.get('id');
   }
-  if (!id) return null; // Existing externally hosted public media remains supported.
+  if (!id) return null; // Legacy remote URLs are handled separately by the publisher.
   if (!objectId(id)) denied();
   const record = (await db.ref(`storageMediaObjects/${id}`).get()).val();
-  if (record?.kind !== 'map' || record.state !== 'ready' ||
+  if (record?.kind !== 'map' || !['ready', 'pending'].includes(record.state) ||
       (record.bandId ?? null) !== (bandId ?? null) ||
       (record.pinId && record.pinId !== pinId)) denied();
   await authorize(db, uid, record, 'delete');
@@ -61,10 +70,16 @@ async function bindMap(db, uid, pinId, bandId, value, projectId) {
 }
 
 async function begin(db, uid, data) {
-  if (!uid || !data || !['band', 'map'].includes(data.kind)) denied();
+  if (!uid || !data || !mediaKinds.has(data.kind)) denied();
+  await assertActive(db, uid);
+  if (publicKind(data.kind) &&
+      !(data.kind === 'profileAudio' ? audioTypes : imageTypes).includes(data.contentType)) {
+    throw new HttpsError('invalid-argument', 'This media format is not supported.');
+  }
+  filterText(data.fileName);
   if (typeof data.fileName !== 'string' || !data.fileName.trim() ||
       data.fileName.length > 255 || /[\x00-\x1f]/.test(data.fileName) ||
-      !Number.isSafeInteger(data.byteLength) || data.byteLength <= 0 ||
+      !Number.isSafeInteger(data.byteLength) || data.byteLength <= 0 || data.byteLength > 50 * 1024 * 1024 ||
       typeof data.contentType !== 'string' || !/^[\w.+-]+\/[\w.+-]+$/.test(data.contentType)) {
     throw new HttpsError('invalid-argument', 'Invalid media upload.');
   }
@@ -81,6 +96,7 @@ async function session(db, uid, id) {
   if (!objectId(id)) denied();
   const record = (await db.ref(`storageUploadSessions/${id}`).get()).val();
   if (!record || record.ownerId !== uid || record.expiresAt <= Date.now()) denied();
+  await assertActive(db, uid);
   await authorize(db, uid, record, 'write');
   return record;
 }
@@ -134,10 +150,14 @@ async function finish(db, bucket, uid, id) {
     const current = (await db.ref(`storageUploadSessions/${id}/lease`).get()).val();
     if (current?.id !== lease) throw new HttpsError('aborted', 'Upload lease changed.');
     const {parts, lease:unusedLease, ...metadata} = record;
-    await db.ref(`storageMediaObjects/${id}`).set({...metadata, path, state:'ready'});
+    const updates = {
+      ['storageMediaObjects/' + id]: {...metadata, path, state: 'pending'},
+      ['storageUploadSessions/' + id + '/state']: 'ready',
+    };
+    if (record.kind !== 'band') updates['moderationReports/media_' + id] = mediaReview(id, record);
+    await db.ref().update(updates);
     // A completed upload is immutable; retries return its ready object. Parts
     // are implementation intermediates, not retained copies of private files.
-    await db.ref(`storageUploadSessions/${id}/state`).set('ready');
     for (const [index, info] of Object.entries(parts)) {
       await bucket.file(`privateMediaParts/${id}/${index}_${info.hash}`).delete({ignoreNotFound:true});
     }
@@ -147,10 +167,38 @@ async function finish(db, bucket, uid, id) {
   }
 }
 
-async function readable(db, uid, id) {
+function mediaReview(id, record) {
+  return {type: 'media', status: 'pending', kind: record.kind, itemId: id,
+    ownerId: record.ownerId, createdAt: Date.now(),
+    evidence: {fileName: record.fileName, contentType: record.contentType, byteLength: record.byteLength}};
+}
+
+async function reviewMedia(db, row, approve) {
+  const id = row.itemId;
+  if (!objectId(id)) denied();
+  const record = (await db.ref('storageMediaObjects/' + id).get()).val();
+  const state = approve ? 'ready' : 'hidden';
+  if (!record || record.ownerId !== row.ownerId || record.kind !== row.kind) denied();
+  if (record.state === state) return;
+  if (record.state !== 'pending') denied();
+  const updates = {['storageMediaObjects/' + id + '/state']: state};
+  if (approve && record.kind === 'band') {
+    await authorize(db, record.ownerId, record, 'write');
+    if (typeof record.category !== 'string') denied();
+    updates['files/' + record.bandId + '/' + id] = {
+      FileName: record.fileName, FileUrl: 'secure-media:' + id, UploadedBy: record.ownerId,
+      UploadedAt: Date.now(), Category: record.category,
+    };
+  }
+  await db.ref().update(updates);
+}
+
+async function readable(db, uid, id, moderator = false) {
   if (!objectId(id)) denied();
   const record = (await db.ref(`storageMediaObjects/${id}`).get()).val();
+  if (moderator && record?.state === 'pending') return record;
   if (!record || record.state !== 'ready') denied();
+  if (publicKind(record.kind)) return record;
   if (!await publicMap(db, id, record)) await authorize(db, uid, record, 'read');
   return record;
 }
@@ -161,18 +209,23 @@ function handler(admin) {
       const db = admin.database();
       const bucket = admin.storage().bucket();
       const bearer = request.get('authorization');
-      const uid = bearer?.startsWith('Bearer ')
-        ? (await admin.auth().verifyIdToken(bearer.slice(7), true)).uid : null;
+      const identity = bearer?.startsWith('Bearer ')
+        ? await admin.auth().verifyIdToken(bearer.slice(7), true) : null;
+      const uid = identity?.uid;
+      if (uid) await assertActive(db, uid);
       const id = request.query.id;
       const action = request.query.action;
       response.set('Cache-Control', 'private, no-store');
       if (request.method === 'GET' || request.method === 'HEAD') {
-        const record = await readable(db, uid, id);
+        const isReview = request.query.review === 'true';
+        if (isReview && identity?.ugcModerator !== true) denied();
+        const record = await readable(db, uid, id, isReview);
         if (action === 'metadata') {
           response.json({byteLength:record.byteLength, contentType:record.contentType});
           return;
         }
         response.type(record.contentType);
+        response.set('X-Content-Type-Options', 'nosniff');
         response.set('Accept-Ranges', 'bytes');
         response.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(record.fileName)}`);
         if (request.method === 'HEAD') {
@@ -213,14 +266,20 @@ function handler(admin) {
       } else if (request.method === 'POST' && action === 'finish') {
         response.json(await finish(db, bucket, uid, id));
       } else if (request.method === 'POST' && action === 'register-band-file') {
-        const record = await readable(db, uid, id);
-        if (record.kind !== 'band' || record.ownerId !== uid || record.bandId !== request.body?.bandId) denied();
+        if (!objectId(id)) denied();
+        const record = (await db.ref('storageMediaObjects/' + id).get()).val();
+        if (record?.kind !== 'band' || record.ownerId !== uid || record.bandId !== request.body?.bandId) denied();
+        await authorize(db, uid, record, 'write');
         const category = request.body?.category;
         if (typeof category !== 'string' || category.length > 100) denied();
-        await db.ref(`files/${record.bandId}/${id}`).transaction(current => current || {
-          FileName:record.fileName, FileUrl:`secure-media:${id}`, UploadedBy:uid,
-          UploadedAt:Date.now(), Category:category,
-        });
+        filterText(category);
+        if (record.state === 'ready' && record.category === category) {
+          response.json({success:true});
+          return;
+        }
+        if (record.state !== 'pending') denied();
+        await db.ref('storageMediaObjects/' + id + '/category').set(category);
+        await db.ref('moderationReports/media_' + id).transaction(current => current || mediaReview(id, record));
         response.json({success:true});
       } else if (request.method === 'DELETE' && objectId(id)) {
         const record = (await db.ref(`storageMediaObjects/${id}`).get()).val();
@@ -244,4 +303,4 @@ function handler(admin) {
   };
 }
 
-module.exports = {CHUNK_BYTES, authorize, publicMap, bindMap, begin, part, finish, readable, handler};
+module.exports = {CHUNK_BYTES, authorize, publicMap, bindMap, begin, part, finish, readable, handler, reviewMedia};

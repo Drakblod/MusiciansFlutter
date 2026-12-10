@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'package:flutter/material.dart';
 import '../widgets/profile_social_links.dart';
 import 'package:provider/provider.dart';
@@ -136,6 +137,20 @@ class _MusicianProfileScreenState extends State<MusicianProfileScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!isMe && widget.musician.userId != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  children: [
+                    ReportAction(kind: 'profile', itemId: widget.musician.userId),
+                    TextButton.icon(
+                      onPressed: () => confirmBlockUser(context, widget.musician.userId!),
+                      icon: const Icon(Icons.block),
+                      label: const Text('Block User'),
+                    ),
+                  ],
+                ),
+              ),
             // Hero Header Section
             Container(
               width: double.infinity,

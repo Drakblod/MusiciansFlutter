@@ -19,6 +19,8 @@ const cityGate = require('./city_verification');
 const eventReadModels = require('./event_read_models');
 const eventMutations = require('./event_mutations');
 const selfEventSubstitute = require('./self_event_substitute');
+const userSafety = require('./user_safety');
+exports.userSafety = onCall({ region: 'europe-west1' }, request => userSafety.handler(admin, request));
 const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
 const { resolvePublicationLocation } = require('./sub_request_publication_location');
 exports.storageMedia = onRequest({region:'europe-west1', cors:true, timeoutSeconds:540},
@@ -159,7 +161,17 @@ exports.commitUserCity = onCall({
   if(!clear&&(!cityBody(data,['nonce','operationId','location'])||typeof data.location!=='object')) {
     throw new HttpsError('invalid-argument','Invalid city confirmation.');
   }
+  await userSafety.assertActive(db, uid);
   const edits=profileEdits(profile);
+  userSafety.filterFields(profile, ['DisplayName','Nickname','About','CollabBio','History','Projects',
+    'Contact','MainInstrument','AudioSnippetTitle','Level','UserType','Instruments','Genres','Styles','CollabRoles']);
+  if (profile?.ProfilePictureUrl || profile?.AudioSnippetUrl) {
+    const current = (await db.ref('users/' + uid + '/info').get()).val();
+    await Promise.all([
+      userSafety.requireReviewedUpload(db, uid, profile.ProfilePictureUrl, 'profilePicture', current?.ProfilePictureUrl),
+      userSafety.requireReviewedUpload(db, uid, profile.AudioSnippetUrl, 'profileAudio', current?.AudioSnippetUrl),
+    ]);
+  }
   const receipt=clear?null:await cityGate.consumeGrant(db,uid,'profile',uid,
     data.nonce,data.operationId,data.location);
   const operationId=clear?`clear_${crypto.randomBytes(12).toString('hex')}`:data.operationId;
@@ -199,11 +211,15 @@ exports.mutateBandMembership = onCall({
   serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
   ingressSettings: 'ALLOW_ALL',
   timeoutSeconds: 60,
-}, request => {
+}, async request => {
   if (!['create','add','role','musicalRole','status','remove','leave','transfer','metadata'].includes(request.data?.action)) {
     throw new HttpsError('invalid-argument','Unsupported membership action.');
   }
-  return membershipAuthority.mutate(admin.database(), request.auth?.uid, request.data);
+  const db = admin.database();
+  if (request.auth?.uid) await userSafety.assertActive(db, request.auth.uid);
+  userSafety.filterFields(request.data?.metadata, ['Name','Description','About','Genres','Style_band',
+    'Location','RehearsalLocation','Style','Level','Qualification','EnsembleType']);
+  return membershipAuthority.mutate(db, request.auth?.uid, request.data);
 });
 const {
   buildEventProjections,
@@ -1132,6 +1148,7 @@ exports.publishSubRequestGroup = onCall({
   const callerId = request.auth.uid;
   const data = request.data || {};
   const db = admin.database();
+  await userSafety.assertActive(db, callerId);
   if (data.action === 'setMapVisibility') return setMapVisibility(db, callerId, data, isNewMemberRequest);
   const mode = data.ownEventSubstitute;
   let ownScope;
@@ -1172,6 +1189,13 @@ exports.publishSubRequestGroup = onCall({
   const existingMapVisibility = new Map();
   const linkedEventsMap = new Map();
   for (const slot of slots) {
+    userSafety.filterFields(slot, ['Description', 'description', 'Venue', 'venue', 'VenueName', 'venueName',
+      'Location', 'location', 'PayDetails', 'payDetails', 'Role', 'role', 'Instrument', 'instrument']);
+    const requestId = slot.subRequestId || slot.SubRequestId || slot.slotId || slot.SlotId;
+    if (eventReadModels.key(requestId) &&
+        (await db.ref('SubRequests/' + requestId + '/moderated').get()).val() === true) {
+      throw new HttpsError('permission-denied', 'This request was removed by moderation.');
+    }
     if (slot.showOnMapView !== undefined && typeof slot.showOnMapView !== 'boolean') {
       throw new HttpsError('invalid-argument', 'Map visibility must be a boolean.');
     }
@@ -1288,6 +1312,7 @@ exports.publishSubRequestGroup = onCall({
     const resolvedEndTime = isNewMember ? null : (slot.EndTime || slot.endTime || null);
     const resolvedDesc = (slot.Description || slot.description || slot.Notes || slot.notes || '').toString().trim();
     const resolvedPayDetails = (slot.PayDetails || slot.payDetails || '').toString().trim() || null;
+    userSafety.filterText(resolvedDesc, resolvedPayDetails, resolvedRequestType, resolvedEventType);
 
     const canonicalItem = {
       ...slot,
@@ -2152,7 +2177,7 @@ exports.revokeSubstituteAssignment = onCall({
       throw new HttpsError('failed-precondition', 'The original performance assignment no longer matches.');
     }
   }
-  const shouldRepublish = !scoped || await selfEventSubstitute.canRepublish(db, ownPlace);
+  const shouldRepublish = subReqData.moderated !== true && (!scoped || await selfEventSubstitute.canRepublish(db, ownPlace));
   const status = shouldRepublish ? 'published' : 'closed';
   const updates = {};
 
@@ -2421,6 +2446,10 @@ exports.getOrCreateDirectConversation = onCall({ region: 'europe-west1' }, async
   if (uid1 === uid2) {
     throw new HttpsError('invalid-argument', 'Cannot create a direct conversation with yourself.');
   }
+
+  const db = admin.database();
+  await userSafety.assertActive(db, uid1);
+  await userSafety.requireContact(db, uid1, uid2);
 
   // Deterministic SHA-256 pair key
   const sorted = [uid1, uid2].sort();
@@ -2779,7 +2808,11 @@ exports.sendDirectMessage = onCall(messagesCallableRuntime, async (request) => {
     throw new HttpsError('invalid-argument', 'Message exceeds maximum length of 4000 characters.');
   }
 
-  const convRef = admin.database().ref(`/conversations/${conversationId}`);
+  const db = admin.database();
+  await userSafety.assertActive(db, senderUid);
+  userSafety.filterText(text);
+
+  const convRef = db.ref(`/conversations/${conversationId}`);
   const convSnap = await convRef.once('value');
   if (!convSnap.exists()) {
     throw new HttpsError('not-found', 'Conversation does not exist.');
@@ -2800,17 +2833,19 @@ exports.sendDirectMessage = onCall(messagesCallableRuntime, async (request) => {
     throw new HttpsError('permission-denied', 'You are not a participant in this conversation.');
   }
 
-  if (convVal.conversationType === 'messages_group') {
+  if (['messages_group', 'band_section'].includes(convVal.conversationType)) {
     throw new HttpsError('failed-precondition', 'Use the group chat for this conversation.');
   }
 
   const isSessionChat = convVal.conversationType === 'session_chat';
 
-  if (!isSessionChat && !receiverUid) {
-    receiverUid = request.data?.receiverUserId;
-  }
-  if (!isSessionChat && !receiverUid) {
-    throw new HttpsError('failed-precondition', 'Could not determine receiver for this message.');
+  if (!isSessionChat) {
+    const members = Array.isArray(pMap) ? pMap.filter(uid => isParticipantMember(pMap, uid)) :
+      Object.keys(pMap || {}).filter(uid => isParticipantMember(pMap, uid));
+    if (new Set(members).size !== 2 || !receiverUid) {
+      throw new HttpsError('failed-precondition', 'Could not determine receiver for this message.');
+    }
+    await userSafety.requireContact(db, senderUid, receiverUid);
   }
 
   const msgRef = admin.database().ref(`/conversations/${conversationId}/messages`).push();
@@ -2865,7 +2900,7 @@ exports.sendDirectMessage = onCall(messagesCallableRuntime, async (request) => {
         uid !== senderUid && isParticipantMember(pMap, uid));
       await Promise.all(otherParticipants.map(uid =>
         publishNotification(uid, 'session_message', [conversationId, msgId], { conversationId })));
-    } else if (receiverUid) {
+    } else if (receiverUid && await userSafety.contactAllowed(db, senderUid, receiverUid)) {
       await publishNotification(receiverUid, 'direct_message', [conversationId, msgId], { conversationId });
     }
   } catch (error) {
@@ -3212,7 +3247,9 @@ exports.createBandSectionConversation = onCall({
   if (!groupName || typeof groupName !== 'string' || groupName.trim().length === 0) {
     throw new HttpsError('invalid-argument', 'groupName cannot be empty.');
   }
+  await userSafety.assertActive(admin.database(), callerUid);
   const trimmedGroupName = groupName.trim();
+  userSafety.filterText(trimmedGroupName);
   if (trimmedGroupName.length > 80) {
     throw new HttpsError('invalid-argument', 'groupName cannot exceed 80 characters.');
   }
@@ -3337,6 +3374,11 @@ exports.createMessagesGroupConversation = onCall(messagesCallableRuntime, async 
     throw new HttpsError('invalid-argument', 'Select at least one other participant.');
   }
   const db = admin.database();
+  await userSafety.assertActive(db, callerUid);
+  userSafety.filterText(name);
+  if (!(await Promise.all(invitees.map(uid => userSafety.contactAllowed(db, callerUid, uid)))).every(Boolean)) {
+    throw new HttpsError('permission-denied', 'One or more selected participants are unavailable.');
+  }
   const [accounts, profiles] = await Promise.all([
     admin.auth().getUsers(invitees.map(uid => ({ uid }))),
     Promise.all(invitees.map(uid => db.ref('publicUserProfiles').child(uid).get())),
@@ -3396,6 +3438,8 @@ exports.sendBandSectionMessage = onCall(messagesCallableRuntime, async (request)
     throw new HttpsError('invalid-argument', 'Message exceeds maximum length of 4000 characters.');
   }
 
+  await userSafety.assertActive(admin.database(), senderUid);
+  userSafety.filterText(text, replyToText, replyToSenderName);
   const convRef = admin.database().ref(`/conversations/${conversationId}`);
   const convSnap = await convRef.once('value');
   if (!convSnap.exists()) {
@@ -3598,7 +3642,9 @@ exports.manageBandSectionConversation = onCall({
     if (!groupName || typeof groupName !== 'string' || groupName.trim().length === 0) {
       throw new HttpsError('invalid-argument', 'groupName cannot be empty.');
     }
+    await userSafety.assertActive(admin.database(), callerUid);
     const trimmed = groupName.trim();
+    userSafety.filterText(trimmed);
     if (trimmed.length > 80) {
       throw new HttpsError('invalid-argument', 'groupName cannot exceed 80 characters.');
     }
@@ -3878,7 +3924,9 @@ exports.createSessionConversation = onCall({ region: 'europe-west1' }, async (re
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
 
+  await userSafety.assertActive(admin.database(), callerUid);
   const { sessionId, sessionTitle } = request.data || {};
+  userSafety.filterText(sessionTitle);
   if (!sessionId || typeof sessionId !== 'string' || sessionId.trim().length === 0) {
     throw new HttpsError('invalid-argument', 'sessionId is required.');
   }
@@ -4487,6 +4535,7 @@ exports.createMapPin = onCall({ region: 'europe-west1' }, async (request) => {
     throw new HttpsError('unauthenticated', 'User must be authenticated to create a map pin.');
   }
 
+  await userSafety.assertActive(admin.database(), callerUid);
   const data = request.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw new HttpsError('invalid-argument', 'Request data must be an object.');
@@ -4499,6 +4548,7 @@ exports.createMapPin = onCall({ region: 'europe-west1' }, async (request) => {
       throw new HttpsError('invalid-argument', `${name} must be a string.`);
     }
     const trimmed = val.trim();
+    userSafety.filterText(trimmed);
     if (trimmed.length > maxLength) {
       throw new HttpsError('invalid-argument', `${name} exceeds maximum allowed length.`);
     }
@@ -4641,6 +4691,9 @@ exports.createMapPin = onCall({ region: 'europe-west1' }, async (request) => {
 
   const media = await require('./storage_media').bindMap(db, callerUid, generatedId,
     persistedPayload.BandId, audioSnippetUrl, admin.app().options.projectId || process.env.GCLOUD_PROJECT);
+  if (persistedPayload.audioSnippetUrl && !media) {
+    throw new HttpsError('invalid-argument', 'Upload the track for review before publishing it.');
+  }
   if (media) { persistedPayload.audioSnippetUrl = media.url; persistedPayload.MediaObjectId = media.id; }
 
   // 8. Write atomically to canonical SubRequests/{generatedId} and publicMapPinFeed/{generatedId}
@@ -4674,6 +4727,7 @@ exports.updateMapPin = onCall({ region: 'europe-west1' }, async (request) => {
     throw new HttpsError('unauthenticated', 'User must be authenticated to update a map pin.');
   }
 
+  await userSafety.assertActive(admin.database(), callerUid);
   const data = request.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw new HttpsError('invalid-argument', 'Request data must be an object.');
@@ -4690,6 +4744,7 @@ exports.updateMapPin = onCall({ region: 'europe-west1' }, async (request) => {
       throw new HttpsError('invalid-argument', `${name} must be a string.`);
     }
     const trimmed = val.trim();
+    userSafety.filterText(trimmed);
     if (trimmed.length > maxLength) {
       throw new HttpsError('invalid-argument', `${name} exceeds maximum allowed length.`);
     }
@@ -4704,6 +4759,7 @@ exports.updateMapPin = onCall({ region: 'europe-west1' }, async (request) => {
   }
 
   const existing = snap.val() || {};
+  if (existing.moderated === true) throw new HttpsError('permission-denied', 'This pin was removed by moderation.');
   const notifMode = existing.NotificationMode || existing.notificationMode || (existing.extraFields && (existing.extraFields.NotificationMode || existing.extraFields.notificationMode));
   if (notifMode !== 'map_pin') {
     throw new HttpsError('failed-precondition', 'updateMapPin can only update ordinary map pins.');
@@ -4806,6 +4862,9 @@ exports.updateMapPin = onCall({ region: 'europe-west1' }, async (request) => {
     await require('./storage_media').bindMap(db, callerUid, pinId, existing.BandId,
       data.audioSnippetUrl, admin.app().options.projectId || process.env.GCLOUD_PROJECT);
   if (data.audioSnippetUrl !== undefined) {
+    if (updates.audioSnippetUrl && !media && updates.audioSnippetUrl !== existing.audioSnippetUrl) {
+      throw new HttpsError('invalid-argument', 'Upload the track for review before publishing it.');
+    }
     updates.MediaObjectId = media?.id ?? null;
     if (media) updates.audioSnippetUrl = media.url;
   }

@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import '../widgets/request_management_gate.dart';
 import '../utils/catalogue_loading.dart';
 import '../utils/private_file_download.dart';
@@ -770,7 +771,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('File "${file.name}" uploaded to $chosenCategory successfully!'),
+              content: Text('File submitted for review. It will appear after approval.'),
               backgroundColor: AppTheme.success,
             ),
           );
@@ -1508,6 +1509,12 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
             ),
           ),
           if (!isMe) ...[
+            ReportAction(
+              kind: 'band_message',
+              itemId: msg.id,
+              containerId: context.read<AppState>().activeBandId,
+              compact: true,
+            ),
             const SizedBox(width: 8),
             IconButton(
               icon: const Icon(Icons.reply, size: 16, color: AppTheme.textMuted),
@@ -1763,6 +1770,8 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                            if (fileData['UploadedBy'] != appState.currentUserId)
+                              ReportAction(kind: 'band_file', itemId: fileId, containerId: bandId, compact: true),
                             if (canDelete) IconButton(
                               icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
                               padding: EdgeInsets.zero,
@@ -3011,6 +3020,8 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
                   ),
                 ),
               ),
+              if (bandId != null && postId.isNotEmpty)
+                ReportAction(kind: 'band_news', itemId: postId, containerId: bandId, compact: true),
               if (isLeaderOrAdmin && bandId != null && postId.isNotEmpty)
                 IconButton(
                   icon: const Icon(Icons.delete_outline_rounded, color: AppTheme.danger, size: 20),

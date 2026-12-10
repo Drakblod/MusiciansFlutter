@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const admin = require('firebase-admin');
-const {initializeTestEnvironment, assertFails, assertSucceeds} = require('@firebase/rules-unit-testing');
+const {initializeTestEnvironment, assertFails} = require('@firebase/rules-unit-testing');
 const {initializeApp, deleteApp} = require('firebase/app');
 const {getAuth, connectAuthEmulator, signInWithCustomToken} = require('firebase/auth');
 const {ref, uploadBytes, getBytes, deleteObject} = require('firebase/storage');
@@ -76,14 +76,17 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
     after(async()=>{for(const client of apps)await deleteApp(client);await env.cleanup();await app.delete();});
 
     for(const kind of ['profilePictures','profileAudio','marketplaceImages','publicEventImages']) {
-      it(`${kind}: public reads, exact owner upload/delete, cross-owner denied`,async()=>{
+      it(`${kind}: legacy objects remain readable and client writes are denied`,async()=>{
         const p=`publicMedia/${kind}/${uids[0]}/file`;
         const owner=ref(env.authenticatedContext(uids[0]).storage(),p);
         const other=ref(env.authenticatedContext(uids[3]).storage(),p);
-        await assertSucceeds(uploadBytes(owner,bytes));
+        await env.withSecurityRulesDisabled(async context => {
+          await uploadBytes(ref(context.storage(),p),bytes);
+        });
+        await assertFails(uploadBytes(owner,bytes));
         assert.deepEqual(Buffer.from(await getBytes(ref(env.unauthenticatedContext().storage(),p))),bytes);
         await assertFails(uploadBytes(other,bytes));await assertFails(deleteObject(other));
-        await assertSucceeds(deleteObject(owner));
+        await assertFails(deleteObject(owner));
       });
     }
     it('private/unknown Storage paths cannot be written or read directly by any client',async()=>{
@@ -98,6 +101,9 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         assert.equal((await request(uids[0],'POST',{action:'finish',id:object})).status,200);
         assert.equal((await request(uids[0],'POST',{action:'register-band-file',id:object}, {bandId,category:'scores'})).status,200);
       }
+      assert.equal((await request(uids[1],'GET',{id:object})).status,403);
+      assert.equal((await db.ref(`files/${bandId}`).get()).exists(),false);
+      await media.reviewMedia(db,{itemId:object,ownerId:uids[0],kind:'band'},true);
       const files=(await db.ref(`files/${bandId}`).get()).val();
       assert.deepEqual(Object.keys(files),[object]);assert.equal(files[object].FileUrl,`secure-media:${object}`);
       const response=await request(uids[1],'GET',{id:object});assert.equal(response.status,200);
@@ -132,6 +138,8 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       const binding=await media.bindMap(db,uids[0],`media_pin_${tag}`,null,`secure-media:${id}`,projectId);
       await db.ref().update({[binding.path]:`media_pin_${tag}`,[`SubRequests/media_pin_${tag}`]:{
         NotificationMode:'map_pin',Status:'published',MediaObjectId:id,CreatorUserId:uids[0]}});
+      assert.equal((await request(null,'GET',{id})).status,403);
+      await media.reviewMedia(db,{itemId:id,ownerId:uids[0],kind:'map'},true);
       assert.equal((await request(null,'GET',{id})).status,200);
       assert.equal((await request(uids[3],'DELETE',{id})).status,403);
       await db.ref(`SubRequests/media_pin_${tag}/Status`).set('draft');

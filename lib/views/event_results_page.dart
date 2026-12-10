@@ -12,12 +12,14 @@ import '../widgets/custom_top_bar.dart';
 import '../utils/band_event_presentation.dart';
 import '../utils/band_member_role_label.dart';
 import '../widgets/band_event_overview_card.dart';
+import '../widgets/user_safety_actions.dart';
 
 class MemberResultItem {
   final String userId;
   final String displayName;
   final String? primarySkill;
   final String? reason;
+  final bool isGuest;
   final EventResponseStatus responseStatus;
 
   MemberResultItem({
@@ -25,6 +27,7 @@ class MemberResultItem {
     required this.displayName,
     this.primarySkill,
     this.reason,
+    this.isGuest = false,
     required this.responseStatus,
   });
 }
@@ -512,6 +515,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
           displayName: name,
           primarySkill: primarySkill,
           reason: status == EventResponseStatus.uncertain ? reason : null,
+          isGuest: true,
           responseStatus: status,
         );
 
@@ -912,13 +916,13 @@ class _EventResultsPageState extends State<EventResultsPage> {
 
                   // Expanded Member / Substitute List
                   if (isYesActive)
-                    _buildMemberListContainer('YES Respondents (${item.yesMembers.length})', item.yesMembers, AppTheme.success),
+                    _buildMemberListContainer('YES Respondents (${item.yesMembers.length})', item.yesMembers, AppTheme.success, event.id, item.scheduleItemId),
                   if (isNoActive)
-                    _buildMemberListContainer('NO Respondents (${item.noMembers.length})', item.noMembers, AppTheme.danger),
+                    _buildMemberListContainer('NO Respondents (${item.noMembers.length})', item.noMembers, AppTheme.danger, event.id, item.scheduleItemId),
                   if (isUncertainActive)
-                    _buildMemberListContainer('UNCERTAIN Respondents (${item.uncertainMembers.length})', item.uncertainMembers, AppTheme.warning),
+                    _buildMemberListContainer('UNCERTAIN Respondents (${item.uncertainMembers.length})', item.uncertainMembers, AppTheme.warning, event.id, item.scheduleItemId),
                   if (isNoAnswerActive)
-                    _buildMemberListContainer('NO ANSWER (${item.noAnswerMembers.length})', item.noAnswerMembers, AppTheme.textSecondary),
+                    _buildMemberListContainer('NO ANSWER (${item.noAnswerMembers.length})', item.noAnswerMembers, AppTheme.textSecondary, event.id, item.scheduleItemId),
                   if (isSubsActive)
                     _buildSubstituteListContainer('Confirmed Substitutes (${item.substitutes.length})', item.substitutes, Colors.purpleAccent),
                 ],
@@ -998,7 +1002,13 @@ class _EventResultsPageState extends State<EventResultsPage> {
     );
   }
 
-  Widget _buildMemberListContainer(String title, List<MemberResultItem> list, Color color) {
+  Widget _buildMemberListContainer(
+    String title,
+    List<MemberResultItem> list,
+    Color color,
+    String? eventId,
+    String? scheduleItemId,
+  ) {
     if (list.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(top: 10),
@@ -1088,6 +1098,23 @@ class _EventResultsPageState extends State<EventResultsPage> {
                       ],
                     ),
                   ),
+                  if (eventId != null &&
+                      m.userId != _observedUid &&
+                      m.reason?.trim().isNotEmpty == true &&
+                      m.reason != 'Content removed by moderation.')
+                    ReportAction(
+                      kind: m.isGuest
+                          ? 'guest_rsvp_note'
+                          : scheduleItemId == null
+                              ? 'event_rsvp_note'
+                              : 'schedule_rsvp_note',
+                      itemId: m.userId,
+                      containerId: widget.bandId,
+                      eventId: eventId,
+                      scheduleItemId: scheduleItemId,
+                      tooltip: 'Report RSVP note',
+                      compact: true,
+                    ),
                 ],
               ),
             );

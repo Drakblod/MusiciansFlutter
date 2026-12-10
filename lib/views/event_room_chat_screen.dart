@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -205,6 +206,13 @@ class _EventRoomChatScreenState extends State<EventRoomChatScreen> {
                                 child: Column(
                                   crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                                   children: [
+                                    if (!isMe)
+                                      ReportAction(
+                                        kind: 'band_message',
+                                        itemId: msg.id,
+                                        containerId: '${widget.bandId}_room_${widget.eventRoom.roomId}',
+                                        compact: true,
+                                      ),
                                     if (!isMe)
                                       Text(
                                         msg.senderName ?? 'Member',

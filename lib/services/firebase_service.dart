@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart' show kIsWeb, debugPrint, defaultTargetP
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/services.dart' show MethodChannel;
@@ -445,76 +444,28 @@ class FirebaseService {
     String userId,
     Uint8List? bytes,
     String? path,
-  ) async {
-    try {
-      final ref = FirebaseStorage.instance
-          .ref()
-          .child('publicMedia/profileAudio')
-          .child(userId)
-          .child('snippet_${DateTime.now().millisecondsSinceEpoch}.mp3');
-
-      UploadTask uploadTask;
-      if (bytes != null) {
-        uploadTask = ref.putData(
-          bytes,
-          SettableMetadata(contentType: 'audio/mpeg'),
-        );
-      } else if (path != null) {
-        uploadTask = ref.putFile(File(path));
-      } else {
-        throw Exception("Both audio bytes and path are null for upload");
-      }
-      final snapshot = await uploadTask;
-      final url = await snapshot.ref.getDownloadURL();
-      return url;
-    } catch (e) { _rethrowAccessDenied(e);
-      print("[FirebaseService] Error uploading audio snippet: $e");
-      rethrow;
-    }
-  }
+  ) => _queuePublicMedia(
+    userId, 'profileAudio', 'audio.mp3', 'audio/mpeg', bytes, path,
+  );
 
   Future<String> uploadProfilePictureAsync(
     String userId,
     Uint8List? bytes,
     String? path,
-  ) async {
-    try {
-      final ref = FirebaseStorage.instance
-          .ref()
-          .child('publicMedia/profilePictures')
-          .child(userId)
-          .child(
-            'profile_${userId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
-          );
+  ) => _queuePublicMedia(
+    userId, 'profilePicture', 'profile.jpg', 'image/jpeg', bytes, path,
+  );
 
-      UploadTask uploadTask;
-      final metadata = SettableMetadata(contentType: 'image/jpeg');
-      if (bytes != null) {
-        uploadTask = ref.putData(bytes, metadata);
-      } else if (path != null && !kIsWeb) {
-        uploadTask = ref.putFile(File(path), metadata);
-      } else {
-        throw Exception("Both picture bytes and path are null for upload");
-      }
-      final snapshot = await uploadTask;
-      final url = await snapshot.ref.getDownloadURL();
-      return url;
-    } catch (e) { _rethrowAccessDenied(e);
-      print("[FirebaseService] Error uploading profile picture: $e");
-      rethrow;
-    }
-  }
-
-  List<String> _parseList(dynamic val) {
-    if (val == null) return [];
-    if (val is List) return val.map((e) => e.toString()).toList();
-    if (val is Map) return val.values.map((e) => e.toString()).toList();
-    return [val.toString()];
-  }
-
-  // ==========================================
-  // 3. Favorites
-  // ==========================================
+  Future<String> _queuePublicMedia(
+    String uid, String kind, String filename, String mime, Uint8List? bytes, String? path,
+  ) => _forCurrentSession(() async {
+    if (uid != currentUserId) throw const PrivateDataAccessException();
+    final data = bytes ?? (path != null && !kIsWeb ? await File(path).readAsBytes() : null);
+    if (data == null || data.isEmpty) throw ArgumentError('A file is required.');
+    final media = StorageMediaService();
+    final id = await media.upload(kind: kind, bytes: data, fileName: filename, contentType: mime);
+    return media.publicUrl(id);
+  });
 
   Future<bool> isFavoriteAsync(String targetUserId) async {
     final selfId = currentUserId;
@@ -534,6 +485,17 @@ class FirebaseService {
       await _dbRef('users/$selfId/Favorites/$targetUserId').remove();
     }
   }
+
+  List<String> _parseList(dynamic val) {
+    if (val == null) return [];
+    if (val is List) return val.map((e) => e.toString()).toList();
+    if (val is Map) return val.values.map((e) => e.toString()).toList();
+    return [val.toString()];
+  }
+
+  // ==========================================
+  // 3. Favorites
+  // ==========================================
 
   Future<List<String>> getFavoriteUserIdsAsync() async {
     final selfId = currentUserId;
@@ -2608,34 +2570,13 @@ class FirebaseService {
     String listingId,
     List<XFile> images,
   ) async {
-    List<String> urls = [];
-    for (int i = 0; i < images.length; i++) {
-      try {
-        final image = images[i];
-        final ref = FirebaseStorage.instance
-            .ref()
-            .child('publicMedia/marketplaceImages')
-            .child(currentUserId ?? (throw const PrivateDataAccessException()))
-            .child(listingId)
-            .child('image_${i}_${DateTime.now().millisecondsSinceEpoch}.jpg');
-
-        UploadTask uploadTask;
-        if (kIsWeb) {
-          final bytes = await image.readAsBytes();
-          uploadTask = ref.putData(
-            bytes,
-            SettableMetadata(contentType: 'image/jpeg'),
-          );
-        } else {
-          uploadTask = ref.putFile(File(image.path));
-        }
-        final snapshot = await uploadTask;
-        final url = await snapshot.ref.getDownloadURL();
-        urls.add(url);
-      } catch (e) { _rethrowAccessDenied(e);
-        print("[FirebaseService] Error uploading image: $e");
-        rethrow;
-      }
+    final uid = currentUserId ?? (throw const PrivateDataAccessException());
+    final urls = <String>[];
+    for (final image in images) {
+      final mime = _getMimeType(image.name);
+      urls.add(await _queuePublicMedia(
+        uid, 'listingImage', image.name, mime, await image.readAsBytes(), null,
+      ));
     }
     return urls;
   }
@@ -2716,23 +2657,14 @@ class FirebaseService {
     return listings;
   }
 
-  Future<void> reportListingAsync(
-    String listingId,
-    String reportedByUserId,
-    String reason,
-  ) async {
-    final ref = _dbRef('reportedListings').push();
-    await ref.set({
-      'listingId': listingId,
-      'reportedByUserId': reportedByUserId,
-      'reason': reason,
-      'timestamp': DateTime.now().toUtc().toIso8601String(),
+  Future<Map<String, dynamic>> userSafetyAsync(
+    String action, [Map<String, dynamic> payload = const {},]
+  ) => _forCurrentSession(() async {
+    final result = await _functions.httpsCallable('userSafety').call({
+      ...payload, 'action': action,
     });
-  }
-
-  // ==========================================
-  // 10. Band Room Events (Spond-like)
-  // ==========================================
+    return Map<String, dynamic>.from(result.data as Map);
+  });
 
   static const Set<String> _eventEditableWhitelist = {
     'title',
@@ -3260,6 +3192,7 @@ class FirebaseService {
     final updatedData = {
       ...data,
       'id': ref.key,
+      'authorId': currentUserId,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     };
     await ref.set(updatedData);
@@ -3934,35 +3867,10 @@ class FirebaseService {
     }
   }
 
-  Future<String> uploadPublicEventCoverImageAsync(
-    XFile image, [
-    String? eventId,
-  ]) async {
-    try {
-      final id = eventId ?? 'event_${DateTime.now().millisecondsSinceEpoch}';
-      final ref = FirebaseStorage.instance
-          .ref()
-          .child('publicMedia/publicEventImages')
-          .child(currentUserId ?? (throw const PrivateDataAccessException()))
-          .child(id)
-          .child('cover_${DateTime.now().millisecondsSinceEpoch}.jpg');
-
-      UploadTask uploadTask;
-      final metadata = SettableMetadata(contentType: 'image/jpeg');
-      if (kIsWeb) {
-        final bytes = await image.readAsBytes();
-        uploadTask = ref.putData(bytes, metadata);
-      } else {
-        uploadTask = ref.putFile(File(image.path), metadata);
-      }
-
-      final snapshot = await uploadTask;
-      final url = await snapshot.ref.getDownloadURL();
-      return url;
-    } catch (e) { _rethrowAccessDenied(e);
-      debugPrint("Error uploading public event cover image: $e");
-      rethrow;
-    }
+  Future<String> uploadPublicEventCoverImageAsync(XFile image, [String? eventId]) async {
+    final uid = currentUserId ?? (throw const PrivateDataAccessException());
+    return _queuePublicMedia(
+      uid, 'eventImage', image.name, _getMimeType(image.name), await image.readAsBytes(), null,
+    );
   }
 }
-

@@ -4,6 +4,7 @@ const {createHash}=require('node:crypto');
 const {key,manualInvite,legacyCalendarEvent,eventPayment,schedulePin}=require('./event_read_models');
 const {requireManager}=require('./membership_authority');
 const {eligible,scheduleObligations}=require('./event_readiness');
+const {assertActive,filterFields,filterText}=require('./user_safety');
 const {effectiveRsvpDeadlineMs,isBeforeRsvpDeadline,stagedRsvpTimeline}=require('./rsvp_deadline');
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const text=(value,max=4000)=>typeof value==='string'&&value.trim().length>0&&
@@ -12,6 +13,7 @@ const boundedInt=value=>Number.isSafeInteger(value)&&value>=0?value:undefined;
 function fields(input,previous={}) {
   if(!record(input)||JSON.stringify(input).length>65536)
     throw new HttpsError('invalid-argument','Invalid Event data.');
+  filterFields(input,['title','description','eventType','location','venue','additionalNotes','city']);
   const out={};
   for(const field of ['title','description','eventType','location','venue','startDateTime',
     'endDateTime','additionalNotes','parentEventId','city','placeId','locationPrecision',
@@ -58,6 +60,7 @@ function fields(input,previous={}) {
     const pinFields=['latitude','longitude','locationPrecision','locationStatus','city','placeId'];
     out.rehearsals=input.rehearsals.map((part,index)=>{
       if(!record(part))throw new HttpsError('invalid-argument','Invalid Event schedule item.');
+      filterFields(part,['title','location','venue','description','type','city']);
       const safe={id:key(part.id)?part.id:String(index)};
       for(const field of ['title','date','startTime','endTime','location','venue','description',
         'type','city','placeId','locationPrecision','locationStatus']){
@@ -106,6 +109,7 @@ function fields(input,previous={}) {
 async function mutate(db,uid,data) {
   if(!key(uid)||!record(data)||JSON.stringify(data).length>70000)
     throw new HttpsError('invalid-argument','Invalid Event mutation.');
+  await assertActive(db,uid);
   const {action,bandId,eventId}=data;
   if(!key(bandId)||!key(eventId))throw new HttpsError('invalid-argument','Invalid Event identity.');
   const ref=db.ref(`Bands/${bandId}/Events/${eventId}`);
@@ -113,6 +117,7 @@ async function mutate(db,uid,data) {
     const status=text(data.status,20)?.toLowerCase();
     if(!['attending','maybe','declined'].includes(status))
       throw new HttpsError('invalid-argument','Invalid invitation response.');
+    filterText(data.comment);
     const comment=data.comment==null?null:text(data.comment,1000);
     if(data.comment!=null&&!comment)throw new HttpsError('invalid-argument','Invalid comment.');
     const snapshot=await ref.get();
@@ -143,6 +148,7 @@ async function mutate(db,uid,data) {
   if(action==='saveCalendar'){
     const safe=legacyCalendarEvent(bandId,eventId,data.event);
     if(!safe)throw new HttpsError('invalid-argument','Calendar title is required.');
+    filterFields(safe,['Title','title','Description','description','eventType','Location','location','Venue','venue']);
     await db.ref(`Bands/${bandId}/Calendar/${eventId}`).set({...safe,CreatorId:uid});
     return {success:true,eventId};
   }

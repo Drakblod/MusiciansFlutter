@@ -1,3 +1,4 @@
+import 'user_safety_actions.dart';
 import 'request_management_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -756,6 +757,14 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!isCreator && currentUserId != null && !isEventProjection)
+              Align(
+                alignment: Alignment.centerRight,
+                child: ReportAction(
+                  kind: isStaffingCard ? 'request' : 'map_pin',
+                  itemId: widget.gig.subRequestId ?? widget.gig.id,
+                ),
+              ),
             // 1. Band name and Genres / Band Types on same row (wrapping cleanly) + Close button
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,

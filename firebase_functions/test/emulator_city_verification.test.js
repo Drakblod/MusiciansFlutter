@@ -87,14 +87,25 @@ describe(`INTERNATIONAL-CITY-PICKER-01 server grants and rules: ${rules}`,functi
       const {candidates:[selected]}=await call('searchCatalogueCities',{query:'Ljusdal',sessionToken});
       const receipt=await call('resolveCatalogueCity',{placeId:selected.placeId,sessionToken,
         purpose:'profile',targetId:uid,city:selected.city,country:selected.country});
+      const pictureId = 'c1'.repeat(16);
+      const audioId = 'c2'.repeat(16);
+      await db.ref().update({
+        ['storageMediaObjects/' + pictureId]: {ownerId:uid,kind:'profilePicture',state:'pending'},
+        ['storageMediaObjects/' + audioId]: {ownerId:uid,kind:'profileAudio',state:'ready'},
+      });
+      const mediaUrl = id => 'http://127.0.0.1:5001/' + project + '/europe-west1/storageMedia?id=' + id;
       const profile={DisplayName:'After',UserType:'Guitar',MainInstrument:'Guitar',Nickname:'Musician',
         Instruments:['Guitar','Piano'],Genres:['Rock'],CollabRoles:['Musician'],CollabRemote:true,
-        ProfilePictureUrl:'https://example.test/photo.jpg',SpotifyUrl:'https://open.spotify.com/artist/primary',
+        ProfilePictureUrl:mediaUrl(pictureId),SpotifyUrl:'https://open.spotify.com/artist/primary',
         YoutubeUrl:'https://youtube.com/@primary',AdditionalSpotifyUrls:['https://open.spotify.com/artist/additional'],
         AdditionalYoutubeUrls:['https://youtube.com/@additional'],
-        AudioSnippetUrl:'https://example.test/track.wav',AudioSnippetTitle:'  Summer   Take  '};
+        AudioSnippetUrl:mediaUrl(audioId),AudioSnippetTitle:'  Summer   Take  '};
       const save={nonce:receipt.nonce,operationId:'profile_save',location:receipt.location,targetId:uid,profile};
       const before=(await db.ref(user).get()).val();
+      await assert.rejects(() => call('commitUserCity',{
+        ...save, profile: {...profile, ProfilePictureUrl:'https://example.test/unreviewed.jpg'},
+      }), error => error.code === 'functions/invalid-argument');
+      assert.deepStrictEqual((await db.ref(user).get()).val(),before);
       await assert.rejects(()=>call('commitUserCity',{...save,targetId:bob}),
         error=>error.code==='functions/permission-denied');
       for(const key of ['Email','PushToken','Role','Bands','PublicLocation','CityOperationId']) {

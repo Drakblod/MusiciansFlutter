@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -128,123 +129,6 @@ class _ListingDetailsPageState extends State<ListingDetailsPage> {
         setState(() => _isActionLoading = false);
       }
     }
-  }
-
-  void _showReportDialog() {
-    final reasons = ['Spam', 'Fraud / Scam', 'Duplicate Listing', 'Offensive Content', 'Other'];
-    String selectedReason = reasons.first;
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F0C20).withOpacity(0.95),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF2E2A4E), width: 1.5),
-                ),
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'REPORT LISTING',
-                      style: GoogleFonts.outfit(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 2,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Why are you reporting this listing?',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ...reasons.map((reason) {
-                      return RadioListTile<String>(
-                        value: reason,
-                        groupValue: selectedReason,
-                        title: Text(reason, style: GoogleFonts.inter(color: Colors.white, fontSize: 14)),
-                        activeColor: AppTheme.primaryAccent,
-                        onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() => selectedReason = val);
-                          }
-                        },
-                        contentPadding: EdgeInsets.zero,
-                      );
-                    }),
-                    const SizedBox(height: 24),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: Color(0xFF2E2A4E)),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            onPressed: () => Navigator.pop(context),
-                            child: Text(
-                              'Cancel',
-                              style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.danger,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            onPressed: () async {
-                              final appState = Provider.of<AppState>(context, listen: false);
-                              final currentUserId = appState.currentUserId;
-                              if (currentUserId != null && widget.listing.id != null) {
-                                await appState.firebaseService.reportListingAsync(
-                                  widget.listing.id!,
-                                  currentUserId,
-                                  selectedReason,
-                                );
-                              }
-                              if (context.mounted) {
-                                Navigator.pop(context); // Close dialog
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Listing reported. Thank you for keeping our platform safe.'),
-                                    backgroundColor: AppTheme.success,
-                                  ),
-                                );
-                              }
-                            },
-                            child: Text(
-                              'Report',
-                              style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   @override
@@ -593,20 +477,7 @@ class _ListingDetailsPageState extends State<ListingDetailsPage> {
                       // Action Row for Buyer
                       Row(
                         children: [
-                          // Report button
-                          GestureDetector(
-                            onTap: _showReportDialog,
-                            child: Container(
-                              height: 52,
-                              width: 52,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.05),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFF2E2A4E)),
-                              ),
-                              child: const Icon(Icons.outlined_flag_rounded, color: Colors.redAccent),
-                            ),
-                          ),
+                          ReportAction(kind: 'listing', itemId: widget.listing.id),
                           const SizedBox(width: 12),
                           // Contact Seller button
                           Expanded(

@@ -43,6 +43,18 @@ class MockRsvpDesignFirebaseService extends FirebaseService {
   @override
   Stream<BandEvent?> subscribeToManagerBandEvent(String bandId, String eventId) => subscribeToBandEvent(bandId, eventId);
 
+  final reports = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> userSafetyAsync(
+    String action, [
+    Map<String, dynamic> payload = const {},
+  ]) async {
+    expect(action, 'report');
+    reports.add(payload);
+    return {'received': true};
+  }
+
   BandEvent? mockEvent;
   bool mockCanManage = true;
   List<BandMember> mockMembers = [];
@@ -839,6 +851,93 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('RSVP report targets the selected performance by saved ID', (tester) async {
+      tester.view.physicalSize = const Size(430, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final responseTime = DateTime.utc(2099, 12, 1);
+      final event = BandEvent(
+        id: 'manager-results',
+        title: 'Winter programme',
+        eventType: 'Concert',
+        location: '',
+        description: '',
+        startDateTime: '2099-12-07T00:00:00Z',
+        endDateTime: '2099-12-11T23:59:59Z',
+        additionalNotes: '',
+        createdBy: 'creator_user_1',
+        createdAt: responseTime.millisecondsSinceEpoch,
+        updatedAt: responseTime.millisecondsSinceEpoch,
+        requireResponse: true,
+        rehearsals: [
+          EventRehearsal(
+            id: 'second', title: 'Evening set', type: 'Concert',
+            date: '2099-12-10', startTime: '17:00', endTime: '18:30',
+          ),
+          EventRehearsal(
+            id: 'first', title: 'Morning set', type: 'Concert',
+            date: '2099-12-10', startTime: '10:00', endTime: '11:00',
+          ),
+        ],
+        scheduleResponses: {
+          'first': {'elli': EventResponse(status: 'Yes', timestamp: responseTime)},
+          'second': {
+            'elli': EventResponse(
+              status: 'Uncertain',
+              timestamp: responseTime,
+              uncertainReason: 'Available only after 17:30',
+            ),
+          },
+        },
+      );
+      final service = MockRsvpDesignFirebaseService()
+        ..mockEvent = event
+        ..mockMembers = [BandMember(userId: 'elli', role: 'Member', nickname: 'Elli')];
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppState>(
+          create: (_) => MockRsvpDesignAppState(service),
+          child: MaterialApp(
+            home: EventResultsPage(bandId: 'band_1', eventId: event.id!, initialEvent: event),
+          ),
+        ),
+      );
+      await pumpUiTransitions(tester);
+      final firstCard = find.byKey(const ValueKey('first'));
+      final secondCard = find.byKey(const ValueKey('second'));
+      expect(tester.getTopLeft(firstCard).dy, lessThan(tester.getTopLeft(secondCard).dy));
+      final uncertain = find.descendant(of: secondCard, matching: find.text('UNCERTAIN (1)'));
+      await tester.ensureVisible(uncertain);
+      await tester.tap(uncertain);
+      await pumpUiTransitions(tester);
+      expect(find.text('"Available only after 17:30"'), findsOneWidget);
+      final flag = find.byTooltip('Report RSVP note');
+      expect(flag, findsOneWidget);
+      await tester.ensureVisible(flag);
+      await tester.tap(flag);
+      await pumpUiTransitions(tester);
+      await tester.tap(find.text('Reason'));
+      await pumpUiTransitions(tester);
+      await tester.tap(find.text('Harassment or abuse').last);
+      await pumpUiTransitions(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+      await pumpUiTransitions(tester);
+      expect(service.reports, [
+        {
+          'kind': 'schedule_rsvp_note',
+          'id': 'elli',
+          'containerId': 'band_1',
+          'eventId': 'manager-results',
+          'scheduleItemId': 'second',
+          'reason': 'harassment',
+        },
+      ]);
+      expect(find.text('Report received. Thank you.'), findsOneWidget);
+      expect(service.lastUpdatedStatus, isNull);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('16. EventResultsPage displays legacy event descriptions and omits empty descriptions', (tester) async {
       tester.view.physicalSize = const Size(1200, 3000);

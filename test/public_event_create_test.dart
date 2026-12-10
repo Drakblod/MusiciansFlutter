@@ -527,7 +527,7 @@ void main() {
       expect(PublicCalendarEvent.fromJson(created.toJson(), created.id).genres, ['Blues']);
     });
 
-    testWidgets('Renders Cover Image section and supports image URL', (tester) async {
+    testWidgets('Renders the reviewed Cover Image upload and allows publication without a cover', (tester) async {
       tester.view.physicalSize = const Size(1000, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -566,11 +566,8 @@ void main() {
       final descField = find.widgetWithText(TextFormField, 'Detailed program, schedule, line-up, participant details...');
       await tester.enterText(descField, 'Show with poster.');
 
-      // Enter custom image URL
-      final urlField = find.widgetWithText(TextFormField, 'https://example.com/poster.jpg');
-      await tester.ensureVisible(urlField);
-      await pumpUiTransitions(tester);
-      await tester.enterText(urlField, 'https://example.com/custom_poster.jpg');
+      expect(find.text('Or paste image link (Optional)'), findsNothing);
+      expect(find.text('New cover images are reviewed before they appear publicly.'), findsOneWidget);
       await pumpUiTransitions(tester);
 
       // Tap Publish Event
@@ -582,7 +579,7 @@ void main() {
 
       final events = await repo.getUpcomingEvents();
       final created = events.firstWhere((e) => e.title == 'Poster Showcase');
-      expect(created.imageUrl, 'https://example.com/custom_poster.jpg');
+      expect(created.imageUrl, isNull);
     });
   });
 

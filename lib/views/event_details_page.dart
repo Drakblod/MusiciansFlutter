@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../widgets/open_event_address_button.dart';
@@ -710,6 +711,15 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
           controller: _scrollController,
           padding: const EdgeInsets.all(20),
           children: [
+            if (currentUserId != null && currentUserId != event.createdBy)
+              Align(
+                alignment: Alignment.centerRight,
+                child: ReportAction(
+                  kind: 'band_event',
+                  itemId: widget.eventId,
+                  containerId: widget.bandId,
+                ),
+              ),
             if (widget.notificationNotice case final String notice)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),

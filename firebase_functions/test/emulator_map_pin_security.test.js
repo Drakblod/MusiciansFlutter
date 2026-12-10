@@ -200,6 +200,8 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
   // 6. createMapPin creates canonical plus one sanitized projection
   it('6. createMapPin creates canonical plus one sanitized projection', async () => {
     const createCallable = httpsCallable(clientFunctionsAlice, 'createMapPin');
+    const audioId = 'f1'.repeat(16);
+    await adminDb.ref('storageMediaObjects/' + audioId).set({kind:'map',ownerId:userAlice,state:'pending'});
     const result = await createCallable({
       eventType: 'gigConcert',
       latitude: 59.332,
@@ -212,7 +214,7 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
       date: '2026-11-15',
       startTime: '20:00',
       endTime: '23:00',
-      audioSnippetUrl: 'https://example.com/audio.mp3',
+      audioSnippetUrl: 'secure-media:' + audioId,
       audioSnippetTitle: 'Jazz Solo',
     });
 
@@ -223,6 +225,8 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
     const canonicalSnap = await adminDb.ref(`SubRequests/${createdPinId}`).get();
     assert.strictEqual(canonicalSnap.exists(), true);
     assert.strictEqual(canonicalSnap.val().NotificationMode, 'map_pin');
+    assert.strictEqual(canonicalSnap.val().MediaObjectId, audioId);
+    assert.strictEqual((await adminDb.ref('storageMediaObjects/' + audioId + '/state').get()).val(), 'pending');
 
     const projectionSnap = await adminDb.ref(`publicMapPinFeed/${createdPinId}`).get();
     assert.strictEqual(projectionSnap.exists(), true);

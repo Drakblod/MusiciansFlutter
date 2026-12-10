@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -796,6 +797,13 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 4),
+                                  if (!isMe && msg.senderId != null)
+                                    ReportAction(
+                                      kind: 'message',
+                                      itemId: msg.id,
+                                      containerId: widget.conversationId,
+                                      compact: true,
+                                    ),
                                   // Reply action
                                   IconButton(
                                     icon: const Icon(Icons.reply, size: 16, color: Colors.white30),

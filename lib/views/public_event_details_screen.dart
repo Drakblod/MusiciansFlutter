@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -252,6 +253,8 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (!canManage)
+                Align(alignment: Alignment.centerRight, child: ReportAction(kind: 'public_event', itemId: activeEvent.id)),
               // Hero Banner Header
               Container(
                 padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),

@@ -1,3 +1,4 @@
+import '../widgets/user_safety_actions.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../widgets/open_event_address_button.dart';
@@ -164,6 +165,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
             }
           }
           _resolvedReceiverId = counterpart?.id;
+          final contactId = counterpart?.id ?? widget.receiverId;
           final displayName = counterpart?.name ??
               (counterpart != null && counterpart.id != widget.receiverId
                   ? 'Unknown participant'
@@ -253,6 +255,14 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                             ],
                           ),
                         ),
+                        if (contactId.isNotEmpty && contactId != appState.currentUserId)
+                          PopupMenuButton<String>(
+                            tooltip: 'Conversation actions',
+                            onSelected: (_) => confirmBlockUser(context, contactId),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'block', child: Text('Block User')),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -728,6 +738,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                   ),
                                 ),
                               ),
+                              if (!isMe && msg.senderId != null)
+                                ReportAction(
+                                  kind: 'message',
+                                  itemId: msg.id,
+                                  containerId: widget.conversationId,
+                                  compact: true,
+                                ),
                             ],
                           ),
                         );
