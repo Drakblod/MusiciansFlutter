@@ -23,13 +23,15 @@ async function withContentWrite(db, uid, write) {
   }
 }
 
-async function closeContentWrites(db, uid) {
-  const closed = await db.ref(statePath(uid)).transaction(current => ({
-    ...current, deleting: current?.deleting || Date.now(),
-  }));
-  if (closed.snapshot.child('writes').exists()) {
+async function reserveDeletion(db, uid) {
+  const reservation = await db.ref(statePath(uid)).transaction(current => {
+    if (current?.writes && Object.keys(current.writes).length) return;
+    return {...current, deleting: current?.deleting ?? Date.now()};
+  });
+  if (!reservation.committed) {
     throw new HttpsError('failed-precondition',
-      'A content operation is still being processed. Try deleting your account again.');
+      'A content operation is still being processed. Try deleting your account again.',
+      {reason:'account-content-busy'});
   }
 }
 
@@ -105,4 +107,4 @@ async function cleanupOwnedContent(db, bucket, uid) {
   return updates;
 }
 
-module.exports = {withContentWrite, closeContentWrites, cleanupOwnedContent};
+module.exports = {withContentWrite, reserveDeletion, cleanupOwnedContent};

@@ -456,8 +456,6 @@ class AppState extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      _unreadSubscription?.cancel();
-      _userNotificationsSubscription?.cancel();
       await firebaseService.deleteUserAccountAsync();
       if (currentUserId != uid || _membershipMutationEpoch != epoch) {
         throw StateError('Your session changed. Please try again.');

@@ -10,7 +10,7 @@ const {initializeApp, deleteApp} = require('firebase/app');
 const {getAuth, connectAuthEmulator, signInWithCustomToken} = require('firebase/auth');
 const {getFunctions, connectFunctionsEmulator, httpsCallable} = require('firebase/functions');
 const {getDatabase, connectDatabaseEmulator, ref, get, set} = require('firebase/database');
-const {withContentWrite} = require('../account_deletion');
+const {handler:storageMedia} = require('../storage_media');
 const {reconcilePublicCalendarEvent} = require('../event_projection');
 
 const projectId = 'demo-musicians-test';
@@ -71,6 +71,38 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       return id;
     }
 
+    async function pauseUploadPart(client, id) {
+      let start, release;
+      const admitted = new Promise(resolve => { start = resolve; });
+      const held = new Promise(resolve => { release = resolve; });
+      const handle = storageMedia({
+        database: () => db,
+        auth: () => app.auth(),
+        storage: () => ({bucket: () => ({
+          file: key => ({
+            save: async (...args) => {
+              start();
+              await held;
+              return bucket.file(key).save(...args);
+            },
+          }),
+        })}),
+      });
+      const token = await client.user.getIdToken();
+      const response = {
+        statusCode:200,
+        set() {},
+        status(code) { this.statusCode = code; return this; },
+        json(data) { this.body = data; },
+      };
+      const finished = handle({
+        method:'PUT', query:{action:'part',id,index:'0'}, rawBody:bytes,
+        get: key => key === 'authorization' ? 'Bearer ' + token : undefined,
+      },response);
+      await Promise.race([admitted,finished.then(() => assert.fail('Upload did not reach Storage'))]);
+      return {release,finished,response};
+    }
+
     async function oldLink(object) {
       const token = randomUUID();
       await bucket.file(object).save(bytes,{resumable:false,metadata:{metadata:{firebaseStorageDownloadTokens:token}}});
@@ -105,9 +137,10 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       const approvedAudio = await upload(a,'profileAudio',{approve:true});
       const pendingCover = await upload(a,'eventImage');
       const partialImage = await upload(a,'listingImage',{complete:false});
+      const racingImage = await upload(a,'listingImage',{complete:false});
       const otherAudio = await upload(b,'profileAudio',{approve:true});
       await db.ref('Bands/' + band).set({Name:'Shared band',Members_band:{
-        [viewer]:{Role:'Leader',Status:'active'},[owner]:{Role:'Member',Status:'active'},
+        [viewer]:{Role:'Admin',Status:'active'},[owner]:{Role:'Leader',Status:'active'},
       },Events:{shared:{title:'Shared event',createdBy:owner,startDateTime:'2099-12-10T18:00:00Z'}}});
       await db.ref('userBandMembershipIndex/' + owner + '/' + band).set(true);
       const pendingBandFile = await upload(a,'band',{bandId:band});
@@ -164,27 +197,30 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal((await media(b,'GET',{id:pendingCover,review:'true'})).status,200);
       assert.equal((await media(b,'GET',{id:sharedFile})).status,200);
 
-      let start, release;
-      const admitted = new Promise(resolve => { start = resolve; });
-      const held = new Promise(resolve => { release = resolve; });
-      const inFlight = withContentWrite(db,owner,async () => {
-        start();
-        await held;
-        await db.ref('users/' + owner + '/info/DisplayName').set('Last admitted profile write');
-      });
+      const membershipPath = 'Bands/' + band + '/Members_band';
+      const memberships = await read(membershipPath);
+      const profile = await read('users/' + owner);
+      const inFlight = await pauseUploadPart(a,racingImage);
       try {
-        await admitted;
-        await assert.rejects(a.call('deleteUserAccount'),error=>error.code==='functions/failed-precondition');
+        await assert.rejects(a.call('deleteUserAccount'),error=>error.code==='functions/failed-precondition' &&
+          error.details?.reason==='account-content-busy');
         assert.equal((await app.auth().getUser(owner)).uid,owner);
-        assert.equal((await media(a,'POST',{action:'finish',id:partialImage})).status,409);
-        await assert.rejects(b.call('userSafety',{action:'review',reportId:'media_' + pendingCover,decision:'approve'}),
-          error=>error.code==='functions/failed-precondition');
-        await assert.rejects(a.call('commitUserCity',{clear:true}),error=>error.code==='functions/failed-precondition');
-        await assertFails(set(ref(a.db,'users/' + owner + '/info/DisplayName'),'Cannot change'));
-        await assertFails(set(ref(a.db,'PublicEvents/late_' + event),publicEvent));
-        await assertFails(set(ref(a.db,'marketplaceListings/late_' + listing),{title:'Late',userId:owner}));
+        assert.deepEqual(await read(membershipPath),memberships);
+        assert.deepEqual(await read('users/' + owner),profile);
+        assert.equal(await read('userBandMembershipIndex/' + owner + '/' + band),true);
+        assert.equal((await read('accountContentState/' + owner)).deleting,undefined);
+        assert.ok(await publicRead(b,'marketplaceListings/' + listing));
+        assert.ok(await publicRead(b,'PublicEvents/' + event));
+        assert.ok(await read('moderationReports/media_' + pendingCover));
         await assertFails(env.authenticatedContext(owner).database().ref('accountContentState/' + owner).remove());
-      } finally {release();await inFlight;}
+      } finally {
+        inFlight.release();
+        await inFlight.finished;
+      }
+      assert.equal(inFlight.response.statusCode,200);
+      assert.deepEqual(inFlight.response.body,{success:true});
+      assert.equal((await media(a,'POST',{action:'finish',id:racingImage})).status,200);
+
       assert.deepEqual(await a.call('deleteUserAccount'),{success:true});
       await assert.rejects(app.auth().getUser(owner),error=>error.code==='auth/user-not-found');
       assert.equal((await app.auth().getUser(viewer)).uid,viewer);
@@ -208,7 +244,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       }
       assert.equal((await fetch(otherLink)).status,200);
       assert.equal((await fetch(unknownLink)).status,200);
-      for (const id of [approvedPhoto,approvedAudio,pendingCover,partialImage,pendingBandFile]) {
+      for (const id of [approvedPhoto,approvedAudio,pendingCover,partialImage,racingImage,pendingBandFile]) {
         assert.equal((await media(b,'GET',{id,review:'true'})).status,403);
         assert.equal(await read('storageMediaObjects/' + id),null);
         assert.equal(await read('storageUploadSessions/' + id),null);
@@ -218,6 +254,8 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal((await media(null,'GET',{id:approvedPhoto})).status,403);
       for (const id of [pendingCover,pendingBandFile]) assert.equal(await read('moderationReports/media_' + id),null);
       assert.equal(await read('moderationReports/media_' + approvedPhoto + '/status'),'approve');
+      assert.equal(await read(membershipPath + '/' + owner),null);
+      assert.equal(await read(membershipPath + '/' + viewer + '/Role'),'Leader');
 
       for (const key of ['marketplaceListings/keep_' + listing,'PublicEvents/keep_' + event,
         'marketplaceListings/conflict_' + listing,'Bands/' + band + '/Events/shared',
@@ -228,6 +266,44 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       const oldSession = env.authenticatedContext(owner).database();
       await assertFails(oldSession.ref('users/' + owner + '/info/DisplayName').set('Stale login'));
       await assertFails(oldSession.ref('PublicEvents/late_' + event).set(publicEvent));
+    });
+
+    it('continues a reserved deletion after a band departure completed before interruption', async () => {
+      const uid = owner + '_retry';
+      const subject = await client(uid);
+      const first = 'retry_band_a_' + tag;
+      const second = 'retry_band_b_' + tag;
+      const initialLeader = {Role:'Leader',Status:'active'};
+      await db.ref().update({
+        ['users/' + uid + '/info']:{DisplayName:'Retry this account'},
+        ['Bands/' + first]:{Name:'Survives deletion',Members_band:{
+          [uid]:initialLeader,[viewer]:{Role:'Admin',Status:'active'},
+        }},
+        ['Bands/' + second]:{Name:'Needs a successor',Members_band:{
+          [uid]:initialLeader,[viewer]:{Role:'Member',Status:'inactive'},
+        }},
+        ['userBandMembershipIndex/' + uid]:{[first]:true,[second]:true},
+      });
+      await assert.rejects(subject.call('deleteUserAccount'),error=>error.code==='functions/failed-precondition' &&
+        /successor/.test(error.message));
+      assert.equal((await app.auth().getUser(uid)).uid,uid);
+      const reservation = await read('accountContentState/' + uid + '/deleting');
+      assert.ok(reservation);
+      assert.equal(await read('Bands/' + first + '/Members_band/' + uid),null);
+      assert.equal(await read('Bands/' + first + '/Members_band/' + viewer + '/Role'),'Leader');
+      const receipts = await read('Bands/' + first + '/_membershipOperations');
+      assert.equal(Object.keys(receipts).length,1);
+      assert.equal(await read('Bands/' + second + '/Members_band/' + uid + '/Role'),'Leader');
+      await assert.rejects(subject.call('commitUserCity',{clear:true}),error=>error.code==='functions/failed-precondition');
+
+      // Correct the second band's roster in the synthetic fixture and retry.
+      await db.ref('Bands/' + second + '/Members_band/' + viewer).remove();
+      assert.deepEqual(await subject.call('deleteUserAccount'),{success:true});
+      assert.equal(await read('accountContentState/' + uid + '/deleting'),reservation);
+      assert.deepEqual(await read('Bands/' + first + '/_membershipOperations'),receipts);
+      assert.equal(await read('Bands/' + first + '/Members_band/' + viewer + '/Role'),'Leader');
+      assert.equal(await read('Bands/' + second),null);
+      await assert.rejects(app.auth().getUser(uid),error=>error.code==='auth/user-not-found');
     });
 
     it('rejects contact to a deleted account while preserving both kinds of chat history', async () => {

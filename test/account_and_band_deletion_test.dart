@@ -1,5 +1,6 @@
 import 'support/bounded_ui_pump.dart';
 import 'package:flutter/material.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
@@ -18,6 +19,7 @@ class MockDeletionFirebaseService extends FirebaseService {
 
   String _mockUserId = 'user_leader_1';
   bool deleteAccountCalled = false;
+  Object? deleteAccountError;
   String? deletedBandId;
 
   void setMockUserId(String uid) {
@@ -60,6 +62,8 @@ class MockDeletionFirebaseService extends FirebaseService {
   @override
   Future<void> deleteUserAccountAsync() async {
     deleteAccountCalled = true;
+    final error = deleteAccountError;
+    if (error != null) throw error;
   }
 
   @override
@@ -290,10 +294,24 @@ void main() {
       expect(find.text('Delete'), findsOneWidget);
 
       // Tap Delete in confirmation dialog
+      mockService.deleteAccountError = FirebaseFunctionsException(
+        code: 'failed-precondition',
+        message: 'A content operation is still being processed.',
+        details: {'reason': 'account-content-busy'},
+      );
       await tester.tap(find.text('Delete'));
       await pumpUiTransitions(tester);
 
       expect(mockService.deleteAccountCalled, isTrue);
+      expect(find.text('Login Screen'), findsNothing);
+      expect(find.text('An upload or another change is still finishing. '
+          'Wait for it to finish, then tap Delete again.'), findsOneWidget);
+      expect(find.textContaining('failed-precondition'), findsNothing);
+
+      mockService.deleteAccountError = null;
+      await tester.tap(find.text('Delete'));
+      await pumpUiTransitions(tester);
+
       expect(find.text('Login Screen'), findsOneWidget);
     });
 
@@ -333,10 +351,24 @@ void main() {
 
       expect(find.text('Are you sure you want to permanently delete your account? This action cannot be undone and will delete all your profile data, notification feeds, and band memberships.'), findsOneWidget);
 
+      mockService.deleteAccountError = FirebaseFunctionsException(
+        code: 'failed-precondition',
+        message: 'A content operation is still being processed.',
+        details: {'reason': 'account-content-busy'},
+      );
       await tester.tap(find.text('Delete'));
       await pumpUiTransitions(tester);
 
       expect(mockService.deleteAccountCalled, isTrue);
+      expect(find.text('Login Screen'), findsNothing);
+      expect(find.text('An upload or another change is still finishing. '
+          'Wait for it to finish, then tap Delete again.'), findsOneWidget);
+      expect(find.textContaining('failed-precondition'), findsNothing);
+
+      mockService.deleteAccountError = null;
+      await tester.tap(find.text('Delete'));
+      await pumpUiTransitions(tester);
+
       expect(find.text('Login Screen'), findsOneWidget);
     });
   });

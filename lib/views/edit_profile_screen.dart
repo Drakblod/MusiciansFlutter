@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import '../providers/app_state.dart';
+import '../utils/account_deletion_feedback.dart';
 import '../theme/app_theme.dart';
 import '../models/user_profile.dart';
 import '../models/city_location.dart';
@@ -1324,6 +1325,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       context: context,
       builder: (dialogCtx) {
         bool isDeleting = false;
+        String? deletionError;
         return StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
             return Dialog(
@@ -1365,6 +1367,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       ),
                       textAlign: TextAlign.center,
                     ),
+                    if (deletionError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        deletionError!,
+                        style: const TextStyle(color: AppTheme.danger, fontSize: 13),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                     const SizedBox(height: 24),
                     if (isDeleting)
                       const Center(
@@ -1402,6 +1412,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               onPressed: () async {
                                 setDialogState(() {
                                   isDeleting = true;
+                                  deletionError = null;
                                 });
                                 try {
                                   await appState.deleteCurrentAccount();
@@ -1419,13 +1430,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                   if (dialogCtx.mounted) {
                                     setDialogState(() {
                                       isDeleting = false;
+                                      deletionError = accountDeletionMessage(e);
                                     });
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text('Error deleting account: $e'),
-                                        backgroundColor: AppTheme.danger,
-                                      ),
-                                    );
                                   }
                                 }
                               },

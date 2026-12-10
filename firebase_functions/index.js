@@ -4260,6 +4260,8 @@ exports.deleteUserAccount = onCall({ region: 'europe-west1' }, async (request) =
   const db = admin.database();
 
   try {
+    await accountDeletion.reserveDeletion(db, callerUid);
+
     // Discovery references are candidates only. Every departure checks the canonical band.
     const indexed = (await db.ref(`userBandMembershipIndex/${callerUid}`).get()).val() || {};
     for (const bandId of Object.keys(indexed)) {
@@ -4269,8 +4271,6 @@ exports.deleteUserAccount = onCall({ region: 'europe-west1' }, async (request) =
       }
       await membershipAuthority.mutate(db,callerUid,{action:'departAccount',bandId,operationId:'delete_account'});
     }
-
-    await accountDeletion.closeContentWrites(db, callerUid);
 
     // Clean up personal requests and their discovery copies.
     const subRequestsSnap = await db.ref('/SubRequests').once('value');

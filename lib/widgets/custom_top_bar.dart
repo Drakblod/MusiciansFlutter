@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../providers/app_state.dart';
+import '../utils/account_deletion_feedback.dart';
 import '../theme/app_theme.dart';
 import 'animated_tap_detector.dart';
 import '../config/feature_flags.dart';
@@ -913,6 +914,7 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
       context: context,
       builder: (context) {
         bool isDeleting = false;
+        String? deletionError;
         return StatefulBuilder(
           builder: (context, setState) {
             return Dialog(
@@ -954,6 +956,14 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                       ),
                       textAlign: TextAlign.center,
                     ),
+                    if (deletionError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        deletionError!,
+                        style: const TextStyle(color: AppTheme.danger, fontSize: 13),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                     const SizedBox(height: 24),
                     if (isDeleting)
                       const Center(
@@ -991,6 +1001,7 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                               onPressed: () async {
                                 setState(() {
                                   isDeleting = true;
+                                  deletionError = null;
                                 });
                                 try {
                                   await appState.deleteCurrentAccount();
@@ -1008,13 +1019,8 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                                   if (context.mounted) {
                                     setState(() {
                                       isDeleting = false;
+                                      deletionError = accountDeletionMessage(e);
                                     });
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text('Error deleting account: $e'),
-                                        backgroundColor: AppTheme.danger,
-                                      ),
-                                    );
                                   }
                                 }
                               },
