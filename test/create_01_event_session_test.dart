@@ -524,7 +524,7 @@ void main() {
       expect(appState.mockFirebase.savedBandEvents.first.rehearsals, isEmpty);
     });
 
-    testWidgets('17, 18. New event starts with 48h response time selected by default and info text removed', (WidgetTester tester) async {
+    testWidgets('17, 18. New event shows the 48-hour default and concise preset labels', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -538,20 +538,63 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Dropdown selected is 48 hours preset
-      expect(find.text('48 hours (first reminder)'), findsOneWidget);
+      expect(find.text('48 hours'), findsOneWidget);
       final options = tester.widget<DropdownButton<int>>(
         find.byType(DropdownButton<int>),
       ).items!;
       expect(options.map((item) => item.value), [-1, 2880, 1440, 720, 120, 60, 30, 15, 0]);
-      expect((options.first.child as Text).data, 'Set your own time');
-      expect((options.last.child as Text).data, 'No automatic reminder');
-
-      // Info text box and Additional Notes are removed
-      expect(find.textContaining('50% shorter'), findsNothing);
+      expect(options.map((item) => (item.child as Text).data), [
+        'Set your own time', '48 hours', '24 hours', '12 hours',
+        '2 hours', '1 hour', '30 minutes', '15 minutes', 'No automatic reminder',
+      ]);
+      expect(find.text('RSVP Reminder Logic'), findsOneWidget);
+      expect(find.textContaining('First automatic reminder'), findsNothing);
       expect(find.widgetWithText(TextFormField, 'Additional Notes (Optional)'), findsNothing);
 
       // Custom-hours input is not visible by default
       expect(find.widgetWithText(TextFormField, 'Set hours here'), findsNothing);
+    });
+
+    testWidgets('RSVP reminder help opens on a narrow screen and preserves the selected preset', (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final appState = MockAppStateForCreate01Test();
+      await tester.pumpWidget(createTestWrapper(
+        appState: appState,
+        child: const CreateEventPage(bandId: 'band_1'),
+      ));
+      await pumpUiTransitions(tester);
+
+      final reminderHelp = find.text('RSVP Reminder Logic');
+      await tester.scrollUntilVisible(
+        reminderHelp.hitTestable(),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await pumpUiTransitions(tester);
+      await tester.tap(reminderHelp.hitTestable());
+      await pumpUiTransitions(tester);
+
+      final dialog = find.byType(AlertDialog);
+      Finder withinDialog(String text) =>
+          find.descendant(of: dialog, matching: find.textContaining(text));
+      expect(dialog, findsOneWidget);
+      expect(withinDialog('new events using the 48 hours preset'), findsOneWidget);
+      expect(withinDialog('48 hours · First automatic reminder'), findsOneWidget);
+      expect(withinDialog('24 hours until the final reminder'), findsOneWidget);
+      expect(withinDialog('72 hours · Final reminder'), findsOneWidget);
+      expect(withinDialog('12 hours left to respond'), findsOneWidget);
+      expect(withinDialog('84 hours · RSVP closes'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Close'));
+      await pumpUiTransitions(tester);
+      expect(dialog, findsNothing);
+      expect(tester.widget<DropdownButton<int>>(find.byType(DropdownButton<int>)).value, 2880);
+      expect(appState.mockFirebase.savedBandEvents, isEmpty);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('19, 20. RSVP validation: custom mode empty/invalid blocks save, valid positive hours calculates deadline', (WidgetTester tester) async {
@@ -700,7 +743,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.tap(find.text('48 hours (first reminder)').last);
+      await tester.tap(find.text('48 hours').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -787,7 +830,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Predefined 48h selected, custom input hidden
-      expect(find.text('48 hours (From event is published)'), findsOneWidget);
+      expect(find.text('48 hours'), findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Set hours here'), findsNothing);
     });
 
@@ -901,7 +944,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // null interval falls back to 48 hours, NOT No automatic reminder
-      expect(find.text('48 hours (From event is published)'), findsOneWidget);
+      expect(find.text('48 hours'), findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Set hours here'), findsNothing);
       expect(appState.mockFirebase.saveBandEventCalls, equals(0)); // Opening does not mutate Firebase
     });
@@ -941,7 +984,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Falls back to verified historical 48 hours
-      expect(find.text('48 hours (From event is published)'), findsOneWidget);
+      expect(find.text('48 hours'), findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Set hours here'), findsNothing);
       expect(appState.mockFirebase.saveBandEventCalls, equals(0)); // No accidental write on load
     });

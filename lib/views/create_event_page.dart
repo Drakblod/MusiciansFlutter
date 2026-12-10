@@ -57,9 +57,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
   static const _customHours = -1;
   static const _keepSavedDeadline = -2;
   static const _responsePresets = <int, String>{
-    48 * 60: '48 hours (From event is published)',
-    24 * 60: '24 hours (From event is published)',
-    12 * 60: '12 hours (From event is published)',
+    48 * 60: '48 hours',
+    24 * 60: '24 hours',
+    12 * 60: '12 hours',
     120: '2 hours',
     60: '1 hour',
     30: '30 minutes',
@@ -1508,6 +1508,32 @@ class _CreateEventPageState extends State<CreateEventPage> {
     );
   }
 
+  void _showRsvpReminderLogic() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('RSVP Reminder Logic'),
+        scrollable: true,
+        content: const Text(
+          'This schedule applies to new events using the 48 hours preset. '
+          'Automatic reminders go to people who still need to respond. Times are measured from publication.\n\n'
+          '48 hours · First automatic reminder\n'
+          'There are 24 hours until the final reminder, half the initial response window.\n\n'
+          '72 hours · Final reminder\n'
+          'There are 12 hours left to respond, half the previous window.\n\n'
+          '84 hours · RSVP closes\n\n'
+          'Other presets and older events keep their own response deadlines.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return GradientScaffold(
@@ -1891,9 +1917,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                 DropdownMenuItem(
                                   value: preset.key,
                                   child: Text(
-                                    _originalEvent == null && preset.key == 48 * 60
-                                        ? '48 hours (first reminder)'
-                                        : preset.value,
+                                    preset.value,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -1914,16 +1938,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               }
                             },
                           ),
-                          if (_originalEvent?.rsvpTimeline == BandEvent.stagedRsvpTimeline ||
-                              (_originalEvent == null && !_isCustomReminderHours &&
-                                  _responseWindowMinutes == 48 * 60))
-                            const Padding(
-                              padding: EdgeInsets.only(top: 6),
-                              child: Text(
-                                'First reminder after 48 hours, final reminder after 72 hours. '
-                                'RSVP closes 84 hours after publication.',
-                              ),
-                            ),
                           if (_isCustomReminderHours) ...[
                             const SizedBox(height: 12),
                             TextFormField(
@@ -1964,6 +1978,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               style: GoogleFonts.inter(fontSize: 11, color: AppTheme.primaryAccent),
                             ),
                           ],
+                          TextButton.icon(
+                            onPressed: _showRsvpReminderLogic,
+                            icon: const Icon(Icons.info_outline, size: 18),
+                            label: const Text('RSVP Reminder Logic'),
+                          ),
                         ],
                       ),
                     ),
