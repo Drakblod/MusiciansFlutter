@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -41,6 +42,20 @@ class RequestMapVisibilityField extends StatelessWidget {
   }
 }
 
+class _MapPinPickerRoute extends DialogRoute<CanonicalLocation> {
+  _MapPinPickerRoute({
+    required super.context,
+    required super.builder,
+    required super.themes,
+    required super.barrierColor,
+  }) : super(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
+
+  // The web barrier's full-screen semantics node covers the HTML map.
+  // Keep the dialog controls in the accessibility tree.
+  @override
+  bool get semanticsDismissible => !kIsWeb && super.semanticsDismissible;
+}
+
 Future<CanonicalLocation?> showRequestMapPinPicker(
   BuildContext context,
   String address,
@@ -50,8 +65,13 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
       ? const CameraPosition(target: LatLng(62.5, 16.0), zoom: 4)
       : CameraPosition(target: LatLng(city.latitude!, city.longitude!), zoom: 14);
   LatLng? point;
-  return showDialog<CanonicalLocation>(
+  final navigator = Navigator.of(context, rootNavigator: true);
+  return navigator.push(_MapPinPickerRoute(
     context: context,
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    barrierColor: DialogTheme.of(context).barrierColor ??
+        Theme.of(context).dialogTheme.barrierColor ??
+        Colors.black54,
     builder: (context) => StatefulBuilder(
       builder: (context, update) => AlertDialog(
         title: const Text('Set map pin'),
@@ -98,5 +118,5 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
         ],
       ),
     ),
-  );
+  ));
 }

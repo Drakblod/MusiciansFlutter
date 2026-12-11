@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -5,9 +6,53 @@ import 'package:musicians_flutter/main.dart';
 import 'package:musicians_flutter/models/canonical_location.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
 import 'package:musicians_flutter/utils/sub_request_map_target.dart';
+import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
 import 'package:musicians_flutter/widgets/show_sub_request_on_map_button.dart';
 
 void main() {
+  testWidgets('the pin picker keeps map controls usable in a small accessible dialog', (tester) async {
+    tester.view.physicalSize = const Size(320, 410);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const address = 'Long test street address 12, Stockholm';
+    CanonicalLocation? result;
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.3)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Builder(builder: (context) => TextButton(
+          onPressed: () async => result = await showRequestMapPinPicker(context, address),
+          child: const Text('Open picker'),
+        )),
+      ),
+    ));
+    await tester.tap(find.text('Open picker'));
+    await tester.pumpAndSettle();
+
+    final map = find.byType(GoogleMap);
+    final route = ModalRoute.of(tester.element(map))!;
+    expect(route.barrierDismissible, isTrue);
+    expect(route.semanticsDismissible, !kIsWeb);
+    expect(tester.getSize(map).height, greaterThan(0));
+    final confirm = find.widgetWithText(FilledButton, 'Use this pin');
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+
+    const point = LatLng(59.333, 18.082);
+    tester.widget<GoogleMap>(map).onTap!(point);
+    await tester.pumpAndSettle();
+    expect(tester.widget<GoogleMap>(map).markers.single.position, point);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+
+    expect(result?.locationLabel, address);
+    expect(result?.latitude, point.latitude);
+    expect(result?.longitude, point.longitude);
+    expect(tester.takeException(), isNull);
+  }, semanticsEnabled: true);
   Future<void> openMap(WidgetTester tester, SubRequest request) async {
     await tester.pumpWidget(MaterialApp(
       onGenerateRoute: MyApp.buildDiscoveryRoute,
