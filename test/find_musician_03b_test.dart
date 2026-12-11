@@ -611,10 +611,10 @@ void main() {
     });
 
     // 14. A substitute slot allows one chosen Favorite.
-    // 15. Selecting a Favorite collapses the list.
+    // 15. Selecting a Favorite keeps the list open.
     // 16. Chosen Substitute appears below Instrument/Skill.
     // 17. The chosen musician’s name is displayed.
-    testWidgets('14-17. Selecting a favorite collapses list, allows one choice, and displays Chosen Substitute', (tester) async {
+    testWidgets('14-17. Selecting a favorite keeps the list open and displays Chosen Substitute', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -632,12 +632,12 @@ void main() {
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Gurra'));
       await pumpUiTransitions(tester);
 
-      // List collapses
-      expect(find.byType(CheckboxListTile), findsNothing);
-
-      // Chosen Substitute appears with Gurra
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
+      expect(tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'Gurra'),
+      ).value, isTrue);
       expect(find.text('Chosen Substitute'), findsOneWidget);
-      expect(find.text('Gurra'), findsOneWidget);
+      expect(find.text('Gurra'), findsNWidgets(2));
 
       // Verify Chosen Substitute appears below Role / Instrument
       final instPos = tester.getTopLeft(find.text('Role / Instrument'));
@@ -659,8 +659,11 @@ void main() {
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Gurra'));
       await pumpUiTransitions(tester);
 
-      // Reopen Favorites List
-      await tester.tap(find.text('Favorites List'));
+      final toggle = find.widgetWithText(InkWell, 'Favorites List');
+      await tester.tap(toggle);
+      await pumpUiTransitions(tester);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      await tester.tap(toggle);
       await pumpUiTransitions(tester);
 
       final tile = tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Gurra'));
@@ -670,8 +673,8 @@ void main() {
       expect(tileAlice.value, isFalse);
     });
 
-    // 19. Selecting another Favorite replaces the previous choice.
-    testWidgets('19. Selecting another Favorite replaces the previous choice', (tester) async {
+    // 19. Selecting a second Favorite preserves the previous choice.
+    testWidgets('19. Selecting a second Favorite preserves the previous choice', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -684,17 +687,18 @@ void main() {
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Gurra'));
       await pumpUiTransitions(tester);
 
-      expect(find.text('Gurra'), findsOneWidget);
+      final gurra = find.widgetWithText(CheckboxListTile, 'Gurra');
+      final alice = find.widgetWithText(CheckboxListTile, 'Alice Bass');
+      expect(tester.widget<CheckboxListTile>(gurra).value, isTrue);
+      expect(tester.widget<CheckboxListTile>(alice).value, isFalse);
 
-      // Reopen and select Alice
-      await tester.tap(find.text('Favorites List'));
-      await pumpUiTransitions(tester);
-      await tester.tap(find.widgetWithText(CheckboxListTile, 'Alice Bass'));
+      await tester.tap(alice);
       await pumpUiTransitions(tester);
 
-      // Gurra replaced with Alice
-      expect(find.text('Gurra'), findsNothing);
-      expect(find.text('Alice Bass'), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(gurra).value, isTrue);
+      expect(tester.widget<CheckboxListTile>(alice).value, isTrue);
+      expect(find.text('Chosen Substitutes'), findsOneWidget);
+      expect(find.text('Gurra, Alice Bass'), findsOneWidget);
     });
 
     // 20. Clearing the choice hides Chosen Substitute.
@@ -713,9 +717,7 @@ void main() {
 
       expect(find.text('Chosen Substitute'), findsOneWidget);
 
-      // Reopen and tap Gurra to uncheck
-      await tester.tap(find.text('Favorites List'));
-      await pumpUiTransitions(tester);
+      // Uncheck Gurra while the list is still open.
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Gurra'));
       await pumpUiTransitions(tester);
 
@@ -735,7 +737,7 @@ void main() {
       await tester.tap(find.text('+ Add Substitute'));
       await pumpUiTransitions(tester);
 
-      final favButtons = find.text('Favorites List');
+      final favButtons = find.widgetWithText(InkWell, 'Favorites List');
       expect(favButtons, findsNWidgets(2));
 
       // Choose Gurra for Slot 1
@@ -744,10 +746,19 @@ void main() {
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Gurra'));
       await pumpUiTransitions(tester);
 
-      // Choose Alice for Slot 2
-      await tester.tap(find.text('Favorites List').last);
+      await tester.tap(favButtons.first);
       await pumpUiTransitions(tester);
-      await tester.tap(find.widgetWithText(CheckboxListTile, 'Alice Bass'));
+
+      // Choose Alice for Slot 2, then close its list to inspect the summaries.
+      await tester.tap(favButtons.last);
+      await pumpUiTransitions(tester);
+      final alice = find.widgetWithText(CheckboxListTile, 'Alice Bass');
+      expect(tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'Gurra'),
+      ).value, isFalse);
+      await tester.tap(alice);
+      await pumpUiTransitions(tester);
+      await tester.tap(favButtons.last);
       await pumpUiTransitions(tester);
 
       // Both should be visible in their respective Chosen Substitute containers
@@ -1008,11 +1019,12 @@ void main() {
     });
 
     // 40. Existing request publication remains functional.
-    testWidgets('40. Existing request publication remains functional with chosen favorite', (tester) async {
+    testWidgets('40. Publishing uses only the manually selected Favorites', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
+      mockService.favoriteUserIds.add('musician_bob');
       await tester.pumpWidget(createWidgetUnderTest(eventId: null));
       await pumpUiTransitions(tester);
 
@@ -1022,20 +1034,30 @@ void main() {
       await tester.tap(find.text('Rehearsal').last);
       await pumpUiTransitions(tester);
 
-      // Select Gurra as favorite
+      // Pick two of three saved favorites without using Select All.
       await tester.tap(find.text('Favorites List'));
       await pumpUiTransitions(tester);
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Gurra'));
       await pumpUiTransitions(tester);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Alice Bass'));
+      await pumpUiTransitions(tester);
+      expect(tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'Bob Drums'),
+      ).value, isFalse);
 
       // Publish
       confirmRequestLocations(tester);
-      await tester.tap(find.text('PUBLISH SUBSTITUTE REQUESTS (1)'));
+      final publish = find.text('PUBLISH SUBSTITUTE REQUESTS (1)');
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
       await pumpUiTransitions(tester);
 
       expect(mockService.publishCalls, equals(1));
       expect(mockService.savedBatchRequests.length, equals(1));
-      expect(mockService.savedBatchRequests.first.targetUserIds, equals(['musician_gurra']));
+      final request = mockService.savedBatchRequests.single;
+      expect(request.targetUserIds, unorderedEquals(['musician_gurra', 'musician_alice']));
+      expect(request.searchSource, 'favorites');
+      expect(mockService.assignCalls, 0);
     });
 
     // 41. Secure assignment and Revoke remain unchanged.
@@ -1265,21 +1287,19 @@ void main() {
       await tester.tap(find.text('Favorites List'));
       await pumpUiTransitions(tester);
 
-      // One Chosen Substitute per slot: selecting collapses list and displays Chosen Substitute
+      // Selecting one favorite keeps the list open and displays Chosen Substitute.
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Gurra'));
       await pumpUiTransitions(tester);
 
-      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
       expect(find.text('Chosen Substitute'), findsOneWidget);
-      expect(find.text('Gurra'), findsOneWidget);
+      expect(find.text('Gurra'), findsNWidgets(2));
 
       // Safety: no assignedUserId or assigned status set
       expect(find.text('Assigned substitute'), findsNothing);
       expect(mockService.assignCalls, equals(0));
 
-      // Reopening preserves checked state; clearing removes Chosen Substitute
-      await tester.tap(find.text('Favorites List'));
-      await pumpUiTransitions(tester);
+      // Clearing the checked favorite removes Chosen Substitute.
       final tile = tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Gurra'));
       expect(tile.value, isTrue);
 

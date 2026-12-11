@@ -701,7 +701,7 @@ void main() {
       expect(find.widgetWithText(TextField, 'Search musicians to add as favorite...'), findsNothing);
     });
 
-    testWidgets('22. Selecting a favorite collapses list, displays Chosen Substitute, and clearing removes it', (tester) async {
+    testWidgets('22. Selecting a favorite keeps the list open and clearing removes Chosen Substitute', (tester) async {
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -726,14 +726,11 @@ void main() {
       await tester.tap(firstTile);
       await pumpUiTransitions(tester);
 
-      // List collapsed and Chosen Substitute displayed
-      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(tester.widget<CheckboxListTile>(firstTile).value, isTrue);
       expect(find.text('Chosen Substitute'), findsOneWidget);
 
-      // Reopen and uncheck
-      await tester.tap(find.text('Favorites List').first);
-      await pumpUiTransitions(tester);
-      await tester.tap(find.byType(CheckboxListTile).first);
+      // Uncheck without reopening the list.
+      await tester.tap(firstTile);
       await pumpUiTransitions(tester);
 
       expect(find.text('Chosen Substitute'), findsNothing);

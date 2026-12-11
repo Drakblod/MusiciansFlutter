@@ -2115,7 +2115,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     const SizedBox(height: 10),
                     _buildFavoritesListPanel(
                       filterInstrument: _selectedNewMemberInstrument,
-                      isSingleSelect: false,
                       selectedIds: _selectedNewMemberFavorites,
                       onSelect: (uid, selected) {
                         setState(() {
@@ -2816,17 +2815,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
             if (slot.searchSource == 'favorites' && slot.isFavoritesListOpen) ...[
               _buildFavoritesListPanel(
                 filterInstrument: slot.instrument,
-                isSingleSelect: true,
                 selectedIds: slot.selectedFavoriteIds,
                 onSelect: (uid, selected) {
                   setState(() {
                     if (selected) {
-                      if (slot.selectedFavoriteIds.length > 1) {
-                        slot.selectedFavoriteIds.add(uid);
-                      } else {
-                        slot.selectedFavoriteIds = {uid};
-                        slot.isFavoritesListOpen = false;
-                      }
+                      slot.selectedFavoriteIds.add(uid);
                     } else {
                       slot.selectedFavoriteIds.remove(uid);
                     }
@@ -3034,7 +3027,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   Widget _buildFavoritesListPanel({
     String? filterInstrument,
-    required bool isSingleSelect,
     required Set<String> selectedIds,
     required void Function(String uid, bool selected) onSelect,
     VoidCallback? onSelectAllFavorites,
@@ -3748,7 +3740,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
                 const SizedBox(height: 10),
                 _buildFavoritesListPanel(
                   filterInstrument: _selectedOtherInstrument,
-                  isSingleSelect: false,
                   selectedIds: _selectedOtherFavorites,
                   onSelect: (uid, selected) {
                     setState(() {

@@ -580,7 +580,10 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(find.text('Chosen Substitute'), findsOneWidget);
-      expect(find.text('Favorite Guitarist'), findsOneWidget);
+      expect(find.text('Favorite Guitarist'), findsNWidgets(2));
+      expect(tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'Favorite Guitarist'),
+      ).value, isTrue);
     });
 
     testWidgets('6. Slot 2 can independently choose Search All source', (tester) async {
