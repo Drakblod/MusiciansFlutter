@@ -6,6 +6,18 @@ import '../services/firebase_service.dart';
 import 'active_manage_requests.dart';
 import 'band_membership_policy.dart';
 
+String? formatManageRecruitmentPostedDate(SubRequest request) {
+  final timestamp = request.createdAt;
+  if (!isManageMemberRecruitment(request) || timestamp == null ||
+      timestamp < 1000000000 || timestamp > 8640000000000000) {
+    return null;
+  }
+  final posted = DateTime.fromMillisecondsSinceEpoch(
+    timestamp < 1000000000000 ? timestamp * 1000 : timestamp,
+  );
+  return 'Posted: ${DateFormat.yMMMd().format(posted)}';
+}
+
 String? formatAgreementRequestAndRole(Agreement agreement) {
   final parts = [agreement.requestType, agreement.voicePart]
       .whereType<String>()

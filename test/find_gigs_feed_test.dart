@@ -400,6 +400,7 @@ void main() {
       expect(find.textContaining('18.30–21.15'), findsOneWidget);
       final address = find.text(fullAddress);
       expect(address, findsOneWidget);
+      expect(find.text('Main Stage'), findsOneWidget);
       final paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(of: address, matching: find.byType(RichText)),
       );

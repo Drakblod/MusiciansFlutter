@@ -43,6 +43,7 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
   String? _replyToText;
   String? _replyToSenderName;
   bool _isSending = false;
+  bool _showMessagesGroupMembers = false;
   String? _groupUid;
   Stream<Map<String, dynamic>?>? _groupMetadata;
   Stream<List<Message>>? _groupMessages;
@@ -534,6 +535,11 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
           }
         }
 
+        final groupMemberIds = widget.isMessagesGroup
+            ? ((metadata!['participants'] as Map).entries
+                .where((entry) => entry.key is String && entry.value == true)
+                .map((entry) => entry.key as String).toList()..sort())
+            : const <String>[];
         final groupName = metadata?['groupName'] as String? ?? widget.initialGroupName ?? 'Group chat';
         final bandName = metadata?['bandName'] as String? ?? 'Band';
         final participantCount = metadata?['participantCount'] is int
@@ -607,6 +613,15 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
                             ],
                           ),
                         ),
+                        if (widget.isMessagesGroup)
+                          IconButton(
+                            icon: Icon(_showMessagesGroupMembers
+                                ? Icons.expand_less : Icons.people_outline),
+                            tooltip: _showMessagesGroupMembers ? 'Hide members' : 'Group members',
+                            onPressed: () => setState(() {
+                              _showMessagesGroupMembers = !_showMessagesGroupMembers;
+                            }),
+                          ),
                         if (metadata != null && !widget.isMessagesGroup)
                           IconButton(
                             icon: const Icon(Icons.info_outline, color: Colors.white70),
@@ -618,6 +633,12 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
                   ),
                 ),
               ),
+
+              if (widget.isMessagesGroup && _showMessagesGroupMembers)
+                _MessagesGroupMembers(
+                  key: ValueKey((selfId, groupMemberIds.join('\n'))),
+                  memberIds: groupMemberIds,
+                ),
 
               // Messages Stream
               Expanded(
@@ -903,4 +924,61 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
       },
     );
   }
+}
+
+class _MessagesGroupMembers extends StatefulWidget {
+  const _MessagesGroupMembers({super.key, required this.memberIds});
+
+  final List<String> memberIds;
+
+  @override
+  State<_MessagesGroupMembers> createState() => _MessagesGroupMembersState();
+}
+
+class _MessagesGroupMembersState extends State<_MessagesGroupMembers> {
+  late final Future<List<String>> _names;
+
+  @override
+  void initState() {
+    super.initState();
+    final service = context.read<AppState>().firebaseService;
+    _names = Future.wait(widget.memberIds.map((uid) async {
+      try {
+        final profile = await service.getPublicUserProfileAsync(uid);
+        final name = profile?.displayName?.trim();
+        if (name != null && name.isNotEmpty) return name;
+      } catch (_) {
+        // A missing public profile must not expose the account ID.
+      }
+      return 'Unknown participant';
+    }));
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<String>>(
+    future: _names,
+    builder: (context, snapshot) {
+      final names = snapshot.data;
+      if (names == null) {
+        return const Padding(
+          padding: EdgeInsets.all(8),
+          child: CircularProgressIndicator(),
+        );
+      }
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 140),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          children: [
+            for (final name in names)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(name, style: const TextStyle(color: Colors.white)),
+              ),
+          ],
+        ),
+      );
+    },
+  );
 }

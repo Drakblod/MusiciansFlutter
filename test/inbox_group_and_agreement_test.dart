@@ -31,6 +31,10 @@ class _InboxService extends groups.GroupService {
   ];
 
   @override
+  Future<UserProfile?> getPublicUserProfileAsync(String uid) async =>
+      (await getPublicUserProfilesAsync()).where((profile) => profile.userId == uid).firstOrNull;
+
+  @override
   Future<String> createMessagesGroupConversationAsync({
     required String groupName,
     required List<String> participantIds,
@@ -317,12 +321,23 @@ void main() {
     await open();
     expect(find.text('This group is currently unavailable.'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+    expect(find.byTooltip('Group members'), findsNothing);
     expect(service.messageSubscriptions, 0);
     service.privateMembership = true;
     await open();
     expect(find.text('Ready to rehearse'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
     expect(find.byTooltip('Group Info & Members'), findsNothing);
+    await tester.tap(find.byTooltip('Group members'));
+    await pumpUiTransitions(tester);
+    final members = find.byType(ListView);
+    expect(find.descendant(of: members, matching: find.text('Creator')), findsOneWidget);
+    expect(find.descendant(of: members, matching: find.text('Outside musician')), findsWidgets);
+    expect(find.text('Band colleague'), findsNothing);
+    expect(find.text('Edit Group'), findsNothing);
+    await tester.tap(find.byTooltip('Hide members'));
+    await pumpUiTransitions(tester);
+    expect(find.text('Creator'), findsNothing);
     expect(service.messageSubscriptions, 1);
   });
 }

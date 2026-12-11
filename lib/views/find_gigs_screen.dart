@@ -1432,6 +1432,14 @@ class _FindGigsScreenState extends State<FindGigsScreen>
             appliedIds: _appliedGigIds,
             showSavedEventDetails: showSavedEventDetails,
           );
+          final first = group.requests.first;
+          final savedVenue = first.venue?.trim() ?? '';
+          final showVenue = showSavedEventDetails && savedVenue.isNotEmpty &&
+              group.requests.every((request) =>
+                  !request.isNewMember &&
+                  (request.locationPrecision != LocationPrecision.city ||
+                      request.hasApproximateMapAddress) &&
+                  request.venue?.trim() == savedVenue);
           final location = showSavedEventDetails
               ? group.location
               : presentation.locationVenue;
@@ -1532,6 +1540,15 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                   ],
 
                   // 5. Location / Venue
+                  if (showVenue && savedVenue.toLowerCase() != location?.toLowerCase()) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      savedVenue,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+                    ),
+                  ],
                   if (location != null) ...[
                     const SizedBox(height: 4),
                     Row(

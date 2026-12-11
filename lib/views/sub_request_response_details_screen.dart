@@ -444,7 +444,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, updateSwitch) => AlertDialog(
-          title: const Text('Edit map visibility'),
+          title: const Text('Map View pin'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -513,6 +513,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       forManagement: true,
     );
     final memberCity = manageRecruitmentCity(request);
+    final posted = formatManageRecruitmentPostedDate(request);
     final venue = request.venue?.trim() ?? '';
     final address = [
       request.extraFields['Address'],
@@ -600,6 +601,12 @@ class __AuthorizedSubRequestResponseDetailsScreenState
             ),
           ],
 
+          if (posted != null) ...[
+            const SizedBox(height: 6),
+            Text(posted, style: GoogleFonts.inter(
+              fontSize: 12, color: AppTheme.textSecondary,
+            )),
+          ],
           if (locationLines.isNotEmpty) ...[
             const SizedBox(height: 6),
             Row(
@@ -635,7 +642,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
             TextButton.icon(
               onPressed: _isSavingMapVisibility ? null : _editMapVisibility,
               icon: const Icon(Icons.map_outlined),
-              label: Text(_isSavingMapVisibility ? 'Saving…' : 'Edit map visibility'),
+              label: Text(_isSavingMapVisibility ? 'Saving…' : 'Show Location/Pin in Map View'),
             ),
 
           // 6. Description / Details

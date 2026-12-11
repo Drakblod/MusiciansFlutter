@@ -222,7 +222,7 @@ void main() {
         request(id: 'selected').copyWith(latitude: 61.8271, longitude: 16.0984, showOnMapView: false),
         request(id: 'other').copyWith(showOnMapView: true),
       ];
-    final edit = find.text('Edit map visibility');
+    final edit = find.text('Show Location/Pin in Map View');
     final field = find.byType(RequestMapVisibilityField);
     for (final enabled in [true, false]) {
       await mount(tester, service, openRealDetails: true);
@@ -262,7 +262,7 @@ void main() {
       await mount(tester, service, openRealDetails: true);
       await tester.tap(card('selected'));
       await settle(tester);
-      final edit = find.text('Edit map visibility');
+      final edit = find.text('Show Location/Pin in Map View');
       await tester.ensureVisible(edit);
       await tester.tap(edit);
       await settle(tester);
@@ -415,6 +415,30 @@ void main() {
     expect(find.textContaining('Location / Venue'), findsNothing);
     expect(find.text('Description / Details'), findsNothing);
     expect(find.text('No responses received yet.'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('New Member shows the saved posting date on the card and in responses', (tester) async {
+    final service = ManageService();
+    for (final (id, posted) in [
+      ('new-dated', DateTime(2026, 11, 3, 12).millisecondsSinceEpoch),
+      ('new-undated', null),
+    ]) {
+      service.requests.add(SubRequest.fromJson({
+        'BandId': 'band', 'BandName': 'Member Band', 'CreatorUserId': 'manager',
+        'RequestType': 'New Member', 'Status': 'published', 'City': 'Oslo, Norway',
+        if (posted != null) 'CreatedAt': posted,
+      }, id));
+    }
+    await mount(tester, service, openRealDetails: true);
+    await tester.tap(find.text('Member (2)'));
+    await settle(tester);
+    final posted = find.text('Posted: Nov 3, 2026');
+    expect(posted, findsOneWidget);
+    expect(find.descendant(of: card('new-undated'), matching: posted), findsNothing);
+    await tester.tap(card('new-dated'));
+    await settle(tester);
+    expect(posted, findsOneWidget);
     await unmount(tester);
   });
 

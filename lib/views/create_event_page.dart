@@ -19,6 +19,9 @@ import '../widgets/custom_top_bar.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/location_picker_field.dart';
 import '../widgets/open_event_address_button.dart';
+import '../widgets/request_map_visibility_field.dart';
+import '../config/feature_toggles.dart';
+import '../utils/event_address_map.dart';
 
 String? _substituteInstrument(UserProfile? profile, {String? savedInstrument}) {
   var hasBandleader = false;
@@ -471,6 +474,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
     final draftVenueController = TextEditingController(
       text: rehearsalToEdit?.venue ?? '',
     );
+    CanonicalLocation? selectedPin;
+    var clearPin = false;
     final draftDescriptionController = TextEditingController(
       text: isEditing ? rehearsalToEdit!.description : '',
     );
@@ -660,6 +665,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: draftLocationController,
+                      onChanged: (_) => setModalState(() => selectedPin = null),
                       style: GoogleFonts.inter(color: Colors.white),
                       decoration: const InputDecoration(
                         labelText: 'Address',
@@ -668,6 +674,39 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                     ),
                     EventAddressFieldLink(controller: draftLocationController),
+                    if (FeatureToggles.enableMapView)
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: draftLocationController,
+                        builder: (context, value, _) {
+                          final address = value.text.trim();
+                          if (eventLocationMapUri(address) == null) {
+                            return const SizedBox.shrink();
+                          }
+                          final hasPin = selectedPin != null ||
+                              (!clearPin && address == rehearsalToEdit?.location.trim() &&
+                                  rehearsalToEdit?.latitude != null &&
+                                  rehearsalToEdit?.longitude != null);
+                          return Wrap(children: [
+                            TextButton(
+                              onPressed: () async {
+                                final pin = await showRequestMapPinPicker(ctx, address);
+                                if (pin == null || !ctx.mounted ||
+                                    address != draftLocationController.text.trim()) return;
+                                setModalState(() => selectedPin = pin);
+                              },
+                              child: Text(hasPin ? 'Change map pin' : 'Set map pin'),
+                            ),
+                            if (hasPin)
+                              TextButton(
+                                onPressed: () => setModalState(() {
+                                  selectedPin = null;
+                                  clearPin = true;
+                                }),
+                                child: const Text('Remove map pin'),
+                              ),
+                          ]);
+                        },
+                      ),
                     const SizedBox(height: 12),
                     // Description
                     TextFormField(
@@ -707,7 +746,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               ? rehearsalToEdit!.id
                               : 'reh_${DateTime.now().millisecondsSinceEpoch}';
                           // A changed free-text location must not inherit an old pin.
-                          final previousLocation = location == rehearsalToEdit?.location.trim()
+                          final previousLocation = !clearPin &&
+                                  location == rehearsalToEdit?.location.trim()
                               ? rehearsalToEdit
                               : null;
                           final updatedRehearsal = EventRehearsal(
@@ -720,12 +760,12 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             venue: draftVenueController.text.trim(),
                             description: description,
                             type: draftType,
-                            latitude: previousLocation?.latitude,
-                            longitude: previousLocation?.longitude,
-                            locationPrecision: previousLocation?.locationPrecision,
-                            city: previousLocation?.city,
-                            placeId: previousLocation?.placeId,
-                            locationStatus: previousLocation?.locationStatus,
+                            latitude: selectedPin?.latitude ?? previousLocation?.latitude,
+                            longitude: selectedPin?.longitude ?? previousLocation?.longitude,
+                            locationPrecision: selectedPin?.precision.name ?? previousLocation?.locationPrecision,
+                            city: selectedPin == null ? previousLocation?.city : null,
+                            placeId: selectedPin == null ? previousLocation?.placeId : null,
+                            locationStatus: selectedPin?.status.name ?? previousLocation?.locationStatus,
                           );
                           setState(() {
                             if (isEditing) {

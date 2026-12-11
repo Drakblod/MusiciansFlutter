@@ -33,7 +33,7 @@ class RequestMapVisibilityField extends StatelessWidget {
     final subtitle = [scopeLabel, message].nonNulls.join('\n');
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: const Text('Show this request on Map View'),
+      title: const Text('Show in Map View'),
       subtitle: subtitle.isEmpty ? null : Text(subtitle),
       value: enabled,
       onChanged: onChanged,

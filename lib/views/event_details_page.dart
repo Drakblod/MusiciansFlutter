@@ -450,6 +450,13 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     return list;
   }
 
+  String _scheduleCardHeading(_EventScheduleItemModel item) {
+    final sequence = 'EVENT ${item.sequenceIndex}';
+    if (item.title.isEmpty) return sequence;
+    if (item.isMain) return item.title;
+    return '$sequence · ${item.title}';
+  }
+
   Future<void> _saveRsvpForItem(_EventScheduleItemModel item) async {
     final appState = Provider.of<AppState>(context, listen: false);
     final userId = appState.currentUserId;
@@ -1077,9 +1084,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
                   final commentController = _draftCommentControllers[scheduleItemId];
 
-                  final heading = item.title.isEmpty
-                      ? 'EVENT ${item.sequenceIndex}'
-                      : item.title;
+                  final heading = _scheduleCardHeading(item);
                   final eventType = item.displayType;
                   final venueAddress = item.venueAddress;
                   final canRequestForItem = canRequestOwnSubstitute &&

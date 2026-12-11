@@ -216,7 +216,7 @@ void main() {
 
         // Setup 6 band members
         mockService.mockMembers = [
-          BandMember(userId: 'u1', nickname: 'Alice'),
+          BandMember(userId: 'u1', nickname: 'Alice', role: 'Leader'),
           BandMember(userId: 'u2', nickname: 'Bob'),
           BandMember(userId: 'u3', nickname: 'Charlie'),
           BandMember(userId: 'u4', nickname: 'Diana'),
@@ -237,6 +237,7 @@ void main() {
         final event = createTestBandEvent(
           id: 'event_test_1',
           title: 'Friday Big Show',
+          createdBy: 'u1',
           description: 'Headline concert at venue',
           eventType: 'Concert',
           location: 'Grand Ballroom',
@@ -292,6 +293,8 @@ void main() {
         await tester.tap(find.text('YES (2)'));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Alice Vocalist'), findsOneWidget);
+        expect(find.text('Bandleader'), findsOneWidget);
+        expect(find.text('Vocals'), findsNothing);
         expect(find.text('Bob Guitar'), findsOneWidget);
 
         // Tap NO (1) to expand

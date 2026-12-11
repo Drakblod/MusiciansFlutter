@@ -618,7 +618,10 @@ void main() {
             void expectOccurrence(EventRehearsal item, EventRehearsal other) {
               final card = find.byKey(ValueKey(item.id));
               if (onEventDetails) {
-                expect(find.descendant(of: card, matching: find.text(item.title)), findsOneWidget);
+                final sequence = item.id == first.id ? 1 : 2;
+                expect(find.descendant(
+                  of: card, matching: find.text('EVENT $sequence · ${item.title}'),
+                ), findsOneWidget);
                 expect(find.descendant(of: card, matching: find.text('Bandleader')), findsNothing);
                 expect(find.descendant(of: card, matching: find.textContaining(RegExp(r'^EVENT \d+$'))), findsNothing);
               }
@@ -753,9 +756,9 @@ void main() {
 
       // Schedule cards still render further down
       expect(find.text('EVENT 1'), findsNothing);
-      expect(find.text('Rehearsal 1'), findsOneWidget);
+      expect(find.text('EVENT 1 · Rehearsal 1'), findsOneWidget);
       expect(find.text('EVENT 2'), findsNothing);
-      expect(find.text('Live Gig'), findsOneWidget);
+      expect(find.text('EVENT 2 · Live Gig'), findsOneWidget);
       expect(find.text('Rehearsal'), findsOneWidget);
       expect(find.text('Thursday, September 17, 2026 • 18:00 - 20:00'),
           findsOneWidget);

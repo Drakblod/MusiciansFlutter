@@ -145,15 +145,6 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                   if (gig.eventTitle != null && gig.eventTitle!.trim().isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Text(
-                      'Event name',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
                       gig.eventTitle!.trim(),
                       style: GoogleFonts.inter(
                         fontSize: 15,

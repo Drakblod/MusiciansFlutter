@@ -2,6 +2,7 @@ import 'support/bounded_ui_pump.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1134,6 +1135,17 @@ void main() {
       expect(tester.widget<OpenEventAddressButton>(
         find.byType(OpenEventAddressButton),
       ).address, address);
+      final setPin = find.text('Set map pin');
+      await tester.ensureVisible(setPin);
+      await tester.tap(setPin);
+      await pumpUiTransitions(tester);
+      final usePin = find.widgetWithText(FilledButton, 'Use this pin');
+      expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
+      const point = LatLng(59.333, 18.082);
+      tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(point);
+      await pumpUiTransitions(tester);
+      await tester.tap(usePin);
+      await pumpUiTransitions(tester);
       await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Sectional rehearsal');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
       await pumpUiTransitions(tester);
@@ -1166,8 +1178,12 @@ void main() {
       final reloaded = BandEvent.fromJson(savedEvent.toJson(), savedEvent.id!);
       expect(reloaded.rehearsals[0].location, address);
       expect(reloaded.rehearsals[0].venue, 'Studio A');
+      expect(reloaded.rehearsals[0].latitude, point.latitude);
+      expect(reloaded.rehearsals[0].longitude, point.longitude);
       expect(savedEvent.rehearsals[0].description, equals('Sectional rehearsal'));
       expect(reloaded.rehearsals[1].location, isEmpty);
+      expect(reloaded.rehearsals[1].latitude, isNull);
+      expect(reloaded.rehearsals[1].longitude, isNull);
       expect(reloaded.rehearsals[1].venue, 'Studio 21');
       expect(savedEvent.rehearsals[1].description, equals('Dress rehearsal'));
     });

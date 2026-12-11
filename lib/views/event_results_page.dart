@@ -10,6 +10,7 @@ import '../models/user_profile.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
 import '../utils/band_event_presentation.dart';
+import '../utils/band_member_role_label.dart';
 import '../widgets/band_event_overview_card.dart';
 
 class MemberResultItem {
@@ -341,6 +342,14 @@ class _EventResultsPageState extends State<EventResultsPage> {
     return null;
   }
 
+  String? _memberResultLabel(BandMember member, String uid, BandEvent event) {
+    if (uid == event.createdBy) {
+      final role = bandMemberRoleLabel(member.role);
+      return role == 'Bandleader' ? role : 'Event Creator';
+    }
+    return _getPrimarySkill(uid);
+  }
+
   List<_EventResultScheduleItem> _buildResultScheduleItems(BandEvent event) {
     final List<_EventResultScheduleItem> items = [];
 
@@ -457,7 +466,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
             profile?.nickname ??
             ((member.nickname != null && member.nickname!.trim().toLowerCase() != 'leader') ? member.nickname : null) ??
             'Unknown Member';
-        final primarySkill = _getPrimarySkill(uid);
+        final primarySkill = _memberResultLabel(member, uid, event);
 
         final resp = event.responses[uid];
         final status = classifyEventResponse(resp?.status);
@@ -551,7 +560,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
               profile?.nickname ??
               ((member.nickname != null && member.nickname!.trim().toLowerCase() != 'leader') ? member.nickname : null) ??
               'Unknown Member';
-          final primarySkill = _getPrimarySkill(uid);
+          final primarySkill = _memberResultLabel(member, uid, event);
 
           final resp = scheduleResponses[uid];
           final status = classifyEventResponse(resp?.status);

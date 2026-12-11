@@ -513,7 +513,10 @@ void main() {
       final heading = find.text(_mapPinHeading);
       expect(heading, findsOneWidget);
       expect(tester.getTopLeft(heading).dy, greaterThan(tester.getBottomLeft(city).dy));
-      expect(tester.getTopLeft(mapSwitch).dy, closeTo(tester.getBottomLeft(heading).dy, 0.1));
+      final cityHelp = find.text('Confirm your city to show an approximate city pin in Map View.');
+      expect(cityHelp, findsOneWidget);
+      expect(tester.getTopLeft(cityHelp).dy, greaterThan(tester.getBottomLeft(heading).dy));
+      expect(tester.getTopLeft(mapSwitch).dy, closeTo(tester.getBottomLeft(cityHelp).dy, 0.1));
       expect(find.text(_addressMapHelp), findsNothing);
 
       final locationState = tester.state<LocationPickerFieldState>(city);

@@ -1163,14 +1163,14 @@ class _FindSubScreenState extends State<_FindSubForm> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Semantics(header: true, child: _formSectionHeading('Map View Pin Location')),
-        if (!cityOnly) ...[
-          const SizedBox(height: 4),
-          Text(
-            'Show this request in Map View. If the exact address location is '
-            'unavailable, the pin may show an approximate city location.',
-            style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
-          ),
-        ],
+        const SizedBox(height: 4),
+        Text(
+          cityOnly
+              ? 'Confirm your city to show an approximate city pin in Map View.'
+              : 'Show this request in Map View. If the exact address location is '
+                  'unavailable, the pin may show an approximate city location.',
+          style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+        ),
       ],
     ),
   );

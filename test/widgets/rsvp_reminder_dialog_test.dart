@@ -149,6 +149,7 @@ void main() {
       endTime: '21:00',
       venue: 'Concert Hall',
       location: 'Hall Street 12',
+      description: 'Bring the printed score.',
     );
     final soundcheck = EventRehearsal(
       id: 'soundcheck',
@@ -228,6 +229,22 @@ void main() {
         expectOverview();
       });
     }
+
+    testWidgets('A reminder expands only the description for the current performance', (tester) async {
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(rehearsals: [gig]),
+        mockFirebase: MockRsvpFirebaseService(),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Bring the printed score.'), findsNothing);
+      await tester.tap(find.text('Description / Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bring the printed score.'), findsOneWidget);
+      expect(find.text('Main festival stage performance'), findsNothing);
+      await tester.tap(find.text('Hide description'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bring the printed score.'), findsNothing);
+    });
 
     testWidgets('A single performance can show a venue without a street address',
         (tester) async {

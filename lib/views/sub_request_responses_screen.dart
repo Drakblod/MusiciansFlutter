@@ -587,6 +587,7 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
           );
           final locationLine = manageRecruitmentCity(req) ?? presentation.locationVenue;
           final description = presentation.description;
+          final posted = formatManageRecruitmentPostedDate(req);
 
           return Container(
             margin: const EdgeInsets.only(bottom: 16),
@@ -639,6 +640,13 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
+                ],
+
+                if (posted != null) ...[
+                  const SizedBox(height: 4),
+                  Text(posted, style: GoogleFonts.inter(
+                    fontSize: 12, color: AppTheme.textSecondary,
+                  )),
                 ],
 
                 // 4. Weekday, date and time

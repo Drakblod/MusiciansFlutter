@@ -80,6 +80,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   bool _isSubmitting = false;
   String? _selectedStatus;
   bool _showUncertainInput = false;
+  bool _showDescription = false;
   final TextEditingController _uncertainController = TextEditingController();
   Timer? _deadlineTimer;
 
@@ -367,6 +368,10 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     final venueAddress = _hasMultipleItems
         ? null
         : bandEventOverviewVenueAddress(widget.event);
+    final schedule = widget.event.rehearsals;
+    final description = (schedule.length == 1
+        ? schedule.single.description
+        : widget.event.description).trim();
 
     return Container(
       width: double.infinity,
@@ -473,6 +478,19 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
               fontWeight: FontWeight.w500,
             ),
           ),
+          if (!_hasMultipleItems && description.isNotEmpty) ...[
+            TextButton(
+              onPressed: () => setState(() => _showDescription = !_showDescription),
+              child: Text(_showDescription
+                  ? 'Hide description'
+                  : 'Description / Details'),
+            ),
+            if (_showDescription)
+              Text(
+                description,
+                style: GoogleFonts.inter(fontSize: 13, color: Colors.black87),
+              ),
+          ],
           const SizedBox(height: 20),
 
           if (_hasMultipleItems)

@@ -1,6 +1,7 @@
 import 'support/bounded_ui_pump.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:provider/provider.dart';
@@ -336,6 +337,61 @@ void main() {
       expect(saved.city, isEmpty);
       expect(saved.latitude, isNull);
       expect(saved.longitude, isNull);
+    });
+
+    testWidgets('A public event can save an address pin and clear it by editing the address', (tester) async {
+      tester.view.physicalSize = const Size(1000, 1700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = MockPublicEventRepository();
+      Future<void> open([PublicCalendarEvent? event]) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+          create: (_) => MockAppStateForCreateTest(SpyingFirebaseService()),
+          child: MaterialApp(home: CreatePublicEventScreen(repository: repo, eventToEdit: event)),
+        ));
+        await pumpUiTransitions(tester);
+      }
+      final address = find.widgetWithText(TextFormField, 'e.g. Strandvägen 12, Stockholm');
+      Future<void> tapVisible(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await pumpUiTransitions(tester);
+        await tester.tap(finder);
+        await pumpUiTransitions(tester);
+      }
+      await open();
+      await tester.enterText(find.widgetWithText(TextFormField,
+          'e.g. Stockholm Live Showcase, Jazz Jam'), 'Public pin test');
+      await tester.enterText(address, 'Strandvägen 12, Stockholm');
+      await pumpUiTransitions(tester);
+      await tapVisible(find.text('Set map pin'));
+      final usePin = find.widgetWithText(FilledButton, 'Use this pin');
+      expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
+      const position = LatLng(59.333, 18.082);
+      tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(position);
+      await pumpUiTransitions(tester);
+      await tapVisible(usePin);
+      final description = find.widgetWithText(TextFormField,
+          'Detailed program, schedule, line-up, participant details...');
+      await tester.ensureVisible(description);
+      await tester.enterText(description, 'Public pin test.');
+      await tapVisible(find.text('Publish Event'));
+      Future<PublicCalendarEvent> readSaved() async => (await repo.getUpcomingEvents())
+          .singleWhere((event) => event.title == 'Public pin test');
+      final saved = await readSaved();
+      expect(saved.latitude, position.latitude);
+      expect(saved.longitude, position.longitude);
+      await open(saved);
+      expect(find.text('Change map pin'), findsOneWidget);
+      await tester.enterText(address, 'Other Street 7, Uppsala');
+      await pumpUiTransitions(tester);
+      expect(find.text('Change map pin'), findsNothing);
+      await tapVisible(find.text('Save Changes'));
+      final updated = await readSaved();
+      expect(updated.address, 'Other Street 7, Uppsala');
+      expect(updated.latitude, isNull);
+      expect(updated.longitude, isNull);
     });
 
     testWidgets('Fills in form and successfully creates event', (tester) async {

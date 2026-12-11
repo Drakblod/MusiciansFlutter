@@ -9,6 +9,9 @@ import 'package:provider/provider.dart';
 import '../models/public_calendar_event.dart';
 import '../models/canonical_location.dart';
 import '../widgets/location_picker_field.dart';
+import '../widgets/request_map_visibility_field.dart';
+import '../config/feature_toggles.dart';
+import '../utils/event_address_map.dart';
 import '../widgets/open_event_address_button.dart';
 import '../providers/app_state.dart';
 import '../repositories/public_event_repository.dart';
@@ -56,6 +59,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   bool _isFree = false;
   List<String> _selectedGenres = [];
   bool _isSaving = false;
+  bool _removeMapPin = false;
 
   final ImagePicker _picker = ImagePicker();
   XFile? _selectedCoverImage;
@@ -71,6 +75,19 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   void _cityChanged(String _) {
     if (_hasStreetAddress) _addressChanged('');
   }
+
+  Future<void> _selectAddressPin(String address) async {
+    final pin = await showRequestMapPinPicker(context, address);
+    if (!mounted || pin == null || _addressMapQuery != address) return;
+    setState(() {
+      _canonicalLocation = pin;
+      _removeMapPin = false;
+    });
+  }
+
+  String? get _addressMapQuery => eventAddressMapUri(
+    _addressController.text, city: _cityController.text,
+  )?.queryParameters['query'];
 
   @override
   void initState() {
@@ -408,7 +425,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       final original = widget.eventToEdit;
       if (original != null) {
         final clearCoordinates = _canonicalLocation == null &&
-            (original.address.trim() != _addressController.text.trim() ||
+            (_removeMapPin || original.address.trim() != _addressController.text.trim() ||
                 (_hasStreetAddress && original.city.trim() != _cityController.text.trim()));
         final originalStart = original.startDateTime;
         final dayShift = DateTime.utc(_selectedDate.year, _selectedDate.month, _selectedDate.day)
@@ -686,6 +703,23 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                     ),
                     if (_hasStreetAddress)
                       OpenEventAddressButton(address: _addressController.text, city: _cityController.text),
+                    if (_addressMapQuery case final String address
+                        when FeatureToggles.enableMapView)
+                      Wrap(children: [
+                        TextButton(
+                          onPressed: () => _selectAddressPin(address),
+                          child: Text(_canonicalLocation?.hasValidCoordinates == true
+                              ? 'Change map pin' : 'Set map pin'),
+                        ),
+                        if (_canonicalLocation?.hasValidCoordinates == true)
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _canonicalLocation = null;
+                              _removeMapPin = true;
+                            }),
+                            child: const Text('Remove map pin'),
+                          ),
+                      ]),
                     const SizedBox(height: 16),
                     if (!_hasStreetAddress) LocationPickerField(
                       controller: _locationController,
