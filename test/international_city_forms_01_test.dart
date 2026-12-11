@@ -150,7 +150,7 @@ void main(){
   const query=BasicMessageChannel<Object?>('$dbApi.queryGet',FirebaseDatabaseHostApi.pigeonChannelCodec);
   const update=BasicMessageChannel<Object?>('$dbApi.databaseReferenceUpdate',FirebaseDatabaseHostApi.pigeonChannelCodec);
   const owner='users/profile-owner/';
-  const location={'version':1,'precision':'city','confirmed':true,'city':'Ljusdal','country':'Sweden'};
+  const location={'version':1,'precision':'city','confirmed':true,'city':'Lidingö','country':'Sweden'};
   final info=<String,Object?>{'DisplayName':'Musician','Email':'account@example.test',
     'UserType':'Guitar','MainInstrument':'Guitar','Instruments':['Guitar','Piano'],'Genres':['Rock']};
   final mirror=<String,Object?>{};
@@ -162,7 +162,9 @@ void main(){
     expect(request['region'],'europe-west1');
     switch(request['functionName']) {
       case 'startCatalogueCitySession': return [{'sessionToken':'test-session'}];
-      case 'searchCatalogueCities': return [{'candidates':[{'placeId':'test-place','city':'Ljusdal','country':'Sweden'}]}];
+      case 'searchCatalogueCities':
+        expect(payload['query'],'Lidingö, Sweden');
+        return [{'candidates':[{'placeId':'test-place','city':'Lidingö','country':'Sweden'}]}];
       case 'resolveCatalogueCity': return [{'location':location,'nonce':'test-receipt'}];
       case 'commitUserCity':
         citySaves++;
@@ -175,7 +177,7 @@ void main(){
         expect(fields['Instruments'],['Guitar','Piano']);
         expect(fields['Genres'],['Rock']);
         expect(fields.keys.toSet().intersection({'Email','PushToken','PublicLocation','Location'}),isEmpty);
-        info.addAll({...fields,'PublicLocation':location,'Location':'Ljusdal, Sweden'});
+        info.addAll({...fields,'PublicLocation':location,'Location':'Lidingö, Sweden'});
         mirror['DisplayName']=fields['DisplayName'];
         return [{'success':true}];
       default: fail('Unexpected profile callable');
@@ -210,20 +212,20 @@ void main(){
   await tester.runAsync(state.refreshProfile);
   await mountForm(tester,const EditProfileScreen(),state,null);
   await tester.enterText(find.widgetWithText(TextFormField,'Musician'),'Updated musician');
-  await chooseCity(tester,'Lju','Ljusdal');
+  await chooseCity(tester,'Lidingö, Sweden','Lidingö');
   await save(tester,'Save Profile');
   await tester.pump(const Duration(milliseconds:350));
   expect(citySaves,1);
   expect(clientWrites,0);
   expect(info['PublicLocation'],location);
   await tester.runAsync(state.refreshProfile);
-  expect(state.profile?.publicLocation?.label,'Ljusdal, Sweden');
+  expect(state.profile?.publicLocation?.label,'Lidingö, Sweden');
   expect(state.profile?.publicLocation?.confirmationNonce,isNull);
   expect(state.profile?.email,'account@example.test');
 
   await tester.pumpWidget(const SizedBox.shrink());
   await mountForm(tester,const EditProfileScreen(),state,null);
-  expect(find.text('Confirmed: Ljusdal, Sweden'),findsOneWidget);
+  expect(find.text('Confirmed: Lidingö, Sweden'),findsOneWidget);
   await tester.enterText(find.widgetWithText(TextFormField,'Updated musician'),'Ordinary edit');
   await save(tester,'Save Profile');
   await tester.pump(const Duration(milliseconds:350));
@@ -231,7 +233,7 @@ void main(){
   expect(clientWrites,1);
   await tester.runAsync(state.refreshProfile);
   expect(state.profile?.displayName,'Ordinary edit');
-  expect(state.profile?.publicLocation?.label,'Ljusdal, Sweden');
+  expect(state.profile?.publicLocation?.label,'Lidingö, Sweden');
  });
  testWidgets('save denial displays safe feedback and retains the form', (tester) async {
   final state=FormState(UserProfile(userId:'test_uid_123',displayName:'Musician',userType:'Guitar'));

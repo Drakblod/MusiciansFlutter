@@ -126,13 +126,14 @@ globalThis.fetch = async function(input,options={}) {
       if (typeof body.input !== 'string' || !body.sessionToken ||
           JSON.stringify(body.includedPrimaryTypes) !== '["(cities)"]')
         deny(url.hostname,'places-unmocked');
-      const city = swedishCities.get(body.input);
+      const cityName = body.input.replace(/, Sweden$/, '');
+      const city = swedishCities.get(cityName);
       if (city) {
         if (typeof body.sessionToken !== 'string' || !/^[A-Za-z0-9_-]{36}$/.test(body.sessionToken) ||
             body.languageCode !== 'en-US') return response({error:{status:'INVALID_ARGUMENT'}},400);
         fs.writeFileSync(predictionMarker(body.sessionToken,city.id),'1');
         return response({suggestions:[{placePrediction:{placeId:city.id,
-          types:[city.type,'political'],structuredFormat:{mainText:{text:body.input},
+          types:[city.type,'political'],structuredFormat:{mainText:{text:cityName},
             secondaryText:{text:'Sweden'}}}}]});
       }
       return new Response(JSON.stringify({suggestions:[{placePrediction:{

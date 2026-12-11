@@ -26,6 +26,7 @@ describe('Google Places city-only provider boundary',()=>{
  });
  for (const city of ['Ljusdal', 'Stockholm', 'Lidingö']) {
   it(`searches and resolves ${city} with a Places-compatible signed session`, async () => {
+   const query = city === 'Lidingö' ? 'Lidingö, Sweden' : city;
    const id = 'SwedishCity123';
    const type = city === 'Lidingö' ? 'postal_town' : 'locality';
    const signedToken = createToken('test-user', 'fake-test-key');
@@ -39,7 +40,7 @@ describe('Google Places city-only provider boundary',()=>{
     }
     providerTokens.push(sessionToken);
     if (search) {
-     assert.strictEqual(body.input, city);
+     assert.strictEqual(body.input, query);
      return {ok: true, json: async () => ({suggestions: [{placePrediction: {
       placeId: id, types: [type, 'political'],
       structuredFormat: {mainText: {text: city}, secondaryText: {text: 'Sweden'}},
@@ -52,10 +53,10 @@ describe('Google Places city-only provider boundary',()=>{
      addressComponents: [{types: [type], longText: city},
       {types: ['country'], longText: 'Sweden', shortText: 'SE'}]})};
    };
-   assert.deepStrictEqual(await places.search(city, signedToken, 'fake-test-key', fetcher),
+   assert.deepStrictEqual(await places.search(query, signedToken, 'fake-test-key', fetcher),
     [{placeId: id, city, country: 'Sweden'}]);
    assert.strictEqual((await places.resolve(id, signedToken, 'fake-test-key', fetcher)).city, city);
-   await places.search(city, createToken('test-user', 'fake-test-key'), 'fake-test-key', fetcher);
+   await places.search(query, createToken('test-user', 'fake-test-key'), 'fake-test-key', fetcher);
    assert.strictEqual(providerTokens.length, 3);
    assert(providerTokens[0] === providerTokens[1], 'search and details must share a provider token');
    assert(providerTokens[0] !== providerTokens[2], 'separate sessions must have separate provider tokens');

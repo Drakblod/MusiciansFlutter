@@ -9,8 +9,9 @@ const PLACES_LANGUAGE = 'en-US';
 const DENIED = new Set(['street_address', 'route', 'street_number', 'premise',
   'subpremise', 'establishment', 'point_of_interest', 'neighborhood',
   'sublocality', 'postal_code']);
-const clean = value => typeof value === 'string' && value.trim().length > 0 &&
-  value.trim().length <= 100 && !/[\u0000-\u001f\u007f,]/.test(value) ?
+const validText = value => typeof value === 'string' && value.trim().length > 0 &&
+  value.trim().length <= 100 && !/[\u0000-\u001f\u007f]/.test(value);
+const clean = value => validText(value) && !value.includes(',') ?
   value.trim().replace(/\s+/g, ' ').normalize('NFC') : null;
 const token = value => typeof value === 'string' &&
   (/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)||
@@ -107,7 +108,7 @@ async function requestJson(url, options, fetcher) {
 }
 
 async function search(query, sessionToken, apiKey, fetcher=fetch) {
-  if (!clean(query) || !token(sessionToken) || !apiKey) throw new Error('Invalid city request');
+  if (!validText(query) || !token(sessionToken) || !apiKey) throw new Error('Invalid city request');
   const data = await requestJson('https://places.googleapis.com/v1/places:autocomplete',{
     method:'POST', headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,
       'X-Goog-FieldMask':'suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.types'},

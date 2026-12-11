@@ -42,7 +42,8 @@ describe(`INTERNATIONAL-CITY-PICKER-01 server grants and rules: ${rules}`,functi
   for (const city of ['Ljusdal','Stockholm','Lidingö']) {
     it(`resolves the selected ${city} prediction through real callables and commits its receipt`,async()=>{
       await cityClient(city,async(uid,sessionToken,call)=>{
-        const {candidates}=await call('searchCatalogueCities',{query:city,sessionToken});
+        const query=city==='Lidingö'?'Lidingö, Sweden':city;
+        const {candidates}=await call('searchCatalogueCities',{query,sessionToken});
         assert.strictEqual(candidates.length,1);
         const [selected]=candidates;
         assert.strictEqual(selected.city,city);
@@ -57,7 +58,9 @@ describe(`INTERNATIONAL-CITY-PICKER-01 server grants and rules: ${rules}`,functi
         await assert.rejects(()=>call('resolveCatalogueCity',request),
           error=>error.code==='functions/failed-precondition');
         await call('commitUserCity',{nonce:receipt.nonce,operationId:'confirm_city',location});
-        assert.deepStrictEqual((await db.ref(`users/${uid}/info/PublicLocation`).get()).val(),location);
+        const owner=env.authenticatedContext(uid).database();
+        const saved=await assertSucceeds(owner.ref(`users/${uid}/info/PublicLocation`).get());
+        assert.deepStrictEqual(saved.val(),location);
       });
     });
   }
