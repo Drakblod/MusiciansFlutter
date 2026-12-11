@@ -170,20 +170,6 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
     final activeEvent = _activeEvent ??
         (widget.event ?? (routeArg is PublicCalendarEvent ? routeArg : null));
 
-    PublicEventRepository effectiveRepo;
-    if (widget.repository != null) {
-      effectiveRepo = widget.repository!;
-    } else {
-      try {
-        final appState = Provider.of<AppState>(context, listen: false);
-        effectiveRepo = FirebasePublicEventRepository(
-          firebaseService: appState.firebaseService,
-        );
-      } catch (_) {
-        effectiveRepo = MockPublicEventRepository();
-      }
-    }
-
     if (activeEvent == null) {
       return GradientScaffold(
         appBar: const CustomTopBar(showBack: true),
@@ -229,6 +215,8 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
         '${DateFormat('HH:mm').format(activeEvent.startDateTime)} – ${DateFormat('HH:mm').format(activeEvent.endDateTime)}';
 
     final appState = Provider.of<AppState>(context);
+    final effectiveRepo = widget.repository ??
+        FirebasePublicEventRepository(firebaseService: appState.firebaseService);
     final currentUserId = appState.currentUserId;
     final isCreator = currentUserId != null &&
         activeEvent.createdBy != null &&

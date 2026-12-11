@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -427,7 +428,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                       if (currentUserId == null) return;
                       setState(() => _isApplying = true);
                       try {
-                        if ((gig.id ?? '').startsWith('mock_')) {
+                        if (kDebugMode && (gig.id ?? '').startsWith('mock_')) {
                           // Simulate apply for mock gig
                           await Future.delayed(
                             const Duration(milliseconds: 300),

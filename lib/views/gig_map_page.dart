@@ -476,9 +476,9 @@ class GigMapPage extends StatefulWidget {
     this.liveBroadcastService,
     this.liveKitAudioController,
     this.mockRehearsalAudioController,
-    this.showDemoData = FeatureFlags.enableMapDemoData,
+    bool showDemoData = FeatureFlags.enableMapDemoData,
     this.requestTarget,
-  });
+  }) : showDemoData = kDebugMode && showDemoData;
 
   @visibleForTesting
   static const String darkMapStyle = GigMapPageState._darkMapStyle;

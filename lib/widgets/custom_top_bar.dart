@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import 'animated_tap_detector.dart';
+import '../config/feature_flags.dart';
 import '../config/feature_toggles.dart';
 import '../views/edit_band_info_screen.dart';
 import '../views/notification_center_screen.dart';
@@ -375,19 +376,21 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                   },
                 ),
                 const SizedBox(height: 12),
-                _buildMenuItem(
-                  context,
-                  icon: Icons.notifications_active_outlined,
-                  title: appState.unreadNotificationCount > 0
-                      ? 'Test: Slå av notis-puls'
-                      : 'Test: Pulsera notis-ikon',
-                  color: const Color(0xFFF43F5E),
-                  onTap: () {
-                    Navigator.pop(dialogContext);
-                    appState.toggleTestUnreadNotification();
-                  },
-                ),
-                const SizedBox(height: 12),
+                if (FeatureFlags.enableDebugTools) ...[
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.notifications_active_outlined,
+                    title: appState.unreadNotificationCount > 0
+                        ? 'Test: Slå av notis-puls'
+                        : 'Test: Pulsera notis-ikon',
+                    color: const Color(0xFFF43F5E),
+                    onTap: () {
+                      Navigator.pop(dialogContext);
+                      appState.toggleTestUnreadNotification();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 _buildMenuItem(
                   context,
                   icon: Icons.delete_forever_rounded,
@@ -1097,9 +1100,9 @@ class _PulsingNotificationBellState extends State<PulsingNotificationBell>
     final badgeText = widget.unreadCount > 99 ? '99+' : '${widget.unreadCount}';
 
     return GestureDetector(
-      onLongPress: () {
-        Provider.of<AppState>(context, listen: false).toggleTestUnreadNotification();
-      },
+      onLongPress: FeatureFlags.enableDebugTools
+          ? () => context.read<AppState>().toggleTestUnreadNotification()
+          : null,
       child: AnimatedTapDetector(
         onTap: widget.onTap,
         child: Center(

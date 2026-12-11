@@ -219,7 +219,8 @@ class MyApp extends StatelessWidget {
           '/edit-studio': (context) => const EditStudioScreen(),
           '/find-sessions': (context) => const FindSessionsScreen(),
           '/create-session': (context) => const CreateSessionScreen(),
-          '/admin-push-sounds': (context) => const PushSoundAdminScreen(),
+          if (FeatureFlags.enableDebugTools)
+            '/admin-push-sounds': (context) => const PushSoundAdminScreen(),
           '/notifications': (context) => const NotificationCenterScreen(),
           '/manage-events': (context) => const ManageEventsScreen(),
         },

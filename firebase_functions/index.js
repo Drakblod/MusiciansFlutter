@@ -3977,9 +3977,14 @@ exports.updateSessionApplicationStatus = onCall({ region: 'europe-west1' }, asyn
 });
 
 /**
- * Admin testing callable function to trigger any of the 4 push sounds to a device.
+ * Local emulator callable to exercise the test push sounds.
  */
 exports.sendTestPushNotification = onCall({ region: 'europe-west1' }, async (request) => {
+  const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || '';
+  if (process.env.FUNCTIONS_EMULATOR !== 'true' || !project.startsWith('demo-')) {
+    throw new HttpsError('failed-precondition', 'Test pushes are only available in the Firebase Emulator Suite.');
+  }
+
   const callerId = request.auth?.uid;
   notificationUid(request);
   const { soundType, customToken, broadcastToAll } = request.data || {};

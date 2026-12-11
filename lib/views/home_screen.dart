@@ -8,6 +8,7 @@ import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
+import '../config/feature_flags.dart';
 import '../config/feature_toggles.dart';
 import '../controllers/global_create_event_launcher.dart';
 import '../widgets/band_required_prompt.dart';
@@ -678,51 +679,7 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 30),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  child: GestureDetector(
-                    onTap: () => Navigator.pushNamed(context, '/admin-push-sounds'),
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 10, left: 10),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.volume_up_outlined, size: 14, color: AppTheme.textSecondary.withOpacity(0.6)),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              'Push Sounds Admin',
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                color: AppTheme.textSecondary.withOpacity(0.6),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => Navigator.pushNamed(context, '/admin-push-sounds'),
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 10, right: 10),
-                    child: Text(
-                      '2.80.41',
-                      style: GoogleFonts.inter(
-                        color: AppTheme.textSecondary.withOpacity(0.5),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            const _HomeVersionFooter(version: '2.80.41'),
           ],
         ),
       ),
@@ -1860,59 +1817,21 @@ class _ExperimentalHomeViewContentState extends State<ExperimentalHomeViewConten
                         ),
                       ),
                       const SizedBox(height: 30),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10, left: 10, right: 10),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: GestureDetector(
-                                onTap: () => Navigator.pushNamed(context, '/admin-push-sounds'),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.volume_up_outlined, size: 14, color: AppTheme.textSecondary.withOpacity(0.6)),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        'Push Sounds Admin',
-                                        overflow: TextOverflow.ellipsis,
-                                        style: GoogleFonts.inter(
-                                          color: AppTheme.textSecondary.withOpacity(0.6),
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w400,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            GestureDetector(
-                              onTap: () => Navigator.pushNamed(context, '/admin-push-sounds'),
-                              onLongPress: () async {
+                      _HomeVersionFooter(
+                        version: '2.80.41',
+                        onResetQuickAccess: FeatureFlags.enableDebugTools
+                            ? () async {
                                 await HomeUsageTracker.resetClicks();
+                                if (!context.mounted) return;
                                 _loadUsageData();
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Quick Access metrics reset successfully!'),
-                                      duration: Duration(seconds: 2),
-                                    ),
-                                  );
-                                }
-                              },
-                              child: Text(
-                                '2.80.41',
-                                style: GoogleFonts.inter(
-                                  color: AppTheme.textSecondary.withOpacity(0.5),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Quick Access metrics reset successfully!'),
+                                    duration: Duration(seconds: 2),
+                                  ),
+                                );
+                              }
+                            : null,
                       ),
                     ],
                   ),
@@ -1933,6 +1852,68 @@ class _ExperimentalHomeViewContentState extends State<ExperimentalHomeViewConten
           ),
         ),
       ],
+    );
+  }
+}
+
+class _HomeVersionFooter extends StatelessWidget {
+  final String version;
+  final VoidCallback? onResetQuickAccess;
+
+  const _HomeVersionFooter({required this.version, this.onResetQuickAccess});
+
+  @override
+  Widget build(BuildContext context) {
+    final versionLabel = Text(
+      version,
+      style: GoogleFonts.inter(
+        color: AppTheme.textSecondary.withValues(alpha: 0.5),
+        fontSize: 12,
+        fontWeight: FontWeight.w400,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10, left: 10, right: 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          if (FeatureFlags.enableDebugTools) ...[
+            Expanded(
+              child: GestureDetector(
+                onTap: () => Navigator.pushNamed(context, '/admin-push-sounds'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.volume_up_outlined,
+                      size: 14,
+                      color: AppTheme.textSecondary.withValues(alpha: 0.6),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        'Push Sounds Admin',
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          color: AppTheme.textSecondary.withValues(alpha: 0.6),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            GestureDetector(
+              onTap: () => Navigator.pushNamed(context, '/admin-push-sounds'),
+              onLongPress: onResetQuickAccess,
+              child: versionLabel,
+            ),
+          ] else
+            versionLabel,
+        ],
+      ),
     );
   }
 }
