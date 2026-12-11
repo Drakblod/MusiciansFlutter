@@ -2,6 +2,9 @@ import '../views/gig_map_page.dart' show MapEventType;
 import '../models/sub_request.dart';
 import '../models/mock_live_rehearsal.dart';
 import 'date_parser.dart';
+import 'map_view_unified_feed_helper.dart';
+import 'sub_request_card_helper.dart'
+    show parseSubRequestCalendarDate, subRequestExpirationBoundary;
 
 /// Helper to determine whether a map item (Gig/Concert or Rehearsal) is currently active.
 ///
@@ -84,74 +87,54 @@ bool isMapItemActive({
   return !current.isBefore(start) && current.isBefore(end);
 }
 
-/// Evaluates whether an Event pin should be visible on the Map.
-///
-/// Visibility Rules:
-/// - Future Event (`now < start` or `now < end`): visible.
-/// - Current Event (`start <= now < end`): visible.
-/// - Past Event:
-///     - If end time is available: past (not visible) once `now >= end`.
-///     - If only start time is available: past (not visible) once `now > start`.
-///     - If neither is available: visible (never invent an arbitrary expiry).
-/// - Never invent an arbitrary end duration.
+/// Returns the start and the boundary at which an item leaves Map View.
+({DateTime? start, DateTime? cutoff}) _mapVisibilityTimes(SubRequest gig) {
+  final kind = classifyMapItem(gig);
+  final isStaffing = kind == MapItemKind.staffingRequest;
+  final fields = gig.extraFields;
+  DateTime? start = parseDateTime(fields['startDateTime'] ?? fields['StartDateTime']);
+  DateTime? end = parseDateTime(fields['endDateTime'] ?? fields['EndDateTime']);
+
+  final date = gig.date;
+  if (date != null) {
+    final day = (isStaffing ? parseSubRequestCalendarDate(date) : null) ??
+        _parseDateOnly(date.trim());
+    if (day != null) {
+      DateTime? clockTime(String? raw) {
+        final time = _parseTimeComponents(raw);
+        if (time == null) return null;
+        return DateTime(day.year, day.month, day.day, time.hour, time.minute);
+      }
+
+      start ??= clockTime(gig.startTime);
+      end ??= clockTime(gig.endTime);
+    }
+  }
+
+  if (end != null && start != null && !end.isAfter(start)) {
+    final nextDay = end.isUtc ? DateTime.utc : DateTime.new;
+    end = nextDay(
+      end.year, end.month, end.day + 1, end.hour, end.minute,
+      end.second, end.millisecond, end.microsecond,
+    );
+  }
+
+  if (isStaffing) {
+    final expires = parseDateTime(fields['expiresAt'] ?? fields['ExpiresAt']);
+    // Undated recruitment posts have no cutoff. Dated requests without an
+    // ending time follow Manage Requests and expire at the end of the calendar day.
+    return (
+      start: start,
+      cutoff: expires ?? end ?? subRequestExpirationBoundary(gig) ?? start,
+    );
+  }
+  return (start: start, cutoff: end ?? start);
+}
+
+/// An item is visible up to, but excluding, its cutoff if one is known.
 bool isMapEventVisible(SubRequest gig, {DateTime? now}) {
-  final current = now ?? DateTime.now();
-
-  DateTime? endDt;
-  DateTime? startDt;
-
-  if (gig.extraFields['endDateTime'] != null) {
-    endDt = parseDateTime(gig.extraFields['endDateTime']);
-  }
-  if (gig.extraFields['startDateTime'] != null) {
-    startDt = parseDateTime(gig.extraFields['startDateTime']);
-  }
-
-  if (endDt == null && gig.date != null && gig.endTime != null) {
-    final parsedDate = _parseDateOnly(gig.date!.trim());
-    final endComponents = _parseTimeComponents(gig.endTime);
-    if (parsedDate != null && endComponents != null) {
-      endDt = DateTime(
-        parsedDate.year,
-        parsedDate.month,
-        parsedDate.day,
-        endComponents.hour,
-        endComponents.minute,
-      );
-    }
-  }
-
-  if (startDt == null && gig.date != null && gig.startTime != null) {
-    final parsedDate = _parseDateOnly(gig.date!.trim());
-    final startComponents = _parseTimeComponents(gig.startTime);
-    if (parsedDate != null && startComponents != null) {
-      startDt = DateTime(
-        parsedDate.year,
-        parsedDate.month,
-        parsedDate.day,
-        startComponents.hour,
-        startComponents.minute,
-      );
-    }
-  }
-
-  if (endDt != null) {
-    // If midnight-crossing event:
-    if (startDt != null && !endDt.isAfter(startDt)) {
-      endDt = endDt.add(const Duration(days: 1));
-    }
-    // Expired once now >= end (strictly visible while current < endDt)
-    return current.isBefore(endDt);
-  }
-
-  if (startDt != null) {
-    // Only start provided (no valid end):
-    // Visible only while now < start; absent when now >= start.
-    return current.isBefore(startDt);
-  }
-
-  // Neither start nor end available: remain visible (never invent an arbitrary expiry)
-  return true;
+  final cutoff = _mapVisibilityTimes(gig).cutoff;
+  return cutoff == null || (now ?? DateTime.now()).isBefore(cutoff);
 }
 
 /// Evaluates whether an Event pin is currently active (blinking).
@@ -218,56 +201,12 @@ DateTime? findNearestEventBoundary(List<SubRequest> events, {DateTime? now}) {
   DateTime? nearest;
 
   for (final gig in events) {
-    DateTime? start;
-    DateTime? end;
-
-    if (gig.extraFields['startDateTime'] != null) {
-      start = parseDateTime(gig.extraFields['startDateTime']);
-    }
-    if (gig.extraFields['endDateTime'] != null) {
-      end = parseDateTime(gig.extraFields['endDateTime']);
-    }
-
-    if (end == null && gig.date != null && gig.endTime != null) {
-      final parsedDate = _parseDateOnly(gig.date!.trim());
-      final endComponents = _parseTimeComponents(gig.endTime);
-      if (parsedDate != null && endComponents != null) {
-        end = DateTime(
-          parsedDate.year,
-          parsedDate.month,
-          parsedDate.day,
-          endComponents.hour,
-          endComponents.minute,
-        );
-      }
-    }
-
-    if (start == null && gig.date != null && gig.startTime != null) {
-      final parsedDate = _parseDateOnly(gig.date!.trim());
-      final startComponents = _parseTimeComponents(gig.startTime);
-      if (parsedDate != null && startComponents != null) {
-        start = DateTime(
-          parsedDate.year,
-          parsedDate.month,
-          parsedDate.day,
-          startComponents.hour,
-          startComponents.minute,
-        );
-      }
-    }
-
-    if (start != null && end != null && !end.isAfter(start)) {
-      end = end.add(const Duration(days: 1));
-    }
-
-    if (start != null && start.isAfter(current)) {
-      if (nearest == null || start.isBefore(nearest)) {
-        nearest = start;
-      }
-    }
-    if (end != null && end.isAfter(current)) {
-      if (nearest == null || end.isBefore(nearest)) {
-        nearest = end;
+    final times = _mapVisibilityTimes(gig);
+    for (final boundary in [times.start, times.cutoff]) {
+      if (boundary != null &&
+          boundary.isAfter(current) &&
+          (nearest == null || boundary.isBefore(nearest))) {
+        nearest = boundary;
       }
     }
   }

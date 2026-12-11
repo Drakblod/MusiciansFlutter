@@ -398,30 +398,20 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
 
   // Add grouped staffing items
   groupedStaffing.forEach((groupKey, groupMembers) {
-    // Partition groupMembers by geographic proximity so differing locations never collapse into one pin
-    final clusters = <LatLng, List<SubRequest>>{};
+    // A group can contain several places. Preserve each saved point and
+    // do not combine distinct address labels that share a city-level point.
+    final places = <({LatLng point, String location}), List<SubRequest>>{};
     for (final member in groupMembers) {
-      final pos = LatLng(member.latitude!, member.longitude!);
-      LatLng? matchedPos;
-      for (final cPos in clusters.keys) {
-        if ((cPos.latitude - pos.latitude).abs() < 0.02 && (cPos.longitude - pos.longitude).abs() < 0.02) {
-          matchedPos = cPos;
-          break;
-        }
-      }
-      if (matchedPos != null) {
-        clusters[matchedPos]!.add(member);
-      } else {
-        clusters[pos] = [member];
-      }
+      final point = LatLng(member.latitude!, member.longitude!);
+      final location = (member.location ?? member.city ?? '').trim().toLowerCase();
+      places.putIfAbsent((point: point, location: location), () => []).add(member);
     }
 
-    clusters.forEach((clusterPos, members) {
-      // Sort members deterministically so primary gig is always the same
+    places.forEach((place, members) {
       members.sort((a, b) => (a.id ?? '').compareTo(b.id ?? ''));
       final primary = members.first;
-      final subKey = clusters.length > 1
-          ? '${groupKey}_${clusterPos.latitude.toStringAsFixed(2)}_${clusterPos.longitude.toStringAsFixed(2)}'
+      final subKey = places.length > 1
+          ? '${groupKey}_${primary.canonicalTargetId}'
           : groupKey;
       final markerId = 'reqgrp_$subKey';
       final kind = classifyMapItem(primary);

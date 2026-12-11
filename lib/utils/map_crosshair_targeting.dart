@@ -25,12 +25,12 @@ class MapTargetCandidate {
     this.rehearsal,
   });
 
-  factory MapTargetCandidate.fromSubRequest(SubRequest req) {
+  factory MapTargetCandidate.fromSubRequest(SubRequest req, {LatLng? position}) {
     return MapTargetCandidate(
       id: req.canonicalTargetId ?? '',
       kind: MapTargetKind.subRequest,
-      latitude: req.latitude!,
-      longitude: req.longitude!,
+      latitude: position?.latitude ?? req.latitude!,
+      longitude: position?.longitude ?? req.longitude!,
       subRequest: req,
     );
   }

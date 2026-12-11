@@ -6,6 +6,8 @@ import 'package:firebase_core_platform_interface/test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
+import 'package:musicians_flutter/models/canonical_location.dart';
+import 'package:musicians_flutter/utils/map_crosshair_targeting.dart';
 import 'package:musicians_flutter/models/map_event_item.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
@@ -382,6 +384,94 @@ void main() {
       expect(processed.length, equals(1));
       expect(processed.first.id, equals('reqgrp_req_grp_777'));
       expect(processed.first.groupedGigs.length, equals(3));
+    });
+
+    test('same publication keeps separate pins for nearby saved addresses', () {
+      final first = SubRequest(
+        id: 'first-address',
+        requestGroupId: 'mixed-places',
+        location: 'Kungsgatan 63, Stockholm',
+        latitude: 59.334,
+        longitude: 18.056,
+      );
+      final second = first.copyWith(
+        id: 'second-address',
+        location: 'Sveavägen 44, Stockholm',
+        latitude: 59.337,
+        longitude: 18.062,
+      );
+      final markers = processUnifiedMapItems(
+        staffingAndPromoItems: [first, second],
+        eventItems: [],
+      );
+      expect(markers.map((item) => item.primaryGig.location), [
+        first.location,
+        second.location,
+      ]);
+      expect(markers.map((item) => item.originalPosition), [
+        const LatLng(59.334, 18.056),
+        const LatLng(59.337, 18.062),
+      ]);
+      expect(markers.every((item) => item.groupedGigs.length == 1), isTrue);
+    });
+
+    testWidgets('the crosshair opens the matching address at a shared approximate point', (tester) async {
+      final service = MockUnifiedFirebaseService();
+      final appState = MockUnifiedAppState(service);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppState>.value(
+          value: appState,
+          child: const MaterialApp(home: GigMapPage()),
+        ),
+      );
+      await tester.pump();
+
+      final first = SubRequest(
+        id: 'first-address',
+        requestGroupId: 'mixed-places',
+        requestType: 'Substitute',
+        bandName: 'Test band',
+        description: 'First request',
+        location: 'Kungsgatan 63, Stockholm',
+        latitude: 59.3293,
+        longitude: 18.0686,
+        locationPrecision: LocationPrecision.city,
+      );
+      final second = first.copyWith(
+        id: 'second-address',
+        description: 'Second request',
+        location: 'Sveavägen 44, Stockholm',
+      );
+      service.subRequestController.add([first, second]);
+      await tester.pump();
+
+      GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
+      expect(map().markers, hasLength(2));
+      for (final request in [second, first]) {
+        final marker = map().markers.singleWhere(
+          (item) => item.markerId.value.endsWith(request.id!),
+        );
+        const zoom = 18.0;
+        final offset = GigMapPageState.crosshairYOffset *
+            MapCrosshairTargeting.metersPerPixel(marker.position.latitude, zoom) /
+            111139.0;
+        map().onCameraMove!(CameraPosition(
+          target: LatLng(marker.position.latitude + offset, marker.position.longitude),
+          zoom: zoom,
+        ));
+        await tester.pump();
+        final card = tester.widget<MapPinDetailsCard>(find.byType(MapPinDetailsCard));
+        expect(card.gig.id, request.id);
+        expect(card.gig.location, request.location);
+        expect(card.groupedGigs, hasLength(1));
+        expect(find.text('Approximate city location'), findsOneWidget);
+      }
+
+      service.subRequestController.add([second]);
+      await tester.pump();
+      expect(map().markers, hasLength(1));
+      expect(find.byType(MapPinDetailsCard), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     test('7. Deterministic collision separation: Separate items at same coordinates receive deterministic radial offset', () {

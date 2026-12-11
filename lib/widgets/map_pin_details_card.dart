@@ -2,6 +2,7 @@ import 'request_management_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/sub_request.dart';
+import '../models/canonical_location.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/map_pin_details_helper.dart';
@@ -981,7 +982,8 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
               ),
             ],
 
-            if (widget.gig.hasApproximateMapAddress)
+            if (_isGenuineStaffingItem(widget.gig) &&
+                widget.gig.locationPrecision == LocationPrecision.city)
               const Text('Approximate city location'),
 
             // 4. Description / Details (visible label: "Description / Details", appears only once, cleanly omitted if empty)

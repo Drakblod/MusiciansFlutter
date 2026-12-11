@@ -1444,6 +1444,9 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   void didPopNext() {
     // User popped the screen that was covering GigMapPage and returned back
     _startLiveBlinkTimer();
+    setState(() {});
+    _reconcileSelectedGigSafety();
+    _scheduleNextVisibilityBoundaryCheck();
     if (widget.showDemoData && _audioController != null) {
       if (!_audioController!.isAudioStopped && !_audioController!.isMuted) {
         _audioController!.resumeAudio();
@@ -1460,7 +1463,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       _liveBlinkTimer?.cancel();
-    _visibilityBoundaryTimer?.cancel();
       _liveBlinkTimer = null;
       _visibilityBoundaryTimer?.cancel();
       _visibilityBoundaryTimer = null;
@@ -1468,6 +1470,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       if (_liveBlinkTimer == null) {
         _startLiveBlinkTimer();
       }
+      setState(() {});
+      _reconcileSelectedGigSafety();
       _scheduleNextVisibilityBoundaryCheck();
     }
     if (widget.showDemoData && _audioController != null) {
@@ -1543,28 +1547,20 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     if (_selectedGig == null && _focusedTargetId == null) return;
 
     final appState = Provider.of<AppState>(context, listen: false);
-    final visibleItems = _getFilteredGigs(appState.currentUserProfile);
-    final currentSelectedId = _selectedGig?.canonicalTargetId ?? _selectedGig?.id;
-    final currentGroupId = _selectedGig?.requestGroupId?.trim();
-
-    // Find matching item by canonicalTargetId/id or by requestGroupId if primary slot in group changed
-    SubRequest? updatedSelection;
-    for (final g in visibleItems) {
-      if ((g.canonicalTargetId ?? g.id) == currentSelectedId) {
-        updatedSelection = g;
-        break;
-      }
-    }
-    if (updatedSelection == null && currentGroupId != null && currentGroupId.isNotEmpty) {
-      for (final g in visibleItems) {
-        if (g.requestGroupId?.trim() == currentGroupId) {
-          updatedSelection = g;
+    final markers = _unifiedMapItems(_getFilteredGigs(appState.currentUserProfile));
+    final current = _selectedGig;
+    final currentId = current?.canonicalTargetId ?? current?.id;
+    UnifiedMapMarkerItem? selectedMarker;
+    if (currentId != null) {
+      for (final marker in markers) {
+        if (marker.groupedGigs.any((item) => item.canonicalTargetId == currentId)) {
+          selectedMarker = marker;
           break;
         }
       }
     }
 
-    if (updatedSelection == null) {
+    if (selectedMarker == null) {
       setState(() {
         _selectedGig = null;
         _selectedGroupMembers = [];
@@ -1581,33 +1577,10 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       return;
     }
 
-    // Refresh _selectedGig and _selectedGroupMembers with latest live data
-    List<SubRequest> updatedGroup = [];
-    final grpId = updatedSelection.requestGroupId?.trim();
-    if (grpId != null && grpId.isNotEmpty) {
-      final ownerScope = (updatedSelection.bandId ?? updatedSelection.creatorUserId ?? '').trim();
-      updatedGroup = visibleItems.where((g) {
-        if (g.requestGroupId?.trim() != grpId) return false;
-        final gScope = (g.bandId ?? g.creatorUserId ?? '').trim();
-        if (ownerScope.isNotEmpty && gScope.isNotEmpty && ownerScope != gScope) {
-          return false;
-        }
-        if (updatedSelection!.latitude != null &&
-            updatedSelection.longitude != null &&
-            g.latitude != null &&
-            g.longitude != null) {
-          if ((updatedSelection.latitude! - g.latitude!).abs() >= 0.02 ||
-              (updatedSelection.longitude! - g.longitude!).abs() >= 0.02) {
-            return false;
-          }
-        }
-        return true;
-      }).toList();
-    }
-
+    final updatedMarker = selectedMarker;
     setState(() {
-      _selectedGig = updatedSelection;
-      _selectedGroupMembers = updatedGroup;
+      _selectedGig = updatedMarker.primaryGig;
+      _selectedGroupMembers = updatedMarker.groupedGigs;
     });
   }
 
@@ -2041,7 +2014,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       if (mounted) {
         setState(() => _isLoading = false);
         final appState = Provider.of<AppState>(context, listen: false);
-        _evaluateCrosshairTargeting(_getFilteredGigs(appState.currentUserProfile));
+        _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
       }
     }
   }
@@ -2142,13 +2115,16 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
   bool get _showsDemoRehearsals => _includesDemoRehearsals && _musicFilters.contains(MapMusicFilter.gigs);
 
-  void _evaluateCrosshairTargeting(List<SubRequest> filteredGigs) {
+  void _evaluateCrosshairTargeting(List<UnifiedMapMarkerItem> markerItems) {
+    final markerGroups = <String, List<SubRequest>>{};
     final candidates = <MapTargetCandidate>[];
-
-    for (final gig in filteredGigs) {
-      if (gig.latitude != null && gig.longitude != null && gig.canonicalTargetId != null) {
-        candidates.add(MapTargetCandidate.fromSubRequest(gig));
-      }
+    for (final marker in markerItems) {
+      final candidate = MapTargetCandidate.fromSubRequest(
+        marker.primaryGig,
+        position: marker.position,
+      );
+      markerGroups[candidate.id] = marker.groupedGigs;
+      candidates.add(candidate);
     }
 
     if (_showsDemoRehearsals) {
@@ -2201,29 +2177,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         if (bestTarget.kind == MapTargetKind.subRequest && bestTarget.subRequest != null) {
           final targetSub = bestTarget.subRequest!;
           _selectedGig = targetSub;
-          final grpId = targetSub.requestGroupId?.trim();
-          if (grpId != null && grpId.isNotEmpty) {
-            final ownerScope = (targetSub.bandId ?? targetSub.creatorUserId ?? '').trim();
-            _selectedGroupMembers = filteredGigs.where((g) {
-              if (g.requestGroupId?.trim() != grpId) return false;
-              final gScope = (g.bandId ?? g.creatorUserId ?? '').trim();
-              if (ownerScope.isNotEmpty && gScope.isNotEmpty && ownerScope != gScope) {
-                return false;
-              }
-              if (targetSub.latitude != null &&
-                  targetSub.longitude != null &&
-                  g.latitude != null &&
-                  g.longitude != null) {
-                if ((targetSub.latitude! - g.latitude!).abs() >= 0.02 ||
-                    (targetSub.longitude! - g.longitude!).abs() >= 0.02) {
-                  return false;
-                }
-              }
-              return true;
-            }).toList();
-          } else {
-            _selectedGroupMembers = [];
-          }
+          _selectedGroupMembers = markerGroups[bestTarget.id] ?? [];
           _selectedRehearsal = null;
         } else {
           _selectedRehearsal = bestTarget.rehearsal;
@@ -2282,7 +2236,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     }).toList();
   }
 
-  Set<Marker> _buildMarkers(List<SubRequest> filteredGigs) {
+  List<UnifiedMapMarkerItem> _unifiedMapItems(List<SubRequest> filteredGigs) {
     final eventItems = filteredGigs.where((g) {
       final kind = classifyMapItem(g);
       return kind == MapItemKind.event || kind == MapItemKind.eventSchedulePart;
@@ -2292,13 +2246,15 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       return kind != MapItemKind.event && kind != MapItemKind.eventSchedulePart;
     }).toList();
 
-    final unifiedMarkers = processUnifiedMapItems(
+    return processUnifiedMapItems(
       staffingAndPromoItems: staffingAndPromoItems,
       eventItems: eventItems,
       now: DateTime.now(),
     );
+  }
 
-    final gigMarkers = unifiedMarkers.map((unified) {
+  Set<Marker> _buildMarkers(List<UnifiedMapMarkerItem> markerItems) {
+    final gigMarkers = markerItems.map((unified) {
       final primary = unified.primaryGig;
       return Marker(
         markerId: MarkerId(unified.id),
@@ -3608,7 +3564,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         if (filter != null) musicFilterCounts.update(filter, (count) => count + 1, ifAbsent: () => 1);
       }
     }
-    final markers = _buildMarkers(filteredGigs);
+    final markerItems = _unifiedMapItems(filteredGigs);
+    final markers = _buildMarkers(markerItems);
 
     return Scaffold(
       appBar: const CustomTopBar(showBack: true),
@@ -3656,7 +3613,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                           zoom: position.zoom,
                         );
                       }
-                      _evaluateCrosshairTargeting(filteredGigs);
+                      _evaluateCrosshairTargeting(markerItems);
                     },
                     onCameraIdle: () {
                       final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
@@ -3668,7 +3625,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                           zoom: _currentCameraPosition.zoom,
                         );
                       }
-                      _evaluateCrosshairTargeting(filteredGigs);
+                      _evaluateCrosshairTargeting(markerItems);
                     },
                     markers: markers,
                     circles: _buildPinRipples(),
@@ -4636,7 +4593,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             _manuallyClosedTargetId = null;
           });
           final appState = Provider.of<AppState>(context, listen: false);
-          _evaluateCrosshairTargeting(_getFilteredGigs(appState.currentUserProfile));
+          _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
         },
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -4720,7 +4677,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             _manuallyClosedTargetId = null;
           });
           final appState = Provider.of<AppState>(context, listen: false);
-          _evaluateCrosshairTargeting(_getFilteredGigs(appState.currentUserProfile));
+          _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
         },
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -4796,7 +4753,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       });
       if (!mounted) return;
       final appState = Provider.of<AppState>(context, listen: false);
-      _evaluateCrosshairTargeting(_getFilteredGigs(appState.currentUserProfile));
+      _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
     }
   }
 
@@ -4849,7 +4806,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                     _showInstrumentSearch = false;
                   });
                   final appState = Provider.of<AppState>(context, listen: false);
-                  _evaluateCrosshairTargeting(_getFilteredGigs(appState.currentUserProfile));
+                  _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
                 },
                 child: const Icon(Icons.close_rounded, size: 14, color: Colors.white70),
               ),

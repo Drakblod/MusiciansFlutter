@@ -340,6 +340,46 @@ void main() {
     });
   });
 
+  group('Staffing request visibility', () {
+    test('a dated request without times leaves the map at local midnight', () {
+      final item = SubRequest.fromJson({
+        'RequestType': 'Substitute',
+        'Date': '2026-12-04',
+        'CreatedAt': DateTime(2026, 12, 1).millisecondsSinceEpoch,
+      }, 'older-request');
+      final midnight = DateTime(2026, 12, 5);
+      final before = midnight.subtract(const Duration(seconds: 1));
+      expect(isMapEventVisible(item, now: before), isTrue);
+      expect(findNearestEventBoundary([item], now: before), midnight);
+      expect(isMapEventVisible(item, now: midnight), isFalse);
+      expect(isMapEventVisible(item, now: midnight.add(const Duration(days: 1))), isFalse);
+    });
+
+    test('an overnight request stays visible until the saved end time', () {
+      final item = SubRequest.fromJson({
+        'RequestType': 'Substitute',
+        'Date': '2026/12/04',
+        'StartTime': '22:30',
+        'EndTime': '01:00',
+      }, 'overnight-request');
+      final end = DateTime(2026, 12, 5, 1);
+      final before = DateTime(2026, 12, 5, 0, 30);
+      expect(isMapEventVisible(item, now: before), isTrue);
+      expect(findNearestEventBoundary([item], now: before), end);
+      expect(isMapEventVisible(item, now: end), isFalse);
+    });
+
+    test('an undated request does not expire based on its posting date', () {
+      final item = SubRequest.fromJson({
+        'RequestType': 'Substitute',
+        'CreatedAt': DateTime(2026, 12, 1).millisecondsSinceEpoch,
+      }, 'undated-request');
+      final later = DateTime(2027, 1, 1);
+      expect(isMapEventVisible(item, now: later), isTrue);
+      expect(findNearestEventBoundary([item], now: later), isNull);
+    });
+  });
+
   group('MAP-VIEW-FEED-02: Deterministic Client Visibility Expiry', () {
     final start = DateTime.utc(2026, 11, 25, 19, 0);
     final end = DateTime.utc(2026, 11, 25, 21, 0);
