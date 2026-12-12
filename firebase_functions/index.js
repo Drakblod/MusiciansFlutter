@@ -41,7 +41,13 @@ exports.startCatalogueCitySession = onCall({region:'europe-west1',secrets:[cityP
   if(!cityBody(request.data||{},[]))throw new HttpsError('invalid-argument','Invalid city session.');
   return {sessionToken:cityGate.createToken(request.auth.uid,cityPlacesKey.value())};
 });
-exports.searchCatalogueCities = onCall({region:'europe-west1',secrets:[cityPlacesKey]}, async request => {
+exports.searchCatalogueCities = onCall({
+  region: 'europe-west1',
+  secrets: [cityPlacesKey],
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async request => {
   if (!request.auth) throw new HttpsError('unauthenticated','Sign in first.');
   if(!cityBody(request.data,['query','sessionToken']))throw new HttpsError('invalid-argument','Invalid city search.');
   const {query,sessionToken} = request.data;
@@ -488,7 +494,13 @@ exports.onBandEventCreated = functions.region(databaseTriggerRegion)
  * MAP-VIEW-FEED-02:
  * Synchronizes private band event projections with atomic index-driven reconciliation.
  */
-exports.onBandEventWritten = functions.region(databaseTriggerRegion).database
+exports.onBandEventWritten = functions.region(databaseTriggerRegion).runWith({
+  serviceAccount: 'musiciansapp-35f70@appspot.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+  memory: '256MB',
+  maxInstances: 3000,
+}).database
   .ref('/Bands/{bandId}/Events/{eventId}')
   .onWrite(async (change, context) => {
     const bandId = context.params.bandId;
