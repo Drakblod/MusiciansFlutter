@@ -365,8 +365,9 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       const response = status => ({status, timestamp:new Date().toISOString(), comment:'Synthetic reply'});
       const part = (id, actor) => actor.rulesDb.ref(`${eventPath}/ScheduleResponses/${id}/${actor.uid}`);
       await assertSucceeds(part('early_show', member).set(response('Yes')));
-      await assertSucceeds(part('early_show', leader).set(response('No')));
-      await assertSucceeds(part('late_show', leader).set(response('Uncertain')));
+      assert.equal(published.Responses[leader.uid].status,'YES');
+      assert.equal(published.ScheduleResponses.early_show[leader.uid].status,'YES');
+      assert.equal(published.ScheduleResponses.late_show[leader.uid].status,'YES');
       const scheduled = require('../event_rsvp_reminders');
       const clock = require('../rsvp_deadline');
       const payloads = [];

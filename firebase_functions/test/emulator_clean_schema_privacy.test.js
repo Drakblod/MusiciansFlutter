@@ -135,6 +135,72 @@ for(const ruleFile of ['database.rules.json','database.transitional.rules.json']
     assert.equal((await rooms.get()).numChildren(),2);
   });
 
+  it('records Yes only for the included creator of a new Event with RSVP',async()=>{
+    const rsvp=require('../event_readiness');
+    const start=new Date(Date.now()+7*86400000).toISOString();
+    const end=new Date(Date.now()+7*86400000+2*3600000).toISOString();
+    const event={title:'Automatic creator RSVP',startDateTime:start,endDateTime:end,requireResponse:true};
+    const save=(eventId,overrides={},createEventChat=false)=>call('leader','mutateBandEvent',{
+      action:'save',bandId:band,eventId,createEventChat,event:{...event,...overrides},
+    });
+    const pathFor=eventId=>'Bands/'+band+'/Events/'+eventId;
+    const read=async eventId=>(await db.ref(pathFor(eventId)).get()).val();
+    const perform=id=>({id,date:start.slice(0,10),startTime:'18:00',endTime:'20:00'});
+    const members=(await db.ref('Bands/'+band+'/Members_band').get()).val();
+
+    for(const [eventId,idsForSchedule] of [
+      ['creator_single',[]],['creator_one_part',['one']],['creator_two_parts',['first','second']],
+    ]){
+      await save(eventId,{
+        rehearsals:idsForSchedule.map(perform),
+        createdBy:ids.member,
+        Responses:{[ids.member]:{status:'YES',timestamp:start}},
+        ScheduleResponses:{one:{[ids.member]:{status:'YES',timestamp:start}}},
+      },eventId==='creator_two_parts');
+      const saved=await read(eventId);
+      assert.equal(saved.createdBy,ids.leader);
+      const response={status:'YES',timestamp:new Date(saved.createdAt).toISOString()};
+      assert.deepEqual(saved.Responses,{[ids.leader]:response});
+      if(idsForSchedule.length){
+        assert.deepEqual(saved.ScheduleResponses,
+          Object.fromEntries(idsForSchedule.map(id=>[id,{[ids.leader]:response}])));
+      }else assert.equal(saved.ScheduleResponses,undefined);
+      assert.equal(rsvp.owesRsvp(saved,members,ids.leader),false);
+      assert.equal(rsvp.owesRsvp(saved,members,ids.member),true);
+      const managerModel='bandManagerEvents/'+band+'/'+eventId;
+      const ownModel='userEventReadModels/'+ids.leader+'/'+band+'/'+eventId;
+      const manager=await waitFor(managerModel,v=>v?.Responses?.[ids.leader]?.status==='YES');
+      await waitFor(ownModel,v=>v?.Responses?.[ids.leader]?.status==='YES');
+      const own=(await assertSucceeds(client(ids.leader).ref(ownModel).get())).val();
+      assert.deepEqual(own.Responses,{[ids.leader]:response});
+      assert.deepEqual(own.ScheduleResponses,manager.ScheduleResponses);
+      for(const id of idsForSchedule)assert.deepEqual(own.ScheduleResponses[id],{[ids.leader]:response});
+      await assertFails(client(ids.member).ref(ownModel).get());
+    }
+
+    const no={status:'NO',timestamp:new Date().toISOString()};
+    await assertSucceeds(client(ids.leader).ref(
+      pathFor('creator_two_parts')+'/ScheduleResponses/first/'+ids.leader).set(no));
+    await assertSucceeds(client(ids.leader).ref(
+      pathFor('creator_two_parts')+'/Responses/'+ids.leader).set(no));
+    const prior=await read('creator_two_parts');
+    await save('creator_two_parts',{title:'Updated title',rehearsals:['first','second'].map(perform)},true);
+    const edited=await read('creator_two_parts');
+    assert.equal(edited.temporaryRoomId,prior.temporaryRoomId);
+    assert.deepEqual(edited.Responses,prior.Responses);
+    assert.deepEqual(edited.ScheduleResponses,prior.ScheduleResponses);
+
+    await save('creator_rsvp_off',{requireResponse:false,rehearsals:[perform('one')]});
+    await save('creator_excluded',{excludedMemberIds:[ids.leader],rehearsals:[perform('one')]});
+    for(const id of ['creator_rsvp_off','creator_excluded']){
+      const saved=await read(id);
+      assert.equal(saved.Responses,undefined);
+      assert.equal(saved.ScheduleResponses,undefined);
+    }
+    await save('creator_rsvp_off',{requireResponse:true});
+    assert.equal((await read('creator_rsvp_off')).Responses,undefined);
+  });
+
   for(const audience of ['anonymous','outsider']){
     it(`${audience} cannot enumerate private roots or read canonical private descendants`,async()=>{
       const c=audience==='anonymous'?env.unauthenticatedContext().database():client(ids.outsider);

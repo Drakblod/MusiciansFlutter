@@ -3,6 +3,7 @@ const {HttpsError}=require('firebase-functions/v2/https');
 const {createHash}=require('node:crypto');
 const {key,manualInvite,legacyCalendarEvent}=require('./event_read_models');
 const {requireManager}=require('./membership_authority');
+const {eligible,scheduleObligations}=require('./event_readiness');
 const {effectiveRsvpDeadlineMs,isBeforeRsvpDeadline,stagedRsvpTimeline}=require('./rsvp_deadline');
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const text=(value,max=4000)=>typeof value==='string'&&value.trim().length>0&&
@@ -121,7 +122,7 @@ async function mutate(db,uid,data) {
       throw rejected ?? new HttpsError('not-found','Event unavailable.');
     return {success:true,eventId};
   }
-  await requireManager(db,bandId,uid);
+  const manager=await requireManager(db,bandId,uid);
   if(action==='saveCalendar'){
     const safe=legacyCalendarEvent(bandId,eventId,data.event);
     if(!safe)throw new HttpsError('invalid-argument','Calendar title is required.');
@@ -144,6 +145,14 @@ async function mutate(db,uid,data) {
         event.rsvpTimeline=stagedRsvpTimeline;
         event.rsvpDeadline=effectiveRsvpDeadlineMs(event);
         delete event.reminderIntervalHours;
+      }
+      if(event.requireResponse===true && eligible(event,{[uid]:manager},uid)){
+        const response={status:'YES',timestamp:new Date(now).toISOString()};
+        event.Responses={[uid]:response};
+        const {ids}=scheduleObligations(event);
+        if(ids.length){
+          event.ScheduleResponses=Object.fromEntries(ids.map(id=>[id,{[uid]:response}]));
+        }
       }
       if(createEventChat){
         // A retry for the same event must refer to the same room.
