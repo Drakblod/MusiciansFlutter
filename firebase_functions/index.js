@@ -332,6 +332,7 @@ exports.unregisterNotificationInstallation = onCall({ region: 'europe-west1' }, 
 const notificationOptions = {
   buildRequest: buildSanitizedFeedItem,
   format: formatDateTimeLabel,
+  isNewMember: isNewMemberRequest,
   isPrivate: request => ['direct_invitation', 'favorites_only'].includes(classifySubRequest(request)),
 };
 

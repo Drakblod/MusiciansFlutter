@@ -14,6 +14,9 @@ const unavailable = () => new HttpsError('not-found', 'This notification is unav
 const at = async (db, path) => (await db.ref(path).get()).val();
 const eventTypes = new Set(['event_invite', 'event_reminder', 'event_threshold', 'event_milestone']);
 const requestTypes = new Set(['sub_request_invite', 'sub_request', 'grouped_sub_request']);
+const genericRequestRoles = new Set([
+  'substitute', 'sub', 'newmember', 'newbandmember', 'other', 'musician',
+]);
 const responseTypes = new Set(['sub_request_response', 'sub_response']);
 const genericTitles = {
   band_file_uploaded: 'Band file uploaded',
@@ -103,6 +106,27 @@ function summary(source, bandName, format, isEvent = false) {
   return summaryParts(source, bandName, format, isEvent).join(' • ');
 }
 
+function requestNotificationTitle(requests, isNewMember) {
+  const cleanLabel = value => normalize(value).replace(/[\s_-]+/g, '');
+  const labels = new Map();
+  for (const request of requests) {
+    const role = field(request, 'Role');
+    const type = cleanLabel(field(request, 'RequestType')) || cleanLabel(role);
+    const label = isNewMember(request) ? 'New Band Member' :
+      ['substitute', 'sub'].includes(type) ? 'Substitute' :
+      type === 'other' ? 'Other' : 'Gig Request';
+    if (!labels.has(label)) labels.set(label, new Map());
+    const instrument = [field(request, 'VoicePart'), role].find(value =>
+      normalize(value) && !genericRequestRoles.has(cleanLabel(value)));
+    if (instrument) {
+      labels.get(label).set(normalize(instrument), instrument.trim());
+    }
+  }
+  return [...labels].map(([label, instruments]) =>
+    [label, [...instruments.values()].join(', ')].filter(Boolean).join(' · ')
+  ).join(' / ');
+}
+
 function requestItem(id, request, options) {
   const item = options.buildRequest({ ...request, SubRequestId: id });
   item.id = id;
@@ -164,7 +188,9 @@ async function resolveRoute(db, uid, route, options, { preview = false, slotId }
       if (slotId) throw unavailable();
       const request = await requestFor(db, uid, subRequestId, options.isPrivate);
       return {
-        kind: 'request', title: 'Gig Request', body: summary(request, null, options.format),
+        kind: 'request',
+        title: requestNotificationTitle([request], options.isNewMember),
+        body: summary(request, null, options.format),
         ...(preview ? {} : { request: requestItem(subRequestId, request, options) }),
       };
     }
@@ -183,7 +209,7 @@ async function resolveRoute(db, uid, route, options, { preview = false, slotId }
     }));
     const eligible = matching.filter(Boolean);
     if (eligible.length === 0) throw unavailable();
-    const title = 'Gig Request';
+    const title = requestNotificationTitle(eligible.map(({ request }) => request), options.isNewMember);
     if (eligible.length === 1) {
       const [{ id, request }] = eligible;
       return {

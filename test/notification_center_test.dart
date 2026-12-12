@@ -440,9 +440,11 @@ void main() {
         5,
         (index) => AppNotification(
           id: 'n_$index',
-          type: 'event_invite',
-          category: 'events',
-          title: 'Long Title For Notification Event Number $index',
+          type: index == 0 ? 'sub_request_invite' : 'event_invite',
+          category: index == 0 ? 'requests' : 'events',
+          title: index == 0
+              ? 'Substitute · Electric Guitar'
+              : 'Long Title For Notification Event Number $index',
           body: 'This is a long description to ensure wrapping works correctly on 320px screens without any RenderFlex overflow.',
           createdAt: now - (index * 3600000),
           isRead: index % 2 == 0,
@@ -465,6 +467,9 @@ void main() {
       );
 
       await pumpUiTransitions(tester);
+      final requestTitle = find.text('Substitute · Electric Guitar');
+      expect(requestTitle, findsOneWidget);
+      expect(tester.widget<Text>(requestTitle).maxLines, 2);
       expect(tester.takeException(), isNull);
     });
   });

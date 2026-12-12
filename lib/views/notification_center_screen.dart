@@ -662,6 +662,10 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
     final catColor = _getCategoryColor(item.category);
     final catIcon = _getCategoryIcon(item.category);
     final isUnread = !item.isRead;
+    final isRequest = switch (item.type) {
+      'sub_request_invite' || 'sub_request' || 'grouped_sub_request' => true,
+      _ => false,
+    };
 
     return AnimatedTapDetector(
       onTap: () => widget.onNotificationTap(item),
@@ -726,7 +730,7 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                             fontSize: 15,
                             fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
                           ),
-                          maxLines: 1,
+                          maxLines: isRequest ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

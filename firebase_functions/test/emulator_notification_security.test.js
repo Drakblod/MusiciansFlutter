@@ -1004,6 +1004,32 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       await assert.rejects(() => b.call('resolveNotification', { notificationId: id }), notFound);
     });
 
+    it('uses the saved request type and instrument in authorized previews, including legacy requests', async () => {
+      const voices = [
+        ['sub_request_invite', { RequestType: 'Substitute', VoicePart: 'Electric Guitar' },
+          'Substitute · Electric Guitar'],
+        ['sub_request', { role: 'Other', voicePart: 'Tenor Sax' }, 'Other · Tenor Sax'],
+        ['sub_request', { RequestType: 'New Member', Role: 'Bass' }, 'New Band Member · Bass'],
+        ['sub_request', { Role: 'Substitute', VoicePart: 'Musician' }, 'Substitute'],
+      ];
+      for (const [index, [type, fields, title]] of voices.entries()) {
+        const subRequestId = ['notice', suffix, index].join('_');
+        await db.ref('SubRequests/' + subRequestId).set({
+          ...fields, BandName: 'Test band', NotificationMode: 'direct', TargetUserIds: [b.uid],
+        });
+        const { id } = await delivery.publish(db, {}, b.uid, type, subRequestId, { subRequestId });
+        const row = (await b.call('listNotificationFeed')).find(item => item.id === id);
+        assert.equal(row.title, title);
+        assert.ok(row.body.startsWith('Test band'));
+        const preview = await b.call('resolveNotification', { notificationId: id, preview: true });
+        assert.equal(preview.title, title);
+        assert.equal(preview.body, row.body);
+        const exact = await b.call('resolveNotification', { notificationId: id });
+        assert.equal(exact.request.id, subRequestId);
+        await assert.rejects(() => outsider.call('resolveNotification', { notificationId: id }), notFound);
+      }
+    });
+
     it('routes several matching slots to a safe list and one matching slot to the exact request', async () => {
       const publicationId = `pub_${suffix}`;
       const first = `first_${suffix}`, second = `second_${suffix}`, hidden = `hidden_${suffix}`;
@@ -1011,9 +1037,9 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       const request = { PublicationId: publicationId, Status: 'published',
         NotificationMode: 'grouped', Description: privateDescription, BandName: 'Band' };
       await db.ref().update({
-        [`SubRequests/${first}`]: request,
-        [`SubRequests/${second}`]: request,
-        [`SubRequests/${hidden}`]: request,
+        [`SubRequests/${first}`]: { ...request, RequestType: 'Substitute', VoicePart: 'Electric Guitar' },
+        [`SubRequests/${second}`]: { ...request, RequestType: 'Substitute', VoicePart: 'Bass' },
+        [`SubRequests/${hidden}`]: { ...request, RequestType: 'Substitute', VoicePart: 'Private Instrument' },
         [`subRequestAudience/${first}/${b.uid}`]: true,
         [`subRequestAudience/${second}/${b.uid}`]: true,
         [`subRequestPublications/${publicationId}`]: {
@@ -1033,11 +1059,15 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       const resolve = data => b.call('resolveNotification', { notificationId: id, ...data });
       const group = await resolve();
       assert.equal(group.kind, 'group');
+      assert.equal(group.title, 'Substitute · Electric Guitar, Bass');
+      assert.ok(group.body.startsWith('Band'));
+      assert.equal(JSON.stringify(group).includes('Private Instrument'), false);
       assert.deepEqual(group.matches.map(slot => slot.id), [first, second]);
       assert.equal(JSON.stringify(group).includes(privateDescription), false);
       await assert.rejects(() => resolve({ slotId: hidden }), notFound);
       const exact = await resolve({ slotId: second });
       assert.equal(exact.request.id, second);
+      assert.equal(exact.title, 'Substitute · Bass');
       assert.equal(exact.request.description, privateDescription);
       await db.ref(`SubRequests/${second}/Status`).set('cancelled');
       assert.equal((await resolve()).request.id, first);
