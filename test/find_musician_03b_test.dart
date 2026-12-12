@@ -1563,8 +1563,7 @@ void main() {
       expect(legacyMap.containsKey('PayDetails'), isFalse);
     });
 
-    // 52. Numbered Substitute headings append straight-quoted event name with hyphen.
-    testWidgets('52. Numbered Substitute headings include straight-quoted event name with hyphen', (tester) async {
+    testWidgets('52. Numbered Substitute headings and Map View labels identify each slot', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1578,7 +1577,8 @@ void main() {
 
       expect(find.text('SUBSTITUTE 1'), findsOneWidget);
       expect(find.text('SUBSTITUTE 2'), findsOneWidget);
-      expect(find.textContaining('·'), findsNothing);
+      expect(find.text('Substitute 1 · Electric Guitar'), findsOneWidget);
+      expect(find.text('Substitute 2 · Electric Guitar'), findsOneWidget);
     });
 
     // 53. SIMPLE-EVENT-01: Create Event supports attached sessions with + Add Session.
