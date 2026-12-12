@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/public_calendar_event.dart';
 import '../models/canonical_location.dart';
+import '../services/location_service.dart';
 import '../widgets/location_picker_field.dart';
 import '../widgets/request_map_visibility_field.dart';
 import '../config/feature_toggles.dart';
@@ -60,6 +61,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   List<String> _selectedGenres = [];
   bool _isSaving = false;
   bool _removeMapPin = false;
+  String _lastAddressKey = '';
 
   final ImagePicker _picker = ImagePicker();
   XFile? _selectedCoverImage;
@@ -70,11 +72,18 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
 
   bool get _hasStreetAddress => _addressController.text.trim().isNotEmpty;
 
-  void _addressChanged(String _) => setState(() => _canonicalLocation = null);
+  static String _addressKey(String address, String city) =>
+      LocationService.eventAddressKey(
+        eventAddressMapUri(address, city: city)?.queryParameters['query'] ?? city,
+      );
 
-  void _cityChanged(String _) {
-    if (_hasStreetAddress) _addressChanged('');
-  }
+  void _addressChanged(String _) => setState(() {
+    final key = _addressKey(_addressController.text, _cityController.text);
+    if (_lastAddressKey == key) return;
+    _lastAddressKey = key;
+    _canonicalLocation = null;
+    _removeMapPin = false;
+  });
 
   Future<void> _selectAddressPin(String address) async {
     final pin = await showRequestMapPinPicker(context, address);
@@ -99,6 +108,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       _venueController.text = e.venueName;
       _cityController.text = e.city;
       _addressController.text = e.address;
+      _lastAddressKey = _addressKey(e.address, e.city);
       _locationController.text = e.address.isNotEmpty ? '${e.venueName}, ${e.address}, ${e.city}' : (e.venueName.isNotEmpty ? '${e.venueName}, ${e.city}' : e.city);
       if (e.latitude != null && e.longitude != null) {
         _canonicalLocation = CanonicalLocation(
@@ -394,6 +404,24 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     try {
       final appState = Provider.of<AppState>(context, listen: false);
       final currentUid = appState.currentUserProfile?.userId;
+      final original = widget.eventToEdit;
+      final address = _addressController.text.trim();
+      final city = _cityController.text.trim();
+      final addressChanged = original == null ||
+          _addressKey(original.address, original.city) != _addressKey(address, city);
+      final originalPin = original != null && !addressChanged && !_removeMapPin
+          ? CanonicalLocation.fromJson(original.toJson()) : null;
+      final savedPin = _canonicalLocation?.hasValidCoordinates == true
+          ? _canonicalLocation
+          : originalPin?.hasValidCoordinates == true ? originalPin : null;
+      final autoPin = FeatureToggles.enableMapView && !_removeMapPin &&
+          savedPin == null &&
+          (addressChanged || original?.locationStatus != LocationResolutionStatus.unresolved.name) &&
+          (address.isNotEmpty || city.isNotEmpty);
+      final pin = savedPin ??
+          (autoPin ? LocationService.resolveEventCity(address, city: city) : null);
+      final missingPin = autoPin && pin == null;
+      const noPin = ' No map pin was added. Check the address or set the pin manually.';
 
       double? price;
       if (!_isFree && _priceController.text.trim().isNotEmpty) {
@@ -422,11 +450,13 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
             firebaseService: appState.firebaseService,
           );
 
-      final original = widget.eventToEdit;
+      if (!mounted) return;
+      if (currentUid != appState.currentUserProfile?.userId) {
+        throw StateError('The signed-in account changed. Please try again.');
+      }
       if (original != null) {
-        final clearCoordinates = _canonicalLocation == null &&
-            (_removeMapPin || original.address.trim() != _addressController.text.trim() ||
-                (_hasStreetAddress && original.city.trim() != _cityController.text.trim()));
+        final clearCoordinates = pin == null &&
+            (_removeMapPin || addressChanged || _canonicalLocation != null);
         final originalStart = original.startDateTime;
         final dayShift = DateTime.utc(_selectedDate.year, _selectedDate.month, _selectedDate.day)
             .difference(DateTime.utc(originalStart.year, originalStart.month, originalStart.day))
@@ -448,12 +478,14 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           isFree: _isFree,
           imageUrl: resolvedImageUrl ?? original.imageUrl,
           imageFitMode: _posterFit == BoxFit.contain ? 'contain' : 'cover',
-          latitude: _canonicalLocation?.latitude,
+          latitude: pin?.latitude,
           clearCoordinates: clearCoordinates,
-          longitude: _canonicalLocation?.longitude,
-          locationPrecision: _canonicalLocation?.precision.name ?? 'exact',
-          placeId: _canonicalLocation?.placeId,
-          locationStatus: _canonicalLocation?.status.name,
+          longitude: pin?.longitude,
+          locationPrecision: pin?.precision.name ?? 'exact',
+          placeId: pin?.placeId,
+          clearPlaceId: pin != null && pin.placeId == null,
+          locationStatus: pin?.status.name ??
+              (_removeMapPin ? LocationResolutionStatus.unresolved.name : null),
         );
 
         await repo.updateEvent(updatedEvent);
@@ -462,7 +494,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Event "${updatedEvent.title}" updated successfully!',
+                'Event "${updatedEvent.title}" updated successfully!${missingPin ? noPin : ''}',
                 style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold),
               ),
               backgroundColor: AppTheme.primaryAccent,
@@ -500,11 +532,12 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           imageFitMode: _posterFit == BoxFit.contain ? 'contain' : 'cover',
           createdBy: currentUid,
           createdAt: DateTime.now().millisecondsSinceEpoch,
-          latitude: _canonicalLocation?.latitude,
-          longitude: _canonicalLocation?.longitude,
-          locationPrecision: _canonicalLocation?.precision.name ?? 'exact',
-          placeId: _canonicalLocation?.placeId,
-          locationStatus: _canonicalLocation?.status.name,
+          latitude: pin?.latitude,
+          longitude: pin?.longitude,
+          locationPrecision: pin?.precision.name ?? 'exact',
+          placeId: pin?.placeId,
+          locationStatus: pin?.status.name ??
+              (_removeMapPin ? LocationResolutionStatus.unresolved.name : null),
         );
 
         await repo.createEvent(newEvent);
@@ -513,7 +546,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Event "${newEvent.title}" published successfully!',
+                'Event "${newEvent.title}" published successfully!${missingPin ? noPin : ''}',
                 style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold),
               ),
               backgroundColor: AppTheme.primaryAccent,
@@ -683,7 +716,8 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                             controller: _cityController,
                             label: _hasStreetAddress ? 'City (Optional)' : 'City *',
                             hint: 'e.g. Stockholm',
-                            onChanged: _cityChanged,
+                            readOnly: _isSaving,
+                            onChanged: _addressChanged,
                             validator: (value) {
                               if (!_hasStreetAddress && (value == null || value.trim().isEmpty)) {
                                 return 'Required';
@@ -699,6 +733,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                       controller: _addressController,
                       label: 'Street Address (Optional)',
                       hint: 'e.g. Strandvägen 12, Stockholm',
+                      readOnly: _isSaving,
                       onChanged: _addressChanged,
                     ),
                     if (_hasStreetAddress)
@@ -707,19 +742,26 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                         when FeatureToggles.enableMapView)
                       Wrap(children: [
                         TextButton(
-                          onPressed: () => _selectAddressPin(address),
+                          onPressed: _isSaving ? null : () => _selectAddressPin(address),
                           child: Text(_canonicalLocation?.hasValidCoordinates == true
                               ? 'Change map pin' : 'Set map pin'),
                         ),
                         if (_canonicalLocation?.hasValidCoordinates == true)
                           TextButton(
-                            onPressed: () => setState(() {
+                            onPressed: _isSaving ? null : () => setState(() {
                               _canonicalLocation = null;
                               _removeMapPin = true;
                             }),
                             child: const Text('Remove map pin'),
                           ),
                       ]),
+                    if (FeatureToggles.enableMapView &&
+                        _hasStreetAddress && _canonicalLocation?.hasValidCoordinates != true &&
+                        !_removeMapPin)
+                      Text(
+                        'A recognized city can place an approximate map pin.',
+                        style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+                      ),
                     const SizedBox(height: 16),
                     if (!_hasStreetAddress) LocationPickerField(
                       controller: _locationController,
@@ -730,6 +772,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                           _canonicalLocation = loc;
                           if (loc?.locationLabel != null && loc!.locationLabel.isNotEmpty && _cityController.text.trim().isEmpty) {
                             _cityController.text = loc.locationLabel;
+                            _lastAddressKey = _addressKey(_addressController.text, _cityController.text);
                           }
                         });
                       },
@@ -880,6 +923,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     List<TextInputFormatter>? inputFormatters,
     TextInputType? keyboardType,
     ValueChanged<String>? onChanged,
+    bool readOnly = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -894,6 +938,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           ),
           child: TextFormField(
             controller: controller,
+            readOnly: readOnly,
             maxLines: maxLines,
             validator: validator,
             inputFormatters: inputFormatters,

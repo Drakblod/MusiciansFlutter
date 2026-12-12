@@ -218,6 +218,7 @@ class PublicCalendarEvent {
     String? placeId,
     String? locationStatus,
     bool clearCoordinates = false,
+    bool clearPlaceId = false,
   }) {
     return PublicCalendarEvent(
       id: id ?? this.id,
@@ -248,8 +249,8 @@ class PublicCalendarEvent {
       latitude: clearCoordinates ? null : latitude ?? this.latitude,
       longitude: clearCoordinates ? null : longitude ?? this.longitude,
       locationPrecision: clearCoordinates ? 'exact' : locationPrecision ?? this.locationPrecision,
-      placeId: clearCoordinates ? null : placeId ?? this.placeId,
-      locationStatus: clearCoordinates ? null : locationStatus ?? this.locationStatus,
+      placeId: clearCoordinates || clearPlaceId ? null : placeId ?? this.placeId,
+      locationStatus: locationStatus ?? (clearCoordinates ? null : this.locationStatus),
     );
   }
 

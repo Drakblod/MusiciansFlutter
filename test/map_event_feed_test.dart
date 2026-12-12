@@ -421,7 +421,7 @@ void main() {
         endTime: '22:00',
         latitude: 59.33,
         longitude: 18.06,
-        locationPrecision: 'exact',
+        locationPrecision: 'city',
         location: 'Stampen, Stockholm',
         city: 'Stockholm',
       ).toSubRequest();
@@ -448,6 +448,7 @@ void main() {
 
       // Verify title and location rendered
       expect(find.text('Compact Jazz Show'), findsOneWidget);
+      expect(find.text('Approximate city location'), findsOneWidget);
       // Verify "View Public Event" action button
       expect(find.text('View Public Event'), findsOneWidget);
       // Verify no RSVP / attendance controls are leaked in the map card
@@ -505,6 +506,7 @@ void main() {
 
       // Verify title and band name rendered
       expect(find.text('Full Band Tour Rehearsal'), findsOneWidget);
+      expect(find.text('Approximate city location'), findsNothing);
       expect(find.text('· The Northern Lights'), findsOneWidget);
       // Verify "View Event Details" button
       expect(find.text('View Event Details'), findsOneWidget);

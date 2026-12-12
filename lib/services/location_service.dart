@@ -45,6 +45,7 @@ class DefaultLocationResolver implements LocationResolver {
     'karlstad': (lat: 59.3793, lng: 13.5036, name: 'Karlstad'),
     'sundsvall': (lat: 62.3908, lng: 17.3069, name: 'Sundsvall'),
     'ljusdal': (lat: 61.8286, lng: 16.0958, name: 'Ljusdal'),
+    'lidingö': (lat: 59.3642, lng: 18.1310, name: 'Lidingö'),
   };
 
   @override
@@ -149,6 +150,56 @@ class LocationService {
   /// Finds the closest known city within [maxDistanceKm], or null if none within range.
   static CanonicalLocation? findClosestKnownCity(double? lat, double? lng, {double maxDistanceKm = 40.0, LocationResolver? resolver}) {
     return (resolver ?? defaultResolver).findClosestKnownCity(lat, lng, maxDistanceKm: maxDistanceKm);
+  }
+
+  static String eventAddressKey(String value) => value
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(RegExp(r'\s*,\s*'), ',');
+
+  /// Matches an explicit locality to the offline city catalogue.
+  static CanonicalLocation? resolveEventCity(String address, {String city = ''}) {
+    final parts = eventAddressKey(address).split(',').where((part) => part.isNotEmpty).toList();
+    final explicitCity = eventAddressKey(city).split(',').where((part) => part.isNotEmpty).toList();
+    const countries = {'sweden', 'sverige', 'se'};
+    final postcode = RegExp(r'^\d{3}\s?\d{2}(?:\s+|$)');
+    if (parts.isNotEmpty) {
+      final first = parts.first;
+      final streetNumber = RegExp(
+        r'\s+\d{1,5}\p{L}?(?:\s+((?:\d{3}\s?\d{2}\s+)?\p{L}.*))?$',
+        unicode: true,
+      ).firstMatch(first);
+      if (streetNumber != null && !postcode.hasMatch(first)) {
+        parts.removeAt(0);
+        if (streetNumber.group(1) case final String locality) {
+          parts.insert(0, locality);
+        }
+      } else if (parts.length > 1 && !countries.contains(parts[1]) &&
+          !DefaultLocationResolver._swedishCities.containsKey(first)) {
+        parts.removeAt(0);
+      } else if (parts.length == 1 && explicitCity.isNotEmpty &&
+          !DefaultLocationResolver._swedishCities.containsKey(first)) {
+        parts.clear();
+      }
+    }
+
+    final addressLocalities = parts
+        .map((part) => part.replaceFirst(postcode, ''))
+        .where((part) => part.isNotEmpty && !countries.contains(part))
+        .toSet();
+    final candidates = addressLocalities.isEmpty
+        ? explicitCity.where((part) => !countries.contains(part)).toSet()
+        : addressLocalities;
+    if (candidates.length != 1) return null;
+    final point = DefaultLocationResolver._swedishCities[candidates.single];
+    return point == null
+        ? null
+        : CanonicalLocation.city(
+            cityName: point.name,
+            latitude: point.lat,
+            longitude: point.lng,
+          );
   }
 
   /// Extracts the city label from a full address string by stripping street numbers and street names.

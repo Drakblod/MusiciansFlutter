@@ -236,6 +236,9 @@ function buildEventProjections(source, eventData, eventId, bandId = null, bandNa
       let precision = part.locationPrecision || 'exact';
 
       if (!isValidCoordinate(partLat, partLng)) {
+        // An explicitly unresolved address or removed pin must not borrow a
+        // location from a different part. Keep the legacy fallback otherwise.
+        if (['unresolved', 'failed'].includes(part.locationStatus)) return;
         // 2. Inherit from parent event confirmed coordinates
         if (parentHasCoords) {
           partLat = parentLat;

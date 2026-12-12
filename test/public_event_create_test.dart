@@ -11,6 +11,7 @@ import 'package:musicians_flutter/models/canonical_location.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/utils/event_address_map.dart';
+import 'package:musicians_flutter/services/location_service.dart';
 import 'package:musicians_flutter/repositories/public_event_repository.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/create_public_event_screen.dart';
@@ -81,6 +82,23 @@ void main() {
       expect(eventAddressMapUri('Turistvägen 3', city: 'Järvsö')?.queryParameters['query'],
           'Turistvägen 3, Järvsö');
       expect(eventAddressMapUri(' ', city: 'Stockholm'), isNull);
+    });
+
+    test('Event city fallback uses an explicit locality and rejects lookalike street names', () {
+      for (final (address, city) in [
+        ('Torggatan 14, 827 30 Ljusdal, Sverige', ''),
+        ('Torggatan 14 Ljusdal', ''),
+        ('Torggatan 14', 'Ljusdal, Sweden'),
+        ('Ljusdal, Sweden', ''),
+      ]) {
+        final pin = LocationService.resolveEventCity(address, city: city);
+        expect(pin?.precision, LocationPrecision.city);
+        expect(pin?.locationLabel, 'Ljusdal');
+        expect(pin?.latitude, 61.8286);
+      }
+      expect(LocationService.resolveEventCity('Stockholmsvägen 14'), isNull);
+      expect(LocationService.resolveEventCity('Torggatan 14, Okänd ort', city: 'Ljusdal'), isNull);
+      expect(LocationService.resolveEventCity('Torggatan 14, Ljusdal, Norway'), isNull);
     });
 
     test('toJson and fromJson preserves all fields properly', () {
@@ -301,14 +319,16 @@ void main() {
       expect(confirmed?.status, LocationResolutionStatus.resolved);
     });
 
-    testWidgets('A full street address can be saved without a venue or separate city', (tester) async {
+    testWidgets('A full street address sets a pin on Publish without a venue or separate city', (tester) async {
       tester.view.physicalSize = const Size(1000, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      const address = 'Strandvägen 12, Stockholm';
       final repo = MockPublicEventRepository();
+      final service = SpyingFirebaseService();
       await tester.pumpWidget(ChangeNotifierProvider<AppState>(
-        create: (_) => MockAppStateForCreateTest(SpyingFirebaseService()),
+        create: (_) => MockAppStateForCreateTest(service),
         child: MaterialApp(home: CreatePublicEventScreen(repository: repo)),
       ));
       await pumpUiTransitions(tester);
@@ -332,11 +352,13 @@ void main() {
       await pumpUiTransitions(tester);
 
       final saved = (await repo.getUpcomingEvents()).singleWhere((e) => e.title == 'Address-only event');
-      expect(saved.address, 'Strandvägen 12, Stockholm');
+      expect(saved.address, address);
       expect(saved.venueName, isEmpty);
       expect(saved.city, isEmpty);
-      expect(saved.latitude, isNull);
-      expect(saved.longitude, isNull);
+      expect(saved.latitude, 59.3293);
+      expect(saved.longitude, 18.0686);
+      expect(saved.locationPrecision, 'city');
+      expect(find.text('Use this pin'), findsNothing);
     });
 
     testWidgets('A public event can save an address pin and clear it by editing the address', (tester) async {
@@ -345,11 +367,16 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final repo = MockPublicEventRepository();
+      final service = SpyingFirebaseService();
       Future<void> open([PublicCalendarEvent? event]) async {
         await tester.pumpWidget(const SizedBox.shrink());
+        final navigator = GlobalKey<NavigatorState>();
         await tester.pumpWidget(ChangeNotifierProvider<AppState>(
-          create: (_) => MockAppStateForCreateTest(SpyingFirebaseService()),
-          child: MaterialApp(home: CreatePublicEventScreen(repository: repo, eventToEdit: event)),
+          create: (_) => MockAppStateForCreateTest(service),
+          child: MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+        ));
+        navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => CreatePublicEventScreen(repository: repo, eventToEdit: event),
         ));
         await pumpUiTransitions(tester);
       }
@@ -384,14 +411,34 @@ void main() {
       expect(saved.longitude, position.longitude);
       await open(saved);
       expect(find.text('Change map pin'), findsOneWidget);
-      await tester.enterText(address, 'Other Street 7, Uppsala');
+      await tester.enterText(address, '  Strandvägen 12, Stockholm  ');
+      await tapVisible(find.text('Save Changes'));
+      final sameAddress = await readSaved();
+      expect(sameAddress.latitude, position.latitude);
+      expect(sameAddress.longitude, position.longitude);
+      expect(sameAddress.locationPrecision, 'exact');
+
+      await open(sameAddress);
+      await tester.enterText(address, 'Stockholmsvägen 14');
       await pumpUiTransitions(tester);
       expect(find.text('Change map pin'), findsNothing);
       await tapVisible(find.text('Save Changes'));
       final updated = await readSaved();
-      expect(updated.address, 'Other Street 7, Uppsala');
+      expect(updated.address, 'Stockholmsvägen 14');
       expect(updated.latitude, isNull);
       expect(updated.longitude, isNull);
+      expect(find.textContaining('No map pin was added.'), findsOneWidget);
+
+      await open(updated);
+      await tester.enterText(address, 'Askrikevägen 2');
+      await tester.enterText(find.widgetWithText(TextFormField, 'e.g. Stockholm'), 'Lidingö');
+      await tapVisible(find.text('Save Changes'));
+      final relocated = await readSaved();
+      expect(relocated.address, 'Askrikevägen 2');
+      expect(relocated.city, 'Lidingö');
+      expect(relocated.latitude, 59.3642);
+      expect(relocated.longitude, 18.1310);
+      expect(relocated.locationPrecision, 'city');
     });
 
     testWidgets('Fills in form and successfully creates event', (tester) async {

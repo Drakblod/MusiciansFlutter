@@ -982,7 +982,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
               ),
             ],
 
-            if (_isGenuineStaffingItem(widget.gig) &&
+            if ((isEventProjection || _isGenuineStaffingItem(widget.gig)) &&
                 widget.gig.locationPrecision == LocationPrecision.city)
               const Text('Approximate city location'),
 

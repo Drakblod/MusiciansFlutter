@@ -2,7 +2,6 @@ import 'support/bounded_ui_pump.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1121,7 +1120,7 @@ void main() {
       // Add Session 1
       await tester.tap(find.text('+ Add Event'));
       await pumpUiTransitions(tester);
-      const address = 'Strandvägen 12, Stockholm';
+      const address = 'Askrikevägen 2, Lidingö';
       final venueField = find.widgetWithText(TextFormField, 'Venue (optional)');
       final addressField = find.widgetWithText(TextFormField, 'Address');
       expect(tester.getTopLeft(venueField).dy, lessThan(tester.getTopLeft(addressField).dy));
@@ -1135,17 +1134,6 @@ void main() {
       expect(tester.widget<OpenEventAddressButton>(
         find.byType(OpenEventAddressButton),
       ).address, address);
-      final setPin = find.text('Set map pin');
-      await tester.ensureVisible(setPin);
-      await tester.tap(setPin);
-      await pumpUiTransitions(tester);
-      final usePin = find.widgetWithText(FilledButton, 'Use this pin');
-      expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
-      const point = LatLng(59.333, 18.082);
-      tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(point);
-      await pumpUiTransitions(tester);
-      await tester.tap(usePin);
-      await pumpUiTransitions(tester);
       await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Sectional rehearsal');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
       await pumpUiTransitions(tester);
@@ -1166,6 +1154,7 @@ void main() {
       await tester.tap(publishBtn);
       await pumpUiTransitions(tester);
 
+      expect(find.text('Use this pin'), findsNothing);
       // Exactly ONE BandEvent saved
       expect(appState.mockFirebase.saveBandEventCalls, equals(1));
       final savedEvent = appState.mockFirebase.savedBandEvents.first;
@@ -1178,8 +1167,10 @@ void main() {
       final reloaded = BandEvent.fromJson(savedEvent.toJson(), savedEvent.id!);
       expect(reloaded.rehearsals[0].location, address);
       expect(reloaded.rehearsals[0].venue, 'Studio A');
-      expect(reloaded.rehearsals[0].latitude, point.latitude);
-      expect(reloaded.rehearsals[0].longitude, point.longitude);
+      expect(reloaded.rehearsals[0].latitude, 59.3642);
+      expect(reloaded.rehearsals[0].longitude, 18.1310);
+      expect(reloaded.rehearsals[0].locationPrecision, 'city');
+      expect(reloaded.rehearsals[0].city, 'Lidingö');
       expect(savedEvent.rehearsals[0].description, equals('Sectional rehearsal'));
       expect(reloaded.rehearsals[1].location, isEmpty);
       expect(reloaded.rehearsals[1].latitude, isNull);
@@ -1214,6 +1205,9 @@ void main() {
             startTime: '18:00',
             endTime: '20:00',
             location: 'Sound Stage 1',
+            latitude: 59.342,
+            longitude: 18.076,
+            locationPrecision: 'exact',
             description: 'Full band rehearsal',
             type: 'Rehearsal',
           ),
@@ -1235,6 +1229,14 @@ void main() {
       expect(find.text('EVENT 1'), findsOneWidget);
       expect(find.text('@ Sound Stage 1'), findsOneWidget);
 
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await pumpUiTransitions(tester);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Address'), ' Sound Stage 1 ',
+      );
+      await tester.tap(find.text('Save Changes'));
+      await pumpUiTransitions(tester);
+
       // Save changes
       final publishBtn = find.text('Publish Event');
       await tester.ensureVisible(publishBtn);
@@ -1249,6 +1251,9 @@ void main() {
       expect(saved.eventType, existingEvent.eventType);
       expect(saved.rehearsals.length, equals(1));
       expect(saved.rehearsals.first.location, equals('Sound Stage 1'));
+      expect(saved.rehearsals.first.latitude, 59.342);
+      expect(saved.rehearsals.first.longitude, 18.076);
+      expect(saved.rehearsals.first.locationPrecision, 'exact');
     });
 
     testWidgets('28. SIMPLE-EVENT-01: Responsive test at 320 px width ensures no layout overflow', (WidgetTester tester) async {

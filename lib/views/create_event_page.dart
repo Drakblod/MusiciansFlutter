@@ -14,6 +14,7 @@ import '../models/band.dart';
 import '../models/user_profile.dart';
 import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
+import '../services/location_service.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/animated_tap_detector.dart';
@@ -665,7 +666,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: draftLocationController,
-                      onChanged: (_) => setModalState(() => selectedPin = null),
+                      onChanged: (_) => setModalState(() {
+                        selectedPin = null;
+                        clearPin = false;
+                      }),
                       style: GoogleFonts.inter(color: Colors.white),
                       decoration: const InputDecoration(
                         labelText: 'Address',
@@ -683,16 +687,21 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             return const SizedBox.shrink();
                           }
                           final hasPin = selectedPin != null ||
-                              (!clearPin && address == rehearsalToEdit?.location.trim() &&
-                                  rehearsalToEdit?.latitude != null &&
-                                  rehearsalToEdit?.longitude != null);
+                              (!clearPin && LocationService.eventAddressKey(address) ==
+                                  LocationService.eventAddressKey(rehearsalToEdit?.location ?? '') &&
+                                  LocationService.isValidCoordinate(
+                                    rehearsalToEdit?.latitude, rehearsalToEdit?.longitude,
+                                  ));
                           return Wrap(children: [
                             TextButton(
                               onPressed: () async {
                                 final pin = await showRequestMapPinPicker(ctx, address);
                                 if (pin == null || !ctx.mounted ||
                                     address != draftLocationController.text.trim()) return;
-                                setModalState(() => selectedPin = pin);
+                                setModalState(() {
+                                  selectedPin = pin;
+                                  clearPin = false;
+                                });
                               },
                               child: Text(hasPin ? 'Change map pin' : 'Set map pin'),
                             ),
@@ -703,7 +712,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                   clearPin = true;
                                 }),
                                 child: const Text('Remove map pin'),
-                              ),
+                              )
+                            else if (!clearPin)
+                              const Text('A recognized city can place an approximate map pin.'),
                           ]);
                         },
                       ),
@@ -746,10 +757,26 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               ? rehearsalToEdit!.id
                               : 'reh_${DateTime.now().millisecondsSinceEpoch}';
                           // A changed free-text location must not inherit an old pin.
-                          final previousLocation = !clearPin &&
-                                  location == rehearsalToEdit?.location.trim()
+                          final sameAddress = LocationService.eventAddressKey(location) ==
+                              LocationService.eventAddressKey(rehearsalToEdit?.location ?? '');
+                          final previousLocation = !clearPin && sameAddress &&
+                                  LocationService.isValidCoordinate(
+                                    rehearsalToEdit?.latitude, rehearsalToEdit?.longitude,
+                                  )
                               ? rehearsalToEdit
                               : null;
+                          final autoPin = FeatureToggles.enableMapView &&
+                              !clearPin && previousLocation == null && selectedPin == null &&
+                              location.isNotEmpty &&
+                              (!sameAddress || rehearsalToEdit?.locationStatus !=
+                                  LocationResolutionStatus.unresolved.name);
+                          final pin = selectedPin ??
+                              (autoPin ? LocationService.resolveEventCity(location) : null);
+                          final missingPin = autoPin && pin == null;
+                          final locationStatus = pin?.status.name ??
+                              previousLocation?.locationStatus ??
+                              (missingPin ? LocationResolutionStatus.failed.name
+                                  : LocationResolutionStatus.unresolved.name);
                           final updatedRehearsal = EventRehearsal(
                             id: rehearsalId,
                             title: title,
@@ -760,12 +787,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             venue: draftVenueController.text.trim(),
                             description: description,
                             type: draftType,
-                            latitude: selectedPin?.latitude ?? previousLocation?.latitude,
-                            longitude: selectedPin?.longitude ?? previousLocation?.longitude,
-                            locationPrecision: selectedPin?.precision.name ?? previousLocation?.locationPrecision,
-                            city: selectedPin == null ? previousLocation?.city : null,
-                            placeId: selectedPin == null ? previousLocation?.placeId : null,
-                            locationStatus: selectedPin?.status.name ?? previousLocation?.locationStatus,
+                            latitude: pin?.latitude ?? previousLocation?.latitude,
+                            longitude: pin?.longitude ?? previousLocation?.longitude,
+                            locationPrecision: pin?.precision.name ?? previousLocation?.locationPrecision,
+                            city: pin?.precision == LocationPrecision.city
+                                ? pin!.locationLabel
+                                : pin == null ? previousLocation?.city : null,
+                            placeId: pin == null ? previousLocation?.placeId : pin.placeId,
+                            locationStatus: locationStatus,
                           );
                           setState(() {
                             if (isEditing) {
@@ -776,6 +805,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             _updateDateRangeFromRehearsals();
                           });
                           Navigator.pop(ctx);
+                          if (missingPin) {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                              content: Text('No map pin was added. Check the address or set the pin manually.'),
+                            ));
+                          }
                         },
                         child: Text(
                           isEditing ? "Save Changes" : "Add Event",
