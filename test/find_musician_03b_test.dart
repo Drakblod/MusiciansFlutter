@@ -1581,8 +1581,8 @@ void main() {
       expect(find.text('Substitute 2 · Electric Guitar'), findsOneWidget);
     });
 
-    // 53. SIMPLE-EVENT-01: Create Event supports attached sessions with + Add Session.
-    testWidgets('53. Create Event supports attached sessions with + Add Session', (tester) async {
+    // 53. SIMPLE-EVENT-01: Create Event supports inline schedule entries.
+    testWidgets('53. Create Event supports inline schedule entries', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1601,11 +1601,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Events section is available
-      expect(find.text('+ Add Event'), findsOneWidget);
-      await tester.tap(find.text('+ Add Event'));
-      await pumpUiTransitions(tester);
-
-      expect(find.text('Add Event'), findsWidgets);
+      expect(find.text('Event Type'), findsOneWidget);
+      await addBandEventScheduleItem(tester, 'Demo Hall');
+      expect(find.text('@ Demo Hall'), findsOneWidget);
     });
   });
 }

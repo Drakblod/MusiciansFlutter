@@ -245,15 +245,15 @@ void main() {
 
       expect(find.text('Event Description (Describe ALL parts of Main Event here)'), findsNothing);
       expect(tester.getTopLeft(find.text('Main Event Name')).dy,
-          lessThan(tester.getTopLeft(find.text('+ Add Event')).dy));
-      expect(tester.getTopLeft(find.text('+ Add Event')).dy,
           lessThan(tester.getTopLeft(find.text('EVENT SCHEDULE')).dy));
+      expect(tester.getTopLeft(find.text('EVENT SCHEDULE')).dy,
+          lessThan(tester.getTopLeft(find.text('Add Another Event')).dy));
 
       // 3. Parent container Date Range (Start Date and End Date) removed to save space and computed automatically
       expect(find.text('Start Date'), findsNothing);
       expect(find.text('End Date'), findsNothing);
-      expect(find.text('Start Time'), findsNothing);
-      expect(find.text('End Time'), findsNothing);
+      expect(find.text('Start Time'), findsOneWidget);
+      expect(find.text('End Time'), findsOneWidget);
 
       // 4. Placeholder above attached schedule items
       expect(find.text('EVENT SCHEDULE'), findsOneWidget);
@@ -285,24 +285,15 @@ void main() {
 
       // Add 6 attached events
       for (int i = 0; i < 6; i++) {
-        final addBtn = find.text('+ Add Event');
-        expect(addBtn, findsOneWidget);
-        await tester.ensureVisible(addBtn);
-        await tester.tap(addBtn);
-        await pumpUiTransitions(tester);
-
-        final submitBtn = find.widgetWithText(ElevatedButton, 'Add Event');
-        await tester.ensureVisible(submitBtn);
-        await tester.tap(submitBtn);
-        await pumpUiTransitions(tester);
+        await addBandEventScheduleItem(tester, 'Hall $i');
       }
 
       // First attached item is EVENT 1 (not EVENT 2)
       expect(find.text('EVENT 1'), findsOneWidget);
       expect(find.text('EVENT 6'), findsOneWidget);
 
-      // + Add Event is gone and limit notice is shown
-      expect(find.text('+ Add Event'), findsNothing);
+      // Add Another Event is gone and limit notice is shown
+      expect(find.text('Add Another Event'), findsNothing);
       expect(find.text('Maximum 6 events per Event Schedule.'), findsOneWidget);
     });
 

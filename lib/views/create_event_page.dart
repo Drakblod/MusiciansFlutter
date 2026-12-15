@@ -97,6 +97,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
   String? _bandName;
   // Attached Rehearsals
   List<EventRehearsal> _rehearsals = [];
+  _ScheduleDraft? _draft;
+  final _editorKey = GlobalKey();
+
+  bool get _hasSchedule => _originalEvent != null ||
+      _rehearsals.isNotEmpty || _draft?.touched == true;
+  int get _partCount => _rehearsals.length +
+      (_draft != null && _draft!.editIndex == null ? 1 : 0);
+
   // Edit Band Members for this specific event
   List<BandMember> _bandMembers = [];
   Map<String, UserProfile> _memberProfiles = {};
@@ -126,6 +134,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
     _endDate = DateTime(now.year, now.month, now.day);
     _customReminderController.text = '';
     _initFromExisting();
+    if (_originalEvent == null) _draft = _newDraft();
     _checkPermission();
     _loadBandMembers();
   }
@@ -249,6 +258,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
   }
   @override
   void dispose() {
+    _draft?.dispose();
     _titleController.dispose();
     _descriptionController.dispose();
     _locationController.dispose();
@@ -474,387 +484,412 @@ class _CreateEventPageState extends State<CreateEventPage> {
     if (type == 'Other') return Icons.more_horiz_rounded;
     return Icons.music_note_rounded;
   }
-  void _showRehearsalDialog({int? editIndex}) {
-    final isEditing = editIndex != null;
-    final rehearsalToEdit = isEditing ? _rehearsals[editIndex] : null;
-    DateTime draftDate;
-    if (isEditing) {
-      draftDate = DateTime.tryParse(rehearsalToEdit!.date) ?? _startDate;
-    } else if (_rehearsals.isNotEmpty) {
-      final lastDate = DateTime.tryParse(_rehearsals.last.date);
-      draftDate = lastDate != null ? lastDate.add(const Duration(days: 1)) : _startDate;
+  _ScheduleDraft _newDraft({int? editIndex, EventRehearsal? copy}) {
+    final source = editIndex == null ? copy : _rehearsals[editIndex];
+    final dateText = source?.date ?? (_rehearsals.isEmpty ? '' : _rehearsals.last.date);
+    final date = DateTime.tryParse(dateText);
+    return _ScheduleDraft(
+      editIndex: editIndex,
+      source: source,
+      date: date == null
+          ? _startDate
+          : editIndex != null
+          ? date
+          : DateTime(date.year, date.month, date.day + 1),
+      start: source == null ? _startTime : _parseTimeOfDay(source.startTime, _startTime),
+      end: source == null ? _endTime : _parseTimeOfDay(source.endTime, _endTime),
+    );
+  }
+
+  void _replaceDraft(_ScheduleDraft? next) {
+    final previous = _draft;
+    FocusScope.of(context).unfocus();
+    setState(() => _draft = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      previous?.dispose();
+      if (!mounted || next == null || next != _draft) return;
+      final editor = _editorKey.currentContext;
+      if (editor != null) Scrollable.ensureVisible(editor, alignment: 0.05);
+    });
+  }
+
+  void _finishPart() {
+    final draft = _draft!;
+    final title = draft.title.text.trim();
+    final dateStr = DateFormat('yyyy-MM-dd').format(draft.date);
+    final startStr = _formatTimeOfDay(draft.start);
+    final endStr = _formatTimeOfDay(draft.end);
+    final location = draft.location.text.trim();
+    final description = draft.description.text.trim();
+    // A changed free-text location must not inherit an old pin.
+    final sameAddress =
+        LocationService.eventAddressKey(location) ==
+        LocationService.eventAddressKey(draft.source?.location ?? '');
+    final previousLocation =
+        !draft.clearPin &&
+            sameAddress &&
+            LocationService.isValidCoordinate(draft.source?.latitude, draft.source?.longitude)
+        ? draft.source
+        : null;
+    final autoPin =
+        FeatureToggles.enableMapView &&
+        !draft.clearPin &&
+        previousLocation == null &&
+        draft.selectedPin == null &&
+        location.isNotEmpty;
+    final pin = draft.selectedPin ?? (autoPin ? LocationService.resolveEventCity(location) : null);
+    final missingPin = autoPin && pin == null;
+    final locationStatus =
+        pin?.status.name ??
+        previousLocation?.locationStatus ??
+        (missingPin ? LocationResolutionStatus.failed.name : LocationResolutionStatus.unresolved.name);
+    final updatedRehearsal = EventRehearsal(
+      id: draft.editIndex != null ? draft.source!.id : 'reh_${DateTime.now().microsecondsSinceEpoch}',
+      title: title,
+      date: dateStr,
+      startTime: startStr,
+      endTime: endStr,
+      location: location,
+      venue: draft.venue.text.trim(),
+      description: description,
+      type: draft.type,
+      latitude: pin?.latitude ?? previousLocation?.latitude,
+      longitude: pin?.longitude ?? previousLocation?.longitude,
+      locationPrecision: pin?.precision.name ?? previousLocation?.locationPrecision,
+      city: pin?.precision == LocationPrecision.city
+          ? pin!.locationLabel
+          : pin == null
+          ? previousLocation?.city
+          : null,
+      placeId: pin == null ? previousLocation?.placeId : pin.placeId,
+      locationStatus: locationStatus,
+    );
+    final index = draft.editIndex;
+    if (index == null) {
+      _rehearsals.add(updatedRehearsal);
     } else {
-      draftDate = _startDate;
+      _rehearsals[index] = updatedRehearsal;
     }
-    TimeOfDay draftStart = isEditing
-        ? _parseTimeOfDay(rehearsalToEdit!.startTime, _startTime)
-        : _startTime;
-    TimeOfDay draftEnd = isEditing
-        ? _parseTimeOfDay(rehearsalToEdit!.endTime, _endTime)
-        : _endTime;
-    String draftType = isEditing ? rehearsalToEdit!.type : 'Rehearsal';
-    final draftTitleController = TextEditingController(
-      text: isEditing ? rehearsalToEdit!.title : '',
-    );
-    final draftLocationController = TextEditingController(
-      text: rehearsalToEdit?.location ?? '',
-    );
-    final draftVenueController = TextEditingController(
-      text: rehearsalToEdit?.venue ?? '',
-    );
-    CanonicalLocation? selectedPin;
-    var clearPin = false;
-    final draftDescriptionController = TextEditingController(
-      text: isEditing ? rehearsalToEdit!.description : '',
-    );
-    final availableTypes = EventRehearsal.standardSessionTypes.contains(draftType)
+    _updateDateRangeFromRehearsals();
+    _replaceDraft(null);
+    if (missingPin) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No map pin was added. Check the address or set the pin manually.'),
+        ),
+      );
+    }
+  }
+
+  void _addNext({bool duplicate = false}) {
+    if (_partCount >= 6) return;
+    if (_draft != null) _finishPart();
+    _replaceDraft(_newDraft(copy: duplicate ? _rehearsals.last : null));
+  }
+
+  Widget _buildPartEditor(_ScheduleDraft draft) {
+    void update(VoidCallback change) {
+      if (!mounted || _draft != draft) return;
+      setState(() {
+        change();
+        draft.touched = true;
+      });
+    }
+
+    void markTouched(String _) {
+      if (!draft.touched) update(() {});
+    }
+
+    final isEditing = draft.editIndex != null;
+    final number = (draft.editIndex ?? _rehearsals.length) + 1;
+    final availableTypes = EventRehearsal.standardSessionTypes.contains(draft.type)
         ? EventRehearsal.standardSessionTypes
-        : [draftType, ...EventRehearsal.standardSessionTypes];
-    final number = (editIndex ?? _rehearsals.length) + 1;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF0F0C20),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+        : [draft.type, ...EventRehearsal.standardSessionTypes];
+    return KeyedSubtree(
+      key: _editorKey,
+      child: Column(
+        key: ObjectKey(draft),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_partCount > 1 || isEditing)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'EVENT $number',
+                style: GoogleFonts.outfit(color: AppTheme.primaryAccent, fontWeight: FontWeight.bold),
               ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+          if (_partCount > 1 || draft.title.text.isNotEmpty || isEditing) ...[
+            TextFormField(
+              controller: draft.title,
+              onChanged: markTouched,
+              style: GoogleFonts.inter(color: Colors.white),
+              decoration: InputDecoration(
+                labelText: 'Name of Event $number (Optional)',
+                hintText: 'e.g. Warmup Rehearsal, Stockholm Gig, Show 1',
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            value: availableTypes.contains(draft.type)
+                ? draft.type
+                : (availableTypes.isNotEmpty ? availableTypes.first : draft.type),
+            dropdownColor: const Color(0xFF16132D),
+            style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
+            decoration: InputDecoration(
+              labelText: 'Event Type',
+              prefixIcon: Icon(_getSessionTypeIcon(draft.type), color: AppTheme.primaryAccent),
+            ),
+            items: availableTypes.map((type) {
+              return DropdownMenuItem<String>(
+                value: type,
+                child: Row(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            isEditing ? 'Edit Event' : 'Add Event Part (or single event)',
-                            style: GoogleFonts.outfit(
-                              fontSize: 18,
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close, color: AppTheme.textSecondary),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    // 1. Name of Event / Sub-Event Title (Optional)
-                    TextFormField(
-                      controller: draftTitleController,
-                      style: GoogleFonts.inter(color: Colors.white),
-                      decoration: InputDecoration(
-                        labelText: 'Name of Event $number (Optional)',
-                        hintText: 'e.g. Warmup Rehearsal, Stockholm Gig, Show 1',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    // 2. Event Type Dropdown (Single combined list)
-                    DropdownButtonFormField<String>(
-                      value: availableTypes.contains(draftType)
-                          ? draftType
-                          : (availableTypes.isNotEmpty ? availableTypes.first : draftType),
-                      dropdownColor: const Color(0xFF16132D),
-                      style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        labelText: 'Event Type',
-                        prefixIcon: Icon(_getSessionTypeIcon(draftType), color: AppTheme.primaryAccent),
-                      ),
-                      items: availableTypes.map((type) {
-                        return DropdownMenuItem<String>(
-                          value: type,
-                          child: Row(
-                            children: [
-                              Icon(_getSessionTypeIcon(type), color: AppTheme.primaryAccent, size: 16),
-                              const SizedBox(width: 8),
-                              Text(type, style: GoogleFonts.inter(color: Colors.white)),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setModalState(() => draftType = val);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    // Date Picker Row
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: ctx,
-                          initialDate: draftDate,
-                          firstDate: DateTime.now().subtract(const Duration(days: 365)),
-                          lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
-                        );
-                        if (picked != null) {
-                          setModalState(() => draftDate = picked);
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF141029),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF2E2A4E)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.calendar_today_outlined, color: AppTheme.primaryAccent, size: 18),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                DateFormat('EEEE, MMM d, yyyy').format(draftDate),
-                                style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                              ),
-                            ),
-                            const Icon(Icons.edit, color: AppTheme.textSecondary, size: 16),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    // Times Row
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            onTap: () async {
-                              final picked = await showTimePicker(context: ctx, initialTime: draftStart);
-                              if (picked != null) setModalState(() => draftStart = picked);
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF141029),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: const Color(0xFF2E2A4E)),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Start Time', style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary)),
-                                  const SizedBox(height: 2),
-                                  Text(draftStart.format(ctx), style: GoogleFonts.inter(color: Colors.white, fontSize: 14)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: InkWell(
-                            onTap: () async {
-                              final picked = await showTimePicker(context: ctx, initialTime: draftEnd);
-                              if (picked != null) setModalState(() => draftEnd = picked);
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF141029),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: const Color(0xFF2E2A4E)),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('End Time', style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary)),
-                                  const SizedBox(height: 2),
-                                  Text(draftEnd.format(ctx), style: GoogleFonts.inter(color: Colors.white, fontSize: 14)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: draftVenueController,
-                      style: GoogleFonts.inter(color: Colors.white),
-                      decoration: const InputDecoration(
-                        labelText: 'Venue (optional)',
-                        helperText: 'Name of Venue',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: draftLocationController,
-                      onChanged: (_) => setModalState(() {
-                        selectedPin = null;
-                        clearPin = false;
-                      }),
-                      style: GoogleFonts.inter(color: Colors.white),
-                      decoration: const InputDecoration(
-                        labelText: 'Address',
-                        helperText: 'Include street number',
-                        prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
-                      ),
-                    ),
-                    EventAddressFieldLink(controller: draftLocationController),
-                    if (FeatureToggles.enableMapView)
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: draftLocationController,
-                        builder: (context, value, _) {
-                          final address = value.text.trim();
-                          if (eventLocationMapUri(address) == null) {
-                            return const SizedBox.shrink();
-                          }
-                          final hasPin = selectedPin != null ||
-                              (!clearPin && LocationService.eventAddressKey(address) ==
-                                  LocationService.eventAddressKey(rehearsalToEdit?.location ?? '') &&
-                                  LocationService.isValidCoordinate(
-                                    rehearsalToEdit?.latitude, rehearsalToEdit?.longitude,
-                                  ));
-                          return Wrap(children: [
-                            TextButton(
-                              onPressed: () async {
-                                final pin = await showRequestMapPinPicker(ctx, address);
-                                if (pin == null || !ctx.mounted ||
-                                    address != draftLocationController.text.trim()) return;
-                                setModalState(() {
-                                  selectedPin = pin;
-                                  clearPin = false;
-                                });
-                              },
-                              child: Text(hasPin ? 'Change map pin' : 'Set map pin'),
-                            ),
-                            if (hasPin)
-                              TextButton(
-                                onPressed: () => setModalState(() {
-                                  selectedPin = null;
-                                  clearPin = true;
-                                }),
-                                child: const Text('Remove map pin'),
-                              )
-                            else if (!clearPin)
-                              const Text('A recognized city can place an approximate map pin.'),
-                          ]);
-                        },
-                      ),
-                    const SizedBox(height: 12),
-                    // Description
-                    TextFormField(
-                      controller: draftDescriptionController,
-                      style: GoogleFonts.inter(color: Colors.white),
-                      maxLines: 2,
-                      decoration: InputDecoration(
-                        labelText: 'Description / Details',
-                        labelStyle: GoogleFonts.inter(
-                          color: AppTheme.textSecondary,
-                          fontStyle: FontStyle.italic,
-                          fontSize: 13,
-                        ),
-                        hintText: 'e.g. Load-in at 16:00, Soundcheck at 17:30...',
-                        hintStyle: GoogleFonts.inter(
-                          color: AppTheme.textSecondary.withValues(alpha: 0.7),
-                          fontStyle: FontStyle.italic,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    // Save / Add Button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryAccent),
-                        onPressed: () {
-                          final title = draftTitleController.text.trim();
-                          final dateStr = DateFormat('yyyy-MM-dd').format(draftDate);
-                          final startStr = _formatTimeOfDay(draftStart);
-                          final endStr = _formatTimeOfDay(draftEnd);
-                          final location = draftLocationController.text.trim();
-                          final description = draftDescriptionController.text.trim();
-                          final rehearsalId = isEditing
-                              ? rehearsalToEdit!.id
-                              : 'reh_${DateTime.now().millisecondsSinceEpoch}';
-                          // A changed free-text location must not inherit an old pin.
-                          final sameAddress = LocationService.eventAddressKey(location) ==
-                              LocationService.eventAddressKey(rehearsalToEdit?.location ?? '');
-                          final previousLocation = !clearPin && sameAddress &&
-                                  LocationService.isValidCoordinate(
-                                    rehearsalToEdit?.latitude, rehearsalToEdit?.longitude,
-                                  )
-                              ? rehearsalToEdit
-                              : null;
-                          final autoPin = FeatureToggles.enableMapView &&
-                              !clearPin && previousLocation == null && selectedPin == null &&
-                              location.isNotEmpty &&
-                              (!sameAddress || rehearsalToEdit?.locationStatus !=
-                                  LocationResolutionStatus.unresolved.name);
-                          final pin = selectedPin ??
-                              (autoPin ? LocationService.resolveEventCity(location) : null);
-                          final missingPin = autoPin && pin == null;
-                          final locationStatus = pin?.status.name ??
-                              previousLocation?.locationStatus ??
-                              (missingPin ? LocationResolutionStatus.failed.name
-                                  : LocationResolutionStatus.unresolved.name);
-                          final updatedRehearsal = EventRehearsal(
-                            id: rehearsalId,
-                            title: title,
-                            date: dateStr,
-                            startTime: startStr,
-                            endTime: endStr,
-                            location: location,
-                            venue: draftVenueController.text.trim(),
-                            description: description,
-                            type: draftType,
-                            latitude: pin?.latitude ?? previousLocation?.latitude,
-                            longitude: pin?.longitude ?? previousLocation?.longitude,
-                            locationPrecision: pin?.precision.name ?? previousLocation?.locationPrecision,
-                            city: pin?.precision == LocationPrecision.city
-                                ? pin!.locationLabel
-                                : pin == null ? previousLocation?.city : null,
-                            placeId: pin == null ? previousLocation?.placeId : pin.placeId,
-                            locationStatus: locationStatus,
-                          );
-                          setState(() {
-                            if (isEditing) {
-                              _rehearsals[editIndex] = updatedRehearsal;
-                            } else {
-                              _rehearsals.add(updatedRehearsal);
-                            }
-                            _updateDateRangeFromRehearsals();
-                          });
-                          Navigator.pop(ctx);
-                          if (missingPin) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                              content: Text('No map pin was added. Check the address or set the pin manually.'),
-                            ));
-                          }
-                        },
-                        child: Text(
-                          isEditing ? "Save Changes" : "Add Event",
-                          style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
+                    Icon(_getSessionTypeIcon(type), color: AppTheme.primaryAccent, size: 16),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        type,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(color: Colors.white),
                       ),
                     ),
                   ],
                 ),
+              );
+            }).toList(),
+            onChanged: (val) {
+              if (val != null) {
+                update(() => draft.type = val);
+              }
+            },
+          ),
+          const SizedBox(height: 12),
+          // Date Picker Row
+          InkWell(
+            onTap: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: draft.date,
+                firstDate: DateTime.now().subtract(const Duration(days: 365)),
+                lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
+              );
+              if (picked != null) {
+                update(() => draft.date = picked);
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF141029),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF2E2A4E)),
               ),
-            );
-          },
-        );
-      },
+              child: Row(
+                children: [
+                  const Icon(Icons.calendar_today_outlined, color: AppTheme.primaryAccent, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      DateFormat('EEEE, MMM d, yyyy').format(draft.date),
+                      style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
+                    ),
+                  ),
+                  const Icon(Icons.edit, color: AppTheme.textSecondary, size: 16),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Times Row
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: () async {
+                    final picked = await showTimePicker(context: context, initialTime: draft.start);
+                    if (picked != null) update(() => draft.start = picked);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF141029),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF2E2A4E)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Start Time',
+                          style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          draft.start.format(context),
+                          style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: InkWell(
+                  onTap: () async {
+                    final picked = await showTimePicker(context: context, initialTime: draft.end);
+                    if (picked != null) update(() => draft.end = picked);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF141029),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF2E2A4E)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'End Time',
+                          style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          draft.end.format(context),
+                          style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: draft.venue,
+            onChanged: markTouched,
+            style: GoogleFonts.inter(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Venue (optional)',
+              helperText: 'Name of Venue',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: draft.location,
+            onChanged: (_) => update(() {
+              draft.selectedPin = null;
+            }),
+            style: GoogleFonts.inter(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Address',
+              hintText: 'Street number, street and city',
+              prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
+            ),
+          ),
+          EventAddressFieldLink(controller: draft.location),
+          if (FeatureToggles.enableMapView)
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: draft.location,
+              builder: (context, value, _) {
+                final address = value.text.trim();
+                if (address.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                final hasPin =
+                    draft.selectedPin != null ||
+                    (!draft.clearPin &&
+                        LocationService.eventAddressKey(address) ==
+                            LocationService.eventAddressKey(draft.source?.location ?? '') &&
+                        LocationService.isValidCoordinate(
+                          draft.source?.latitude,
+                          draft.source?.longitude,
+                        ));
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Show in Map View'),
+                      value: !draft.clearPin,
+                      onChanged: (show) => update(() {
+                        draft.clearPin = !show;
+                        if (!show) draft.selectedPin = null;
+                      }),
+                    ),
+                    if (!draft.clearPin && eventLocationMapUri(address) != null) ...[
+                      const Text(
+                        'Include the street number. If the exact address is unavailable, use Set Map Pin as a backup.',
+                        style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          final pin = await showRequestMapPinPicker(context, address);
+                          if (pin == null ||
+                              !context.mounted ||
+                              _draft != draft ||
+                              address != draft.location.text.trim())
+                            return;
+                          update(() {
+                            draft.selectedPin = pin;
+                            draft.clearPin = false;
+                          });
+                        },
+                        child: Text(hasPin ? 'Change Map Pin' : 'Set Map Pin'),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
+          const SizedBox(height: 12),
+          // Description
+          TextFormField(
+            controller: draft.description,
+            onChanged: markTouched,
+            style: GoogleFonts.inter(color: Colors.white),
+            maxLines: 2,
+            decoration: InputDecoration(
+              labelText: 'Description / Details',
+              labelStyle: GoogleFonts.inter(
+                color: AppTheme.textSecondary,
+                fontStyle: FontStyle.italic,
+                fontSize: 13,
+              ),
+              hintText: 'e.g. Load-in at 16:00, Soundcheck at 17:30...',
+              hintStyle: GoogleFonts.inter(
+                color: AppTheme.textSecondary.withValues(alpha: 0.7),
+                fontStyle: FontStyle.italic,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            children: [
+              if (isEditing || _rehearsals.isNotEmpty || _originalEvent != null)
+                TextButton(onPressed: () => _replaceDraft(null), child: const Text('Cancel')),
+              if (!isEditing && draft.touched && _partCount < 6)
+                TextButton.icon(
+                  onPressed: () => _addNext(duplicate: true),
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('Duplicate Event'),
+                ),
+              OutlinedButton(onPressed: _finishPart, child: Text(isEditing ? 'Save Changes' : 'Done')),
+            ],
+          ),
+        ],
+      ),
     );
   }
+
   void _showAddGuestSheet() async {
     final allUsers = await CatalogueLoading.usersForPicker(context);
     if (!mounted || allUsers == null) return;
@@ -1355,13 +1390,20 @@ class _CreateEventPageState extends State<CreateEventPage> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFF2E2A4E)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        initiallyExpanded: _originalEvent?.payment != null,
+        maintainState: true,
+        title: Text('Payment (optional)', style: GoogleFonts.outfit(
+          fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white,
+        )),
+        subtitle: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _paymentAmount,
+          builder: (_, value, child) => value.text.trim().isEmpty
+              ? const SizedBox.shrink() : Text('${value.text.trim()} SEK'),
+        ),
         children: [
-          Text('Payment (optional)', style: GoogleFonts.outfit(
-            fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white,
-          )),
-          const SizedBox(height: 4),
           Text(
             'One amount for all parts of this event. Visible to band members and invited guests.',
             style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textSecondary),
@@ -1396,11 +1438,20 @@ class _CreateEventPageState extends State<CreateEventPage> {
   void _saveEvent() async {
     if (_isSaving) return;
     if (!_formKey.currentState!.validate()) return;
+    if (_draft != null) {
+      if (!_draft!.touched) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Enter event details or tap Done to use the suggested date and times.'),
+        ));
+        return;
+      }
+      _finishPart();
+    }
     final original = _originalEvent;
     final firstScheduled = firstScheduledBandEvent(_rehearsals);
     if (original == null && firstScheduled == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Use + Add Event to add at least one event to the schedule.'),
+        content: Text('Add at least one event to the schedule.'),
         backgroundColor: AppTheme.danger,
       ));
       return;
@@ -1659,7 +1710,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
   }
 
   Widget _buildAddScheduleEventButton() {
-    if (_rehearsals.length >= 6) {
+    if (_partCount >= 6) {
       return Text(
         'Maximum 6 events per Event Schedule.',
         style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 12),
@@ -1672,9 +1723,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
         minimumSize: const Size(double.infinity, 44),
         foregroundColor: AppTheme.primaryAccent,
       ),
-      icon: const Icon(Icons.add_circle_outline, size: 18),
-      label: const Text('+ Add Event'),
-      onPressed: _showRehearsalDialog,
+      icon: const Icon(Icons.add, size: 18),
+      label: Text(_partCount == 0 ? 'Add Event' : 'Add Another Event'),
+      onPressed: _draft?.touched == false ? null : () => _addNext(),
     );
   }
 
@@ -1721,6 +1772,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
                 child: ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
+                  // Keep the entire form mounted so off-screen validators run.
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                     Text(
                       'CREATE EVENT',
                       style: GoogleFonts.outfit(
@@ -1767,8 +1822,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       },
                     ),
                     const SizedBox(height: 16),
-                    _buildAddScheduleEventButton(),
-                    const SizedBox(height: 16),
                     // Older events without schedule entries can still be edited.
                     if (_showsLegacyEventFields) ...[
                       TextFormField(
@@ -1803,7 +1856,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       EventAddressFieldLink(controller: _locationController),
                       const SizedBox(height: 20),
                     ],
-                    // 4 & 5. Attached Events / Event Schedule Section
+                    // Event schedule
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -1837,7 +1890,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                   ],
                                 ),
                               ),
-                              if (_rehearsals.isNotEmpty)
+                              if (_partCount > 0)
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(
@@ -1845,7 +1898,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    '${_rehearsals.length} Event${_rehearsals.length == 1 ? '' : 's'}',
+                                    '${_partCount} Event${_partCount == 1 ? '' : 's'}',
                                     style: GoogleFonts.inter(
                                       fontSize: 11,
                                       color: Colors.white,
@@ -1856,84 +1909,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             ],
                           ),
                           const SizedBox(height: 12),
-                          // Name of "Main event" and auto-derived Date Range on top of the schedule items
-                          AnimatedBuilder(
-                            animation: _titleController,
-                            builder: (context, _) {
-                              final entered = _titleController.text.trim();
-                              final titleDisplay = entered.isEmpty ? 'Main Event Name' : entered;
-                              final hasEvents = _rehearsals.isNotEmpty;
-                              final dateDisplay = _formattedAutoDateRange;
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF141029),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: const Color(0xFF2E2A4E)),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: AppTheme.primaryAccent.withOpacity(0.15),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(
-                                        Icons.event_note_rounded,
-                                        color: AppTheme.primaryAccent,
-                                        size: 20,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '"$titleDisplay"',
-                                            style: GoogleFonts.outfit(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.white,
-                                              letterSpacing: 0.5,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Row(
-                                            children: [
-                                              Icon(
-                                                Icons.calendar_today_rounded,
-                                                size: 12,
-                                                color: hasEvents ? AppTheme.secondaryAccent : AppTheme.textSecondary,
-                                              ),
-                                              const SizedBox(width: 5),
-                                              Expanded(
-                                                child: Text(
-                                                  hasEvents
-                                                      ? dateDisplay
-                                                      : 'Date Range: $dateDisplay',
-                                                  style: GoogleFonts.inter(
-                                                    fontSize: 12,
-                                                    color: hasEvents ? Colors.white : AppTheme.textSecondary,
-                                                    fontWeight: hasEvents ? FontWeight.w600 : FontWeight.normal,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                          // List of attached events
+                          if (_rehearsals.isNotEmpty && _draft == null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Text(_formattedAutoDateRange),
+                            ),
                           if (_rehearsals.isNotEmpty) ...[
                             ...List.generate(_rehearsals.length, (index) {
+                              if (_draft?.editIndex == index) return _buildPartEditor(_draft!);
                               final rehearsal = _rehearsals[index];
                               final parsedDate = DateTime.tryParse(rehearsal.date);
                               final dateFormatted = parsedDate != null
@@ -1949,28 +1932,42 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(color: const Color(0xFF2E2A4E)),
                                 ),
-                                child: Row(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: AppTheme.primaryAccent.withOpacity(0.2),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
+                                    Row(children: [
+                                      Expanded(child: Text(
                                         'EVENT ${index + 1}',
-                                        style: GoogleFonts.inter(
-                                          fontSize: 11,
-                                          color: AppTheme.primaryAccent,
-                                          fontWeight: FontWeight.bold,
+                                        style: GoogleFonts.inter(fontSize: 12,
+                                          color: AppTheme.primaryAccent, fontWeight: FontWeight.bold),
+                                      )),
+                                      if (_draft == null) ...[
+                                        if (_partCount < 6)
+                                          IconButton(
+                                            tooltip: 'Duplicate Event',
+                                            icon: const Icon(Icons.copy_rounded, size: 18),
+                                            onPressed: () => _replaceDraft(_newDraft(copy: rehearsal)),
+                                          ),
+                                        IconButton(
+                                          tooltip: 'Edit Event',
+                                          icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryAccent, size: 18),
+                                          onPressed: () => _replaceDraft(_newDraft(editIndex: index)),
                                         ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
+                                        IconButton(
+                                          tooltip: 'Remove from schedule',
+                                          icon: const Icon(Icons.delete_outline, color: AppTheme.danger, size: 18),
+                                          onPressed: () {
+                                            setState(() {
+                                              _rehearsals.removeAt(index);
+                                              _updateDateRangeFromRehearsals();
+                                              if (_rehearsals.isEmpty && _originalEvent == null) {
+                                                _draft = _newDraft();
+                                              }
+                                            });
+                                          },
+                                        ),
+                                      ],
+                                    ]),
                                           if (rehearsal.title.isNotEmpty) ...[
                                             Text(
                                               rehearsal.title,
@@ -2023,34 +2020,29 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                               ],
                                             ),
                                           ],
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryAccent, size: 18),
-                                      onPressed: () => _showRehearsalDialog(editIndex: index),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline, color: AppTheme.danger, size: 18),
-                                      onPressed: () {
-                                        setState(() {
-                                          _rehearsals.removeAt(index);
-                                          _updateDateRangeFromRehearsals();
-                                        });
-                                      },
-                                    ),
                                   ],
                                 ),
                               );
                             }),
                             const SizedBox(height: 8),
                           ],
-                          if (_rehearsals.isEmpty && _originalEvent == null)
-                            const Text('No events yet. Use + Add Event to start the schedule.'),
+                          if (_draft != null && _draft!.editIndex == null)
+                            _buildPartEditor(_draft!),
+                          const SizedBox(height: 12),
+                          _buildAddScheduleEventButton(),
                         ],
                       ),
                     ),
                     const SizedBox(height: 16),
+                      if (_hasSchedule) ...[
+                        Text('EVENT SETTINGS', style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.bold, letterSpacing: 1.1,
+                          color: AppTheme.primaryAccent,
+                        )),
+                        const SizedBox(height: 4),
+                        const Text('These settings apply to the entire schedule.',
+                          style: TextStyle(color: AppTheme.textSecondary)),
+                        const SizedBox(height: 12),
                     _buildPaymentFields(),
                     const SizedBox(height: 16),
                     // 7. Edit Band Members Section (Expandable)
@@ -2063,17 +2055,15 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: const Color(0xFF2E2A4E), width: 1),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'RSVP Deadlines',
-                            style: GoogleFonts.inter(
-                              fontSize: 15,
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                          initiallyExpanded: true,
+                          maintainState: true,
+                          title: Text('RSVP Deadlines', style: GoogleFonts.inter(
+                            fontSize: 15, color: Colors.white, fontWeight: FontWeight.bold,
+                          )),
+                          children: [
                           const SizedBox(height: 6),
                           Text(
                             'Response Time Settings:',
@@ -2235,6 +2225,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         ],
                       ),
                     ),
+                      ] else
+                        const Text('Fill in the first event or tap Done to use the suggested date and times. Payment, members and RSVP settings will appear below.'),
                     const SizedBox(height: 32),
                     // 10. Save Button
                     AnimatedTapDetector(
@@ -2258,6 +2250,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                     ),
                     const SizedBox(height: 24),
+                    ],
+                  ),
                   ],
                 ),
               ),
@@ -2265,6 +2259,49 @@ class _CreateEventPageState extends State<CreateEventPage> {
     );
   }
 }
+
+// Only one schedule entry is edited at a time. Nothing is persisted until Publish.
+class _ScheduleDraft {
+  final int? editIndex;
+  final EventRehearsal? source;
+  final title = TextEditingController();
+  final venue = TextEditingController();
+  final location = TextEditingController();
+  final description = TextEditingController();
+  DateTime date;
+  TimeOfDay start;
+  TimeOfDay end;
+  String type;
+  bool touched;
+  CanonicalLocation? selectedPin;
+  bool clearPin;
+
+  _ScheduleDraft({
+    required this.date,
+    required this.start,
+    required this.end,
+    this.editIndex,
+    this.source,
+  }) : type = source?.type ?? 'Rehearsal',
+       touched = source != null,
+       clearPin =
+           source?.location.isNotEmpty == true &&
+           source?.locationStatus == LocationResolutionStatus.unresolved.name &&
+           !LocationService.isValidCoordinate(source?.latitude, source?.longitude) {
+    title.text = source?.title ?? '';
+    venue.text = source?.venue ?? '';
+    location.text = source?.location ?? '';
+    description.text = source?.description ?? '';
+  }
+
+  void dispose() {
+    title.dispose();
+    venue.dispose();
+    location.dispose();
+    description.dispose();
+  }
+}
+
 class _AddEventGuestSheet extends StatefulWidget {
   final List<UserProfile> allUsers;
   final Set<String> existingBandMemberIds;

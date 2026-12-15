@@ -190,6 +190,8 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(find.text('Test Ensemble'), findsOneWidget);
+      await addBandEventScheduleItem(tester, 'Hall');
+      await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       // Check for expandable Edit Band Members card
       expect(find.text('EDIT BAND MEMBERS (& SUBS)'), findsOneWidget);
       expect(find.text('3/3 Included'), findsOneWidget);
@@ -226,6 +228,8 @@ void main() {
 
       await pumpUiTransitions(tester);
 
+      await addBandEventScheduleItem(tester, 'Stockholm');
+      await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       // Expand card
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await pumpUiTransitions(tester);
@@ -249,13 +253,14 @@ void main() {
       await tester.scrollUntilVisible(find.text('Main Event Name'), -200,
           scrollable: find.byType(Scrollable).first);
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Gothic Night');
-      await addBandEventScheduleItem(tester, 'Stockholm');
 
       await tester.scrollUntilVisible(find.text('Publish Event'), 200,
           scrollable: find.byType(Scrollable).first);
       await pumpUiTransitions(tester);
 
       // Tap Publish Event
+      await tester.ensureVisible(find.text('Publish Event'));
+      await tester.pump();
       await tester.tap(find.text('Publish Event'));
       await pumpUiTransitions(tester);
 
@@ -284,6 +289,8 @@ void main() {
 
       await pumpUiTransitions(tester);
 
+      await addBandEventScheduleItem(tester, 'Uppsala');
+      await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       // Expand card
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await pumpUiTransitions(tester);
@@ -316,12 +323,13 @@ void main() {
 
       // Save event
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Special Show');
-      await addBandEventScheduleItem(tester, 'Uppsala');
 
       // Scroll to bottom
       await tester.drag(find.byType(ListView), const Offset(0, -600));
       await pumpUiTransitions(tester);
 
+      await tester.ensureVisible(find.text('Publish Event'));
+      await tester.pump();
       await tester.tap(find.text('Publish Event'));
       await pumpUiTransitions(tester);
 
@@ -351,6 +359,8 @@ void main() {
         child: const MaterialApp(home: CreateEventPage(bandId: 'band_1')),
       ));
       await pumpUiTransitions(tester);
+      await addBandEventScheduleItem(tester, 'Hall');
+      await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await pumpUiTransitions(tester);
       await tester.tap(find.text('+ Add Sub'));
@@ -385,6 +395,8 @@ void main() {
       await pumpUiTransitions(tester);
       await tester.drag(find.byType(ListView), const Offset(0, -600));
       await pumpUiTransitions(tester);
+      await tester.ensureVisible(find.text('Publish Event'));
+      await tester.pump();
       await tester.tap(find.text('Publish Event'));
       await pumpUiTransitions(tester);
       expect(appState.mockFirebase.lastSavedEvent?.externalInvitees['u4']?.toJson(), legacyInvitee.toJson());
@@ -443,13 +455,15 @@ void main() {
       await pumpUiTransitions(tester);
 
       // Main Event schedule card should display the derived date range across the sub-events
-      expect(find.text('"Festival Weekend"'), findsOneWidget);
+      expect(find.text('Festival Weekend'), findsOneWidget);
       expect(find.text('Fri, Oct 2 – Sun, Oct 4, 2026'), findsOneWidget);
 
       // Save the event
       await tester.drag(find.byType(ListView), const Offset(0, -600));
       await pumpUiTransitions(tester);
 
+      await tester.ensureVisible(find.text('Publish Event'));
+      await tester.pump();
       await tester.tap(find.text('Publish Event'));
       await pumpUiTransitions(tester);
 

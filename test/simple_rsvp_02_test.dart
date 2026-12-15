@@ -240,25 +240,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Initially "+ Add Event" is visible
-      expect(find.text('+ Add Event'), findsOneWidget);
+      // Initially "Add Another Event" is visible
+      expect(find.text('Add Another Event'), findsOneWidget);
 
       // Add 6 attached events to reach max 6
       for (int i = 0; i < 6; i++) {
-        final addBtn = find.text('+ Add Event');
-        await tester.ensureVisible(addBtn);
-        await pumpUiTransitions(tester);
-        await tester.tap(addBtn);
-        await pumpUiTransitions(tester);
-
-        final submitBtn = find.widgetWithText(ElevatedButton, 'Add Event');
-        await tester.ensureVisible(submitBtn);
-        await tester.tap(submitBtn);
-        await pumpUiTransitions(tester);
+        await addBandEventScheduleItem(tester, 'Hall $i');
       }
 
-      // "+ Add Event" should now be hidden and max notice shown
-      expect(find.text('+ Add Event'), findsNothing);
+      // "Add Another Event" should now be hidden and max notice shown
+      expect(find.text('Add Another Event'), findsNothing);
       expect(find.text('Maximum 6 events per Event Schedule.'), findsOneWidget);
     });
 
