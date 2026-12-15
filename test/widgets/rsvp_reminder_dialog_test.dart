@@ -90,6 +90,7 @@ void main() {
     String location = 'Stockholm Stage',
     String description = 'Main festival stage performance',
     String startDateTime = '2026-09-20T19:00:00Z',
+    String endDateTime = '2026-09-20T22:00:00Z',
     List<EventRehearsal> rehearsals = const [],
     Map<String, EventResponse> responses = const {},
     int? rsvpDeadline,
@@ -102,7 +103,7 @@ void main() {
       eventType: 'Concert',
       location: location,
       startDateTime: startDateTime,
-      endDateTime: '2026-09-20T22:00:00Z',
+      endDateTime: endDateTime,
       additionalNotes: '',
       createdBy: 'leader_1',
       createdAt: publishedAt?.millisecondsSinceEpoch ??
@@ -177,6 +178,7 @@ void main() {
         await tester.pumpWidget(createTestWidget(
           event: createTestEvent(
             startDateTime: '2026-12-08T00:00:00',
+            endDateTime: '',
             rehearsals: schedule,
             rsvpDeadline: DateTime(2026, 12, 7).millisecondsSinceEpoch,
           ),
@@ -233,6 +235,82 @@ void main() {
         expectOverview();
       });
     }
+
+    testWidgets('A narrow reminder previews each date with its own details without responding',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final firebase = MockRsvpFirebaseService();
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(rehearsals: [
+          encore.copyWith(title: 'Encore', description: 'Bring the keyboard.'),
+          gig.copyWith(title: 'Main show'),
+          soundcheck,
+        ]),
+        mockFirebase: firebase,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('December 8–10, 2026'), findsOneWidget);
+      expect(find.text('View Schedule'), findsOneWidget);
+      expect(find.text('Bring the keyboard.'), findsNothing);
+      await tester.tap(find.text('Show event details'));
+      await tester.pumpAndSettle();
+
+      final reminder = find.byType(RsvpReminderDialog);
+      final lines = tester.widgetList<Text>(
+        find.descendant(of: reminder, matching: find.byType(Text)),
+      ).map((text) => text.data).toList();
+      final start = lines.indexOf('Event 1');
+      expect(start, greaterThanOrEqualTo(0));
+      expect(lines.skip(start), [
+        'Event 1',
+        'Tuesday, December 8, 2026 • 17:30 - 18:30',
+        'Rehearsal Studio',
+        'Event 2 · Main show',
+        'Tuesday, December 8, 2026 • 19:00 - 21:00',
+        'Concert Hall · Hall Street 12',
+        'Bring the printed score.',
+        'Event 3 · Encore',
+        'Thursday, December 10, 2026 • 17:30 - 20:00',
+        'Other Street 34',
+        'Bring the keyboard.',
+      ]);
+      expect(find.text('Main festival stage performance'), findsNothing);
+      expect(find.text('Stockholm Stage'), findsNothing);
+      expect(find.text('YES'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Bring the keyboard.'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bring the keyboard.').hitTestable(), findsOneWidget);
+      await tester.ensureVisible(find.text('Hide event details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hide event details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bring the keyboard.'), findsNothing);
+      expect(find.text('View Schedule'), findsOneWidget);
+      expect(firebase.lastStatus, isNull);
+    });
+
+    testWidgets('Legacy reminder shows saved times, venue and expandable description',
+        (tester) async {
+      final firebase = MockRsvpFirebaseService();
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(
+          startDateTime: '2026-12-08T19:00:00',
+          endDateTime: '2026-12-08T21:00:00',
+        ),
+        mockFirebase: firebase,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('December 8, 2026, 19:00–21:00'), findsOneWidget);
+      expect(find.text('Stockholm Stage'), findsOneWidget);
+      await tester.tap(find.text('Description / Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Main festival stage performance'), findsOneWidget);
+      expect(firebase.lastStatus, isNull);
+    });
 
     testWidgets('A reminder expands only the description for the current performance', (tester) async {
       await tester.pumpWidget(createTestWidget(

@@ -255,6 +255,10 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     final dateIso = widget.event.startDateTime;
     final dt = DateTime.tryParse(dateIso)?.toLocal();
     if (dt == null) return dateIso;
+    final end = DateTime.tryParse(widget.event.endDateTime)?.toLocal();
+    if (end != null && end.isAfter(dt)) {
+      return formatBandEventRsvpDate(widget.event);
+    }
     try {
       return DateFormat('EEEE d MMMM, HH:mm').format(dt);
     } catch (_) {
@@ -359,6 +363,32 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSchedulePreview(EventRehearsal item, int number) {
+    final title = bandEventScheduleItemTitle(item, widget.event.title);
+    final dateTime = formatBandEventScheduleItemDateTime(item);
+    final place = formatBandEventVenueAddress(item.venue, item.location);
+    final description = item.description.trim();
+    final style = GoogleFonts.inter(fontSize: 13, color: Colors.black87);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(height: 20, color: Colors.black26),
+        Text(
+          title == null ? 'Event $number' : 'Event $number · $title',
+          style: style.copyWith(fontWeight: FontWeight.bold),
+        ),
+        if (dateTime.isNotEmpty) Text(dateTime, style: style),
+        if (place != null) Text(place, style: style),
+        if (description.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(description, style: style),
+          ),
+      ],
     );
   }
 
@@ -493,12 +523,21 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
           ],
           const SizedBox(height: 20),
 
-          if (_hasMultipleItems)
+          if (_hasMultipleItems) ...[
             ElevatedButton(
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('View Schedule'),
-            )
-          else if (_isSubmitting)
+            ),
+            TextButton.icon(
+              onPressed: () => setState(() => _showDescription = !_showDescription),
+              style: TextButton.styleFrom(foregroundColor: const Color(0xFF6A1B9A)),
+              icon: Icon(_showDescription ? Icons.expand_less : Icons.expand_more),
+              label: Text(_showDescription ? 'Hide event details' : 'Show event details'),
+            ),
+            if (_showDescription)
+              for (final (index, item) in sortedBandEventSchedule(schedule).indexed)
+                _buildSchedulePreview(item, index + 1),
+          ] else if (_isSubmitting)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Center(
