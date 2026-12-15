@@ -605,28 +605,45 @@ SubRequestTimeOfDay? parseSubRequestTimeOfDay(String? raw) {
 
 /// Parses calendar dates in ISO (YYYY-MM-DD), YYYY/MM/DD, or DD/MM/YYYY formats.
 /// Returns a [DateTime] normalized to local midnight (year, month, day), or null if invalid.
-DateTime? parseSubRequestCalendarDate(String? raw) {
+DateTime? parseSubRequestCalendarDate(String? raw, {bool rejectOverflow = false}) {
   if (raw == null || raw.trim().isEmpty) return null;
   final str = raw.trim();
+  // Dart normalizes impossible dates such as February 31. Do not silently
+  // archive such agreements, including older slash-separated dates.
+  final iso = rejectOverflow ? RegExp(r'^(\d{4})-?(\d{2})-?(\d{2})').firstMatch(str) : null;
+  if (iso != null) {
+    final day = int.parse(iso[3]!);
+    final month = int.parse(iso[2]!);
+    final saved = DateTime.utc(int.parse(iso[1]!), month, day);
+    if (saved.month != month || saved.day != day) return null;
+  }
   final parsed = DateTime.tryParse(str);
   if (parsed != null) {
     final local = parsed.toLocal();
     return DateTime(local.year, local.month, local.day);
   }
   if (str.contains('/')) {
+    DateTime? legacyDay(int year, int month, int day) {
+      final result = DateTime(year, month, day);
+      if (rejectOverflow && (result.month != month || result.day != day)) {
+        return null;
+      }
+      return result;
+    }
+
     final parts = str.split('/');
     if (parts.length == 3) {
       try {
         if (parts[0].length == 4) {
-          return DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+          return legacyDay(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
         } else if (parts[2].length == 4) {
           final p0 = int.parse(parts[0]);
           final p1 = int.parse(parts[1]);
           final p2 = int.parse(parts[2]);
           if (p0 > 12) {
-            return DateTime(p2, p1, p0);
+            return legacyDay(p2, p1, p0);
           } else {
-            return DateTime(p2, p0, p1);
+            return legacyDay(p2, p0, p1);
           }
         }
       } catch (_) {}
@@ -679,20 +696,23 @@ bool isSubRequestExpired(
 
 /// Shared local expiration boundary, also used for read-only UI timers.
 /// Missing or malformed legacy dates have no known boundary.
-DateTime? subRequestExpirationBoundary(SubRequest req) {
-  final rawDate = req.date?.trim();
-  if (rawDate == null || rawDate.isEmpty) {
-    return null;
-  }
+DateTime? subRequestExpirationBoundary(SubRequest req) =>
+    _performanceEnd(parseSubRequestCalendarDate(req.date), req.startTime, req.endTime);
 
-  final parsedDate = parseSubRequestCalendarDate(rawDate);
+/// Only the saved agreement date determines its period, never chat activity.
+DateTime? agreementExpirationBoundary(Agreement agreement) {
+  final parsed = parseSubRequestCalendarDate(agreement.date, rejectOverflow: true);
+  return _performanceEnd(parsed, agreement.startTime, agreement.endTime);
+}
+
+DateTime? _performanceEnd(DateTime? parsedDate, String? startTime, String? endTime) {
   if (parsedDate == null) {
     return null;
   }
 
-  final parsedEndTime = parseSubRequestTimeOfDay(req.endTime);
+  final parsedEndTime = parseSubRequestTimeOfDay(endTime);
   if (parsedEndTime != null) {
-    final parsedStartTime = parseSubRequestTimeOfDay(req.startTime);
+    final parsedStartTime = parseSubRequestTimeOfDay(startTime);
     final crossesMidnight = parsedStartTime != null &&
         (parsedEndTime.hour < parsedStartTime.hour ||
             (parsedEndTime.hour == parsedStartTime.hour && parsedEndTime.minute <= parsedStartTime.minute));

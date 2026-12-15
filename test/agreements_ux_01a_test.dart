@@ -104,6 +104,7 @@ Widget createChatDetailApp({
 Widget createInboxApp({
   required MockAgreementsAppState appState,
   Size size = const Size(800, 1200),
+  DateTime Function()? clock,
   void Function(Map<String, dynamic>)? onChatNavigated,
 }) {
   return ChangeNotifierProvider<AppState>.value(
@@ -122,7 +123,7 @@ Widget createInboxApp({
         child: SizedBox(
           width: size.width,
           height: size.height,
-          child: const InboxScreen(),
+          child: InboxScreen(clock: clock ?? () => DateTime(2026, 10, 29)),
         ),
       ),
     ),
@@ -142,6 +143,77 @@ void main() {
       await Firebase.initializeApp();
       mockService = MockAgreementsFirebaseService();
       appState = MockAgreementsAppState(mockService);
+    });
+
+    test('Agreement end handles overnight gigs, missing times and unknown dates', () {
+      DateTime? end(String? date, [String? start, String? finish]) =>
+          agreementExpirationBoundary(Agreement(date: date, startTime: start, endTime: finish));
+
+      expect(end('2026-12-31', '21:00', '01:30'), DateTime(2027, 1, 1, 1, 30));
+      expect(end('2026-12-31', '21:00', '24:00'), DateTime(2027, 1, 1));
+      expect(end('2026-12-31'), DateTime(2027, 1, 1));
+      expect(end('2026-12-31', '18:30'), DateTime(2027, 1, 1));
+      expect(end('2026-12-31', '18:30', '21.15'), DateTime(2026, 12, 31, 21, 15));
+      expect(end(null), isNull);
+      expect(end('2026-02-31'), isNull);
+      expect(end('31/02/2026'), isNull);
+      expect(end('2026/02/31'), isNull);
+      expect(end('31/12/2026'), DateTime(2027, 1, 1));
+      expect(end('unknown'), isNull);
+    });
+
+    testWidgets('Only a completed gig switches tabs at its end, without opening the chat',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var now = DateTime(2026, 12, 15, 20, 59, 59);
+      for (final (id, date) in [
+        ('tonight', '2026-12-15'),
+        ('undated', null),
+        ('future', '2026-12-16'),
+      ]) {
+        mockService.conversations.add({
+          'conversationId': id,
+          'timestamp': '2020-01-01T10:00:00Z',
+          'agreement': Agreement(
+            choirLeaderId: 'test_user',
+            vocalistId: 'player',
+            bandName: 'Band $id',
+            date: date,
+            startTime: '19:00',
+            endTime: '21:00',
+          ),
+        });
+      }
+      await tester.pumpWidget(createInboxApp(appState: appState, clock: () => now));
+      await tester.pump();
+      await tester.tap(find.text('Agreements'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Band tonight'), findsOneWidget);
+      expect(find.text('Band undated'), findsOneWidget);
+      expect(find.text('Band future'), findsOneWidget);
+      now = DateTime(2026, 12, 15, 21);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Band tonight'), findsNothing);
+      expect(find.text('Band undated'), findsOneWidget);
+      expect(find.text('Band future'), findsOneWidget);
+
+      await tester.tap(find.text('Past Agreements'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Band tonight'), findsOneWidget);
+      expect(find.text('Band undated'), findsNothing);
+      expect(find.text('Band future'), findsNothing);
+      expect(mockService.markedRead, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Active Agreements'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Band tonight'), findsNothing);
+      expect(find.text('Band future'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     test('1. formatSubRequestDateTime uses weekday, date, dot time and en dash', () {

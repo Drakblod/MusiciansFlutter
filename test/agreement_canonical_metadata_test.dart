@@ -278,7 +278,7 @@ class _AgreementDatabase {
 Widget fixtureApp(AppState state) => ChangeNotifierProvider<AppState>.value(
   value: state,
   child: MaterialApp(
-    home: const InboxScreen(),
+    home: InboxScreen(clock: () => DateTime(2027, 6, 20, 19)),
     onGenerateRoute: (settings) {
       expect(settings.name, '/chat-detail');
       final args = settings.arguments as Map<String, dynamic>;
@@ -372,6 +372,29 @@ void main() {
     (leader, applicant, applicantName),
     (applicant, leader, leaderName),
   ]) {
+    testWidgets('$uid can reopen the same past agreement from the verified date',
+        (tester) async {
+      final database = _AgreementDatabase(tester, uid, agreementSnapshot: {
+        ..._AgreementDatabase.completeAgreement,
+        'date': '2027-06-19',
+      });
+      final service = _AgreementService(database);
+      await _showInbox(tester, service);
+      expect(find.text('No active gig agreements.'), findsOneWidget);
+      expect(find.text('View Agreement'), findsNothing);
+      await tester.tap(find.text('Past Agreements'));
+      await pumpUiTransitions(tester);
+      expect(find.text(firstName), findsOneWidget);
+      expect(find.text(counterpartName), findsOneWidget);
+      expect(find.text(staleName), findsNothing);
+      expect(database.reads, [
+        'userConversations/$uid',
+        'conversations/$conversationId',
+      ]);
+      await _openDetails(tester, service, counterpartId);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets(
       '$uid sees canonical band and counterpart in both views with another band selected',
       (tester) async {
@@ -543,6 +566,11 @@ void main() {
     expect(find.text('No active gig agreements.'), findsOneWidget);
     expect(find.text('View Agreement'), findsNothing);
     expect(find.text('Retry'), findsNothing);
+    await tester.tap(find.text('Past Agreements'));
+    await pumpUiTransitions(tester);
+    expect(find.text('No past agreements.'), findsOneWidget);
+    expect(find.text('View Agreement'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
     expect(find.text(staleName), findsNothing);
     expect(find.text(secondName), findsNothing);
     expect(find.text('Stale private preview'), findsNothing);
@@ -562,6 +590,13 @@ void main() {
       expect(find.text(staleName), findsNothing);
       expect(find.text(secondName), findsNothing);
 
+      await tester.tap(find.text('Past Agreements'));
+      await pumpUiTransitions(tester);
+      expect(find.text('Agreement temporarily unavailable.'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text(staleName), findsNothing);
+      await tester.tap(find.text('Active Agreements'));
+      await pumpUiTransitions(tester);
       database.readError = null;
       await tester.tap(find.text('Retry'));
       await tester.runAsync(service.finishListRead);

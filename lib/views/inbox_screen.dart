@@ -23,16 +23,57 @@ enum _InboxTab { messages, agreements, groups }
 class InboxScreen extends StatefulWidget {
   final String? groupBandId;
 
-  const InboxScreen({super.key}) : groupBandId = null;
+  final DateTime Function()? clock;
+
+  const InboxScreen({super.key, this.clock}) : groupBandId = null;
 
   const InboxScreen.bandGroups({super.key, required String bandId})
-    : groupBandId = bandId;
+    : groupBandId = bandId, clock = null;
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
 }
 
-class _InboxScreenState extends State<InboxScreen> {
+class _InboxScreenState extends State<InboxScreen> with WidgetsBindingObserver {
+  bool _showPast = false;
+  final _pastAgreements = <Agreement>{};
+  Timer? _agreementTimer;
+
+  // Reclassify the verified snapshots locally, without reading the conversations again.
+  void _updateAgreementPeriods() {
+    _agreementTimer?.cancel();
+    _pastAgreements.clear();
+    if (_activeTab != _InboxTab.agreements) return;
+    final now = widget.clock?.call() ?? DateTime.now();
+    DateTime? next;
+    for (final thread in _threads) {
+      final agreement = thread['agreement'];
+      if (agreement is! Agreement) continue;
+      final end = agreementExpirationBoundary(agreement);
+      if (end == null) continue;
+      if (!now.isBefore(end)) {
+        _pastAgreements.add(agreement);
+      } else if (next == null || end.isBefore(next)) {
+        next = end;
+      }
+    }
+    if (next != null) {
+      // Browser timers have a maximum delay. Recheck distant dates daily.
+      final delay = next.difference(now);
+      const day = Duration(days: 1);
+      _agreementTimer = Timer(delay > day ? day : delay, () {
+        if (mounted) setState(_updateAgreementPeriods);
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _activeTab == _InboxTab.agreements) {
+      setState(_updateAgreementPeriods);
+    }
+  }
+
   List<Map<String, dynamic>> _threads = [];
   bool _isLoading = true;
   AppState? _observedState;
@@ -62,11 +103,13 @@ class _InboxScreenState extends State<InboxScreen> {
     _generation++;
     _cancelBandAccess();
     if (!mounted) return;
-    setState(() { _threads = []; _accessError = null; });
+    _showPast = false;
     _loadThreads();
   }
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _agreementTimer?.cancel();
     _cancelBandAccess();
     _generation++;
     _observedState?.removeListener(_identityChanged);
@@ -78,6 +121,7 @@ class _InboxScreenState extends State<InboxScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _observedState = Provider.of<AppState>(context, listen: false);
     _observedUid = _observedState!.currentUserId;
     if (widget.groupBandId != null) {
@@ -92,7 +136,12 @@ class _InboxScreenState extends State<InboxScreen> {
   Future<void> _loadThreads() async {
     final generation = ++_generation;
     _cancelBandAccess();
-    setState(() { _isLoading = true; _threads = []; _accessError = null; });
+    setState(() {
+      _isLoading = true;
+      _threads = [];
+      _accessError = null;
+      _updateAgreementPeriods();
+    });
     final appState = Provider.of<AppState>(context, listen: false);
     final uid = appState.currentUserId;
     bool current() => mounted && generation == _generation && appState.currentUserId == uid;
@@ -105,7 +154,10 @@ class _InboxScreenState extends State<InboxScreen> {
           : (await service.getBandGroupThreadsAsync(bandId)).where((thread) =>
               thread['bandId'] == bandId && isBandGroupThread(thread)).toList();
       if (!current() || !_scopeAvailable(appState)) return;
-      setState(() => _threads = list);
+      setState(() {
+        _threads = list;
+        _updateAgreementPeriods();
+      });
       for (final bandId in list.where((thread) =>
           isBandGroupThread(thread) || thread['otherBandMember'] is BandMember)
           .map((thread) => thread['bandId']).whereType<String>().toSet()) {
@@ -631,7 +683,10 @@ class _InboxScreenState extends State<InboxScreen> {
                 for (final tab in [_InboxTab.messages, _InboxTab.agreements])
                   Expanded(
                     child: GestureDetector(
-                      onTap: () => setState(() => _activeTab = tab),
+                      onTap: () => setState(() {
+                        _activeTab = tab;
+                        _updateAgreementPeriods();
+                      }),
                       child: Container(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         decoration: BoxDecoration(
@@ -665,6 +720,28 @@ class _InboxScreenState extends State<InboxScreen> {
             ),
           ),
 
+          if (_activeTab == _InboxTab.agreements)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SegmentedButton<bool>(
+                expandedInsets: EdgeInsets.zero,
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  backgroundColor: AppTheme.cardBackground,
+                  foregroundColor: AppTheme.textSecondary,
+                  selectedBackgroundColor: const Color(0xFF0F4D25),
+                  selectedForegroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                  textStyle: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Active Agreements', textAlign: TextAlign.center)),
+                  ButtonSegment(value: true, label: Text('Past Agreements', textAlign: TextAlign.center)),
+                ],
+                selected: {_showPast},
+                onSelectionChanged: (selection) => setState(() => _showPast = selection.single),
+              ),
+            ),
           if (!scoped && _activeTab != _InboxTab.agreements)
             Align(
               alignment: Alignment.centerRight,
@@ -711,7 +788,9 @@ class _InboxScreenState extends State<InboxScreen> {
                       final filteredThreads = _threads.where((t) {
                         return switch (_activeTab) {
                           _InboxTab.messages => !isAgreementThread(t) && !isGroupThread(t),
-                          _InboxTab.agreements => isAgreementThread(t),
+                          _InboxTab.agreements => isAgreementThread(t) &&
+                              (t['agreementLoadFailed'] == true ||
+                                  _pastAgreements.contains(t['agreement']) == _showPast),
                           _InboxTab.groups => isMessagesGroupThread(t)
                               ? !scoped
                               : isBandGroupThread(t) && _readableGroupBands.contains(t['bandId']),
@@ -745,7 +824,9 @@ class _InboxScreenState extends State<InboxScreen> {
                                   Text(
                                     switch (_activeTab) {
                                       _InboxTab.messages => 'No messages yet.',
-                                      _InboxTab.agreements => 'No active gig agreements.',
+                                      _InboxTab.agreements => _showPast
+                                          ? 'No past agreements.'
+                                          : 'No active gig agreements.',
                                       _InboxTab.groups => 'No group chats yet.',
                                     },
                                     style: GoogleFonts.outfit(
@@ -762,7 +843,9 @@ class _InboxScreenState extends State<InboxScreen> {
                                     child: Text(
                                       switch (_activeTab) {
                                         _InboxTab.messages => 'Start a chat by tapping Message on a profile.',
-                                        _InboxTab.agreements => 'Agreements are started when a sub request is accepted.',
+                                        _InboxTab.agreements => _showPast
+                                            ? 'Agreements appear here after the gig ends.'
+                                            : 'Agreements are started when a sub request is accepted.',
                                         _InboxTab.groups => scoped
                                             ? 'Groups you belong to in this band appear here.'
                                             : 'Use New Group to start a group chat.',
@@ -782,6 +865,7 @@ class _InboxScreenState extends State<InboxScreen> {
                       }
 
                       return ListView.builder(
+                        key: ValueKey((_activeTab, _showPast)),
                         padding: const EdgeInsets.all(16),
                         physics: const AlwaysScrollableScrollPhysics(),
                         itemCount: filteredThreads.length,

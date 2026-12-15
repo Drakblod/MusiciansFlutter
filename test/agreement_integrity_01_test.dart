@@ -185,7 +185,7 @@ Widget createInboxTestApp({
         child: SizedBox(
           width: size.width,
           height: size.height,
-          child: const InboxScreen(),
+          child: InboxScreen(clock: () => DateTime(2026, 11, 19)),
         ),
       ),
     ),
