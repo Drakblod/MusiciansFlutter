@@ -66,8 +66,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
     12 * 60: '12 hours',
     120: '2 hours',
     60: '1 hour',
-    30: '30 minutes',
-    15: '15 minutes',
+    40: '40 minutes',
+    20: '20 minutes',
   };
 
   final _formKey = GlobalKey<FormState>();
@@ -92,6 +92,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
   bool _isCustomReminderHours = false;
   bool _isSaving = false;
   bool _isLoadingRole = true;
+  String? _bandName;
   // Attached Rehearsals
   List<EventRehearsal> _rehearsals = [];
   // Edit Band Members for this specific event
@@ -251,6 +252,25 @@ class _CreateEventPageState extends State<CreateEventPage> {
     _customReminderController.dispose();
     super.dispose();
   }
+  Future<void> _loadBandName(AppState appState) async {
+    final activeName = appState.activeBandId == widget.bandId
+        ? appState.activeBandName?.trim()
+        : null;
+    if (activeName != null && activeName.isNotEmpty) {
+      setState(() => _bandName = activeName);
+      return;
+    }
+    try {
+      final band = await appState.firebaseService.getBandInfoAsync(widget.bandId);
+      final name = band?.name?.trim();
+      if (mounted && name != null && name.isNotEmpty) {
+        setState(() => _bandName = name);
+      }
+    } catch (_) {
+      // Never substitute another band's name if the lookup fails.
+    }
+  }
+
   void _checkPermission() async {
     final appState = Provider.of<AppState>(context, listen: false);
     final userId = appState.currentUserId;
@@ -275,6 +295,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
           setState(() {
             _isLoadingRole = false;
           });
+          _loadBandName(appState);
         }
       }
     } catch (e) {
@@ -509,12 +530,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          isEditing ? "Edit Event" : "Add Event",
-                          style: GoogleFonts.outfit(
-                            fontSize: 18,
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
+                        Expanded(
+                          child: Text(
+                            isEditing ? 'Edit Event' : 'Add Event Part (or single event)',
+                            style: GoogleFonts.outfit(
+                              fontSize: 18,
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         IconButton(
@@ -1582,11 +1605,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
     );
   }
 
-  void _showRsvpReminderLogic() {
+  void _showRsvpReminderManual() {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('RSVP Reminder Logic'),
+        title: const Text('RSVP Reminder Manual'),
         scrollable: true,
         content: const Text(
           'This schedule applies to new events using the 48 hours preset. '
@@ -1634,22 +1657,40 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         letterSpacing: 1.5,
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    // 1. Main Event Name
-                    TextFormField(
-                      controller: _titleController,
-                      style: GoogleFonts.inter(color: Colors.white),
-                      decoration: const InputDecoration(
-                        labelText: 'Main Event Name',
-                        hintText: 'e.g. Club gig – Summer Tour',
-                        helperText: 'Use for a single gig, tour, project or season planning.',
-                        helperMaxLines: 2,
+                    if (_bandName != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _bandName!,
+                        style: GoogleFonts.outfit(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryAccent,
+                        ),
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter an event title';
-                        }
-                        return null;
+                    ],
+                    const SizedBox(height: 20),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _titleController,
+                      builder: (context, value, _) {
+                        final showQuotes = value.text.trim().isNotEmpty;
+                        return TextFormField(
+                          controller: _titleController,
+                          style: GoogleFonts.inter(color: Colors.white),
+                          decoration: InputDecoration(
+                            labelText: 'Main Event Name',
+                            hintText: 'e.g. Club gig – Summer Tour',
+                            prefixText: showQuotes ? '“' : null,
+                            suffixText: showQuotes ? '”' : null,
+                            helperText: 'Use for a single gig, tour, project or season planning.',
+                            helperMaxLines: 2,
+                          ),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Please enter an event title';
+                            }
+                            return null;
+                          },
+                        );
                       },
                     ),
                     const SizedBox(height: 16),
@@ -2053,9 +2094,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             ),
                           ],
                           TextButton.icon(
-                            onPressed: _showRsvpReminderLogic,
+                            onPressed: _showRsvpReminderManual,
                             icon: const Icon(Icons.info_outline, size: 18),
-                            label: const Text('RSVP Reminder Logic'),
+                            label: const Text('RSVP Reminder Manual'),
                           ),
                         ],
                       ),

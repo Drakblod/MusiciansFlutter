@@ -294,6 +294,31 @@ void main() {
       expect(find.text('CREATE NEW EVENT'), findsNothing);
     });
 
+    testWidgets('Create Event shows the target band and quotes the name visually', (tester) async {
+      final appState = MockAppStateForCreate01Test();
+      appState.mockFirebase.userBands['band_2'] = 'Second Band';
+      appState.mockFirebase.userRoles['band_2'] = 'Leader';
+      await appState.refreshBandMemberships();
+      appState.selectBand('band_1', 'Rock Band');
+      expect(appState.activeBandId, 'band_1');
+      await tester.pumpWidget(createTestWrapper(
+        appState: appState,
+        child: const CreateEventPage(bandId: 'band_2'),
+      ));
+      await pumpUiTransitions(tester);
+      expect(find.text('Second Band'), findsOneWidget);
+      expect(find.text('Rock Band'), findsNothing);
+      final field = find.widgetWithText(TextFormField, 'Main Event Name');
+      await tester.enterText(field, 'Summer Tour 26');
+      await tester.pump();
+      expect(find.descendant(of: field, matching: find.text('“')), findsOneWidget);
+      expect(find.descendant(of: field, matching: find.text('”')), findsOneWidget);
+      await tester.enterText(field, '');
+      await tester.pump();
+      expect(find.text('“'), findsNothing);
+      expect(find.text('”'), findsNothing);
+    });
+
     testWidgets('8, 9, 10. Create Event has removed Event Type dropdown and Multiple Events toggle, with hint e.g. Club gig – Summer Tour', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -358,6 +383,7 @@ void main() {
       await tester.tap(publish);
       await pumpUiTransitions(tester);
       final saved = appState.mockFirebase.savedBandEvents.single;
+      expect(saved.title, 'Club gig – Summer Tour');
       expect(saved.rehearsals.single.venue, 'Fasching');
       expect(saved.rehearsals.single.location, isEmpty);
       expect(saved.rehearsals.single.title, isEmpty);
@@ -421,7 +447,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Add Event'), findsWidgets);
+      expect(find.text('Add Event Part (or single event)'), findsOneWidget);
+      expect(find.text('Add Event'), findsOneWidget);
 
       // Enter session details
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio A');
@@ -542,12 +569,12 @@ void main() {
       final options = tester.widget<DropdownButton<int>>(
         find.byType(DropdownButton<int>),
       ).items!;
-      expect(options.map((item) => item.value), [-1, 2880, 1440, 720, 120, 60, 30, 15, 0]);
+      expect(options.map((item) => item.value), [-1, 2880, 1440, 720, 120, 60, 40, 20, 0]);
       expect(options.map((item) => (item.child as Text).data), [
         'Set your own time', '48 hours', '24 hours', '12 hours',
-        '2 hours', '1 hour', '30 minutes', '15 minutes', 'No automatic reminder',
+        '2 hours', '1 hour', '40 minutes', '20 minutes', 'No automatic reminder',
       ]);
-      expect(find.text('RSVP Reminder Logic'), findsOneWidget);
+      expect(find.text('RSVP Reminder Manual'), findsOneWidget);
       expect(find.textContaining('First automatic reminder'), findsNothing);
       expect(find.widgetWithText(TextFormField, 'Additional Notes (Optional)'), findsNothing);
 
@@ -568,7 +595,7 @@ void main() {
       ));
       await pumpUiTransitions(tester);
 
-      final reminderHelp = find.text('RSVP Reminder Logic');
+      final reminderHelp = find.text('RSVP Reminder Manual');
       await tester.scrollUntilVisible(
         reminderHelp.hitTestable(),
         180,
@@ -582,6 +609,7 @@ void main() {
       Finder withinDialog(String text) =>
           find.descendant(of: dialog, matching: find.textContaining(text));
       expect(dialog, findsOneWidget);
+      expect(withinDialog('RSVP Reminder Manual'), findsOneWidget);
       expect(withinDialog('new events using the 48 hours preset'), findsOneWidget);
       expect(withinDialog('48 hours · First automatic reminder'), findsOneWidget);
       expect(withinDialog('24 hours until the final reminder'), findsOneWidget);
@@ -657,7 +685,7 @@ void main() {
       expect((saved.rsvpDeadline! - expectedDeadlineApprox).abs() < 5000, isTrue);
     });
 
-    for (final (label, minutes) in [('2 hours', 120), ('1 hour', 60), ('30 minutes', 30), ('15 minutes', 15)]) {
+    for (final (label, minutes) in [('2 hours', 120), ('1 hour', 60), ('40 minutes', 40), ('20 minutes', 20)]) {
       testWidgets('RSVP preset $label saves its exact response deadline', (tester) async {
         tester.view.physicalSize = const Size(1080, 2400);
         tester.view.devicePixelRatio = 1;

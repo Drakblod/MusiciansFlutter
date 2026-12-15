@@ -105,6 +105,8 @@ class MockFirebaseService extends Fake implements FirebaseService {
 class MockAppState extends Fake with ChangeNotifier implements AppState {
   @override
   String? get activeBandId => 'band_1';
+  @override
+  String? get activeBandName => 'Test Ensemble';
   final MockFirebaseService mockFirebase = MockFirebaseService();
 
   @override
@@ -187,6 +189,7 @@ void main() {
 
       await pumpUiTransitions(tester);
 
+      expect(find.text('Test Ensemble'), findsOneWidget);
       // Check for expandable Edit Band Members card
       expect(find.text('EDIT BAND MEMBERS (& SUBS)'), findsOneWidget);
       expect(find.text('3/3 Included'), findsOneWidget);
