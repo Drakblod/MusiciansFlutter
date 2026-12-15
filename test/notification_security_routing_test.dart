@@ -18,6 +18,7 @@ import 'package:musicians_flutter/utils/notification_router.dart';
 import 'package:musicians_flutter/views/event_details_page.dart';
 import 'package:musicians_flutter/views/sub_request_details_screen.dart';
 import 'package:musicians_flutter/views/sub_request_response_details_screen.dart';
+import 'support/bounded_ui_pump.dart' show pumpUiTransitions;
 
 class RoutingService extends FirebaseService {
   final identities = StreamController<String?>.broadcast(sync: true);
@@ -221,7 +222,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Authorized Description'), findsNothing);
     await tester.tap(find.text('Second match'));
-    await tester.pumpAndSettle();
+    await pumpUiTransitions(tester);
     final details = tester.widget<SubRequestDetailsScreen>(find.byType(SubRequestDetailsScreen));
     expect(details.subRequest.id, 'two');
     expect(details.subRequest.description, 'Authorized Description');
@@ -242,7 +243,7 @@ void main() {
       'request': {'id': 'exact-request', 'BandId': 'exact-band'},
     };
     await router.open(id);
-    await tester.pumpAndSettle();
+    await pumpUiTransitions(tester);
     final details = tester.widget<SubRequestResponseDetailsScreen>(
       find.byType(SubRequestResponseDetailsScreen),
     );
@@ -318,7 +319,7 @@ void main() {
     };
 
     await router.open(id);
-    await tester.pumpAndSettle();
+    await pumpUiTransitions(tester);
 
     final page = tester.widget<EventDetailsPage>(find.byType(EventDetailsPage));
     expect(service.eventRead, ('exact-band', 'exact-event', true));

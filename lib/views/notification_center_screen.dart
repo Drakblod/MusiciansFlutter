@@ -667,6 +667,30 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
       _ => false,
     };
 
+    final isReminder = item.type == 'event_reminder';
+    final wrapTitle = isRequest || isReminder;
+    final title = Text(
+      item.title,
+      style: GoogleFonts.outfit(
+        color: isUnread ? Colors.white : Colors.white70,
+        fontSize: 15,
+        fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
+      ),
+      maxLines: wrapTitle ? null : 1,
+      overflow: wrapTitle ? TextOverflow.visible : TextOverflow.ellipsis,
+    );
+    final timestamp = Text(
+      _formatTimestamp(item.createdAt),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: GoogleFonts.inter(
+        color: isUnread
+            ? AppTheme.textSecondary
+            : AppTheme.textSecondary.withValues(alpha: 0.7),
+        fontSize: 11,
+      ),
+    );
+
     return AnimatedTapDetector(
       onTap: () => widget.onNotificationTap(item),
       child: Container(
@@ -719,35 +743,22 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          item.title,
-                          style: GoogleFonts.outfit(
-                            color: isUnread ? Colors.white : Colors.white70,
-                            fontSize: 15,
-                            fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
-                          ),
-                          maxLines: isRequest ? 2 : 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          _formatTimestamp(item.createdAt),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            color: isUnread ? AppTheme.textSecondary : AppTheme.textSecondary.withValues(alpha: 0.7),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  if (wrapTitle)
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 2,
+                      children: [title, timestamp],
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(flex: 2, child: title),
+                        const SizedBox(width: 8),
+                        Flexible(child: timestamp),
+                      ],
+                    ),
                   const SizedBox(height: 4),
                   Text(
                     item.body,
@@ -756,8 +767,9 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                       fontSize: 13,
                       height: 1.3,
                     ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                    // The remaining RSVP time is at the end of the reminder.
+                    maxLines: isReminder ? null : 2,
+                    overflow: isReminder ? TextOverflow.visible : TextOverflow.ellipsis,
                   ),
                 ],
               ),

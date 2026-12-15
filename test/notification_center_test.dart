@@ -1,6 +1,7 @@
 import 'support/bounded_ui_pump.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
@@ -124,6 +125,13 @@ class MockNotificationAppState extends AppState {
         displayName: 'Alex Test',
         email: 'alex@example.com',
       );
+}
+
+void expectFullText(WidgetTester tester, String label) {
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.descendant(of: find.text(label), matching: find.byType(RichText)),
+  );
+  expect(paragraph.didExceedMaxLines, isFalse, reason: 'Truncated: $label');
 }
 
 void main() {
@@ -469,12 +477,73 @@ void main() {
       await pumpUiTransitions(tester);
       final requestTitle = find.text('Substitute · Electric Guitar');
       expect(requestTitle, findsOneWidget);
-      expect(tester.widget<Text>(requestTitle).maxLines, 2);
+      expectFullText(tester, 'Substitute · Electric Guitar');
       expect(tester.takeException(), isNull);
     });
   });
 
   for (final compact in [true, false]) {
+    testWidgets('Request titles and RSVP deadlines fit at 320px in ${compact ? 'the panel' : 'fullscreen'}',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      AppNotification? opened;
+      void handleTap(AppNotification item) => opened = item;
+      final service = MockNotificationFirebaseService();
+      final appState = MockNotificationAppState(service);
+      addTearDown(() {
+        appState.dispose();
+        service.dispose();
+      });
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: appState,
+        child: MaterialApp(
+          home: compact
+              ? Scaffold(body: Builder(builder: (context) => TextButton(
+                  onPressed: () => showNotificationPanel(context, onNotificationTapForTest: handleTap),
+                  child: const Text('Open panel'),
+                )))
+              : NotificationCenterScreen(onNotificationTapForTest: handleTap),
+        ),
+      ));
+      if (compact) await tester.tap(find.text('Open panel'));
+      await pumpUiTransitions(tester);
+
+      for (final (type, title, body) in [
+        ('event_reminder', 'Event RSVP Reminder',
+            "FINAL REMINDER: Please note that if you don't respond within 12 hours, "
+            'your Bandleader or Event Creator may start looking for a substitute. '
+            'RSVP closes in 11h 43m.'),
+        ('event_reminder', 'Event RSVP Reminder',
+            'ACTION REQUIRED: Please respond within 24 hours. RSVP closes in 35h 55m.'),
+        ('sub_request', 'Substitute · Electric Guitar', 'Test band'),
+        ('grouped_sub_request', 'New Band Member · Tenor Sax, Electric Guitar', 'Test band'),
+      ]) {
+        service.emitNotifications([
+          AppNotification(
+            id: type,
+            type: type,
+            title: title,
+            body: body,
+            category: AppNotification.resolveCategory(type),
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        ]);
+        await pumpUiTransitions(tester);
+        expectFullText(tester, body);
+        expectFullText(tester, title);
+        expectFullText(tester, 'Just now');
+        expect(tester.takeException(), isNull);
+      }
+      final grouped = find.text('New Band Member · Tenor Sax, Electric Guitar');
+      await tester.ensureVisible(grouped);
+      await tester.tap(grouped);
+      await pumpUiTransitions(tester);
+      expect(opened?.id, 'grouped_sub_request');
+    });
+
     testWidgets('Clear all confirms and clears read and unread rows in ${compact ? 'the panel' : 'fullscreen'}', (tester) async {
       tester.view.physicalSize = const Size(340, 800);
       tester.view.devicePixelRatio = 1;
