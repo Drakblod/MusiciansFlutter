@@ -2761,6 +2761,7 @@ class FirebaseService {
     'startDateTime',
     'endDateTime',
     'additionalNotes',
+    'payment',
     'requireResponse',
     'rsvpDeadline',
     'reminderIntervalHours',
@@ -2801,6 +2802,7 @@ class FirebaseService {
       startDateTime: event.startDateTime,
       endDateTime: event.endDateTime,
       additionalNotes: event.additionalNotes,
+      payment: event.payment,
       createdBy: event.createdBy.isNotEmpty
           ? event.createdBy
           : (currentUserId ?? ''),
@@ -2875,6 +2877,7 @@ class FirebaseService {
         'startDateTime': event.startDateTime,
         'endDateTime': event.endDateTime,
         'additionalNotes': event.additionalNotes,
+        'payment': event.payment?.toJson(),
         'requireResponse': event.requireResponse,
         'rsvpDeadline': event.rsvpDeadline,
         'reminderIntervalHours': event.reminderIntervalHours,

@@ -316,6 +316,31 @@ class EventRehearsal {
 typedef EventSession = EventRehearsal;
 
 
+/// One amount for the entire schedule, independent of substitute agreements.
+class BandEventPayment {
+  const BandEventPayment({required this.amount, this.details = ''});
+
+  final int amount;
+  final String details;
+
+  static BandEventPayment? fromJson(Object? value) {
+    if (value is! Map || value['currency'] != 'SEK') return null;
+    final amount = value['amount'];
+    if (amount is! int || amount <= 0 || amount > 999999999) return null;
+    final details = value['details'];
+    return BandEventPayment(
+      amount: amount,
+      details: details is String ? details.trim() : '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'amount': amount,
+    'currency': 'SEK',
+    if (details.trim().isNotEmpty) 'details': details.trim(),
+  };
+}
+
 class BandEvent {
   /// Standard active creation choices for newly created events in owner-approved order.
   static const List<String> standardEventTypes = [
@@ -340,6 +365,7 @@ class BandEvent {
   final String startDateTime; // ISO 8601 string
   final String endDateTime; // ISO 8601 string
   final String additionalNotes;
+  final BandEventPayment? payment;
   final String createdBy;
   final int createdAt; // epoch millis
   final int updatedAt; // epoch millis
@@ -382,6 +408,7 @@ class BandEvent {
     required this.startDateTime,
     required this.endDateTime,
     required this.additionalNotes,
+    this.payment,
     required this.createdBy,
     required this.createdAt,
     required this.updatedAt,
@@ -534,6 +561,7 @@ class BandEvent {
       startDateTime: json['startDateTime']?.toString() ?? '',
       endDateTime: json['endDateTime']?.toString() ?? '',
       additionalNotes: json['additionalNotes']?.toString() ?? '',
+      payment: BandEventPayment.fromJson(json['payment']),
       createdBy: json['createdBy']?.toString() ?? '',
       createdAt: json['createdAt'] is int
           ? json['createdAt'] as int
@@ -618,6 +646,7 @@ class BandEvent {
       'startDateTime': startDateTime,
       'endDateTime': endDateTime,
       'additionalNotes': additionalNotes,
+      if (payment != null) 'payment': payment!.toJson(),
       'createdBy': createdBy,
       'createdAt': createdAt,
       'updatedAt': updatedAt,

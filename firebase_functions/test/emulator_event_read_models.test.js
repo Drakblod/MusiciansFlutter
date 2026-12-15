@@ -164,6 +164,39 @@ describe(`SANITIZED-EVENT-READ-MODEL-01 real rules and trigger: ${ruleFile}`,fun
     await assertSucceeds(client(`member_${suffix}`).ref(`bandMemberEvents/${bandId}/${eventId}`).get());
   });
 
+  it('keeps event payment through older edits and clears it only on request', async () => {
+    const id = 'payment_edit';
+    const manager = 'leader_' + suffix;
+    const guest = 'invite_' + suffix;
+    const save = event => mutate(db, manager, {action:'save', bandId, eventId:id, event});
+    const source = db.ref('Bands/' + bandId + '/Events/' + id);
+    const memberPath = 'bandMemberEvents/' + bandId + '/' + id;
+    const guestPath = 'userEventReadModels/' + guest + '/' + bandId + '/' + id;
+    const payment = {amount:1500, currency:'SEK', details:'Travel included'};
+    await save({title:'Concert', startDateTime:'2030-01-02T18:00:00Z',
+      payment:{...payment, details:' Travel included ', extra:'discard'},
+      externalInvitees:{[guest]:{source:'manual'}}});
+    await waitFor(guestPath, row => row?.payment?.amount === 1500);
+    assert.deepEqual((await client(guest).ref(guestPath).get()).val().payment, payment);
+    await assertFails(client('outside').ref(memberPath).get());
+    await assert.rejects(mutate(db, 'member_' + suffix, {action:'save',bandId,eventId:id,event:{payment:null}}),
+      error => error.code === 'permission-denied');
+    await save({title:'Updated'});
+    assert.deepEqual((await source.get()).val().payment, payment);
+    for(const bad of [{amount:0},{amount:-1},{amount:1.9},{currency:''},{details:'x'.repeat(1001)}]){
+      await assert.rejects(save({payment:{...payment,...bad}}),
+        error => error.code === 'invalid-argument');
+    }
+    assert.deepEqual((await source.get()).val().payment, payment);
+    await save({payment:{amount:2000,currency:'SEK'}});
+    await waitFor(memberPath, row => row?.payment?.amount === 2000);
+    assert.deepEqual((await source.get()).val().payment,{amount:2000,currency:'SEK'});
+    await save({payment:null});
+    await waitFor(memberPath, row => row?.title === 'Updated' && !row.payment);
+    await waitFor(guestPath, row => row?.title === 'Updated' && !row.payment);
+    assert.equal((await source.get()).val().payment, undefined);
+  });
+
   for (const occurrenceCount of [1, 2]) {
     it(`preserves ${occurrenceCount} scheduled event details through save and lock`, async () => {
       const id = `finalized_schedule_${occurrenceCount}`;
@@ -192,6 +225,7 @@ describe(`SANITIZED-EVENT-READ-MODEL-01 real rules and trigger: ${ruleFile}`,fun
       const source = db.ref(`Bands/${bandId}/Events/${id}`);
 
       await mutate(db, manager, {action: 'save', bandId, eventId: id, event: {
+        payment:{amount:1500,currency:'SEK',details:'Travel included'},
         ...details, startDateTime: `${start}T19:00:00Z`, rehearsals,
       }});
       const saved = (await source.get()).val();
@@ -206,6 +240,7 @@ describe(`SANITIZED-EVENT-READ-MODEL-01 real rules and trigger: ${ruleFile}`,fun
       for (const snapshot of [await source.get(), reopenedByMember, reopenedByManager]) {
         const event = snapshot.val();
         assert.equal(event.isLocked, true);
+        assert.deepEqual(event.payment, {amount:1500,currency:'SEK',details:'Travel included'});
         assert.deepEqual(event.rehearsals, rehearsals);
         for (const [field, value] of Object.entries(details)) assert.equal(event[field], value);
       }

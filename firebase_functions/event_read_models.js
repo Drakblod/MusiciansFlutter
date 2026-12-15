@@ -31,10 +31,22 @@ function parts(source) {
   });
 }
 
+// A single optional amount for the whole band event. Never copy a raw object
+// into the participant view or use it for an individual substitute agreement.
+function eventPayment(value) {
+  if (!record(value) || !Number.isSafeInteger(value.amount) || value.amount <= 0 ||
+      value.amount > 999999999 || value.currency !== 'SEK') return null;
+  if (value.details != null &&
+      (typeof value.details !== 'string' || value.details.length > 1000)) return null;
+  return {amount: value.amount, currency: value.currency, ...selected(value, ['details'], 1000)};
+}
+
 function memberEvent(bandId,eventId,bandName,source,confirmed=[]) {
   if(!key(bandId)||!key(eventId)||!record(source))return null;
   if(!string(source.title,200)||!string(source.startDateTime,100))return null;
   const out={bandId,eventId};
+  const payment=eventPayment(source.payment);
+  if(payment)out.payment=payment;
   const name=string(bandName,200);if(name)out.bandName=name;
   Object.assign(out,selected(source,['title','description','eventType','location','venue',
     'startDateTime','endDateTime','additionalNotes','createdBy','parentEventId'],4000));
@@ -299,5 +311,5 @@ async function reconcileLegacyCalendar(db,bandId,eventId) {
   throw new Error('Legacy Calendar Event changed repeatedly');
 }
 
-module.exports={memberEvent,project,manualInvite,verifiedAssignments,reconcile,
+module.exports={eventPayment,memberEvent,project,manualInvite,verifiedAssignments,reconcile,
   reconcileBand,excludedIds,legacyCalendarEvent,reconcileLegacyCalendar,requestsFor,equal,key};

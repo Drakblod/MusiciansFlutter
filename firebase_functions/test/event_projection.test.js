@@ -153,6 +153,7 @@ describe('EVENT-PROJECTION-UNIT-TESTS', () => {
     const refNow = new Date('2026-10-28T12:00:00Z');
     const multiEvent = {
       title: 'Weekend Festival',
+      payment: {amount: 1500, currency: 'SEK', details: 'Private festival terms'},
       eventType: 'Festival',
       location: 'Central Park',
       startDateTime: '2026-10-29T10:00:00Z',
@@ -193,6 +194,10 @@ describe('EVENT-PROJECTION-UNIT-TESTS', () => {
     // Two parts -> two projections. Container event is NOT duplicated as a third pin.
     assert.strictEqual(projections.length, 2);
 
+    for (const pin of projections) {
+      assert.ok(!Object.hasOwn(pin, 'payment'));
+      assert.ok(!JSON.stringify(pin).includes('Private festival terms'));
+    }
     const soundcheck = projections.find((p) => p.schedulePartId === 'part_soundcheck');
     const stageB = projections.find((p) => p.schedulePartId === 'part_stage_b');
 

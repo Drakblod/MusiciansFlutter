@@ -230,6 +230,10 @@ void main() {
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await pumpUiTransitions(tester);
 
+      // Scroll past the event payment fields so the chat switch is built too.
+      await tester.ensureVisible(find.text('Bob Guitar'));
+      await tester.drag(find.byType(ListView), const Offset(0, -320));
+      await pumpUiTransitions(tester);
       // Find switches - first 3 are members (Alice, Bob, Charlie), 4th is Create Event Chat
       final switches = find.byType(Switch);
       expect(switches, findsNWidgets(4));
@@ -242,11 +246,13 @@ void main() {
       expect(find.text('Excluded'), findsOneWidget);
 
       // Fill in required fields to save
+      await tester.scrollUntilVisible(find.text('Main Event Name'), -200,
+          scrollable: find.byType(Scrollable).first);
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Gothic Night');
       await addBandEventScheduleItem(tester, 'Stockholm');
 
-      // Scroll to bottom
-      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.scrollUntilVisible(find.text('Publish Event'), 200,
+          scrollable: find.byType(Scrollable).first);
       await pumpUiTransitions(tester);
 
       // Tap Publish Event

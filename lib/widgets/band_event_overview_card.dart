@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 import '../models/band_event.dart';
 import '../theme/app_theme.dart';
@@ -116,6 +117,8 @@ class BandEventOverviewCard extends StatelessWidget {
               ],
             ),
           ],
+          if (event.payment case final payment?)
+            _EventPaymentSummary(payment: payment),
           if (venueAddress != null) ...[
             const SizedBox(height: 6),
             Text(
@@ -128,6 +131,47 @@ class BandEventOverviewCard extends StatelessWidget {
             FinalizedBandEventFields.forEvent(event)
           else if (!hasSchedule && legacyDescription != null)
             legacyDescription!,
+        ],
+      ),
+    );
+  }
+}
+
+class _EventPaymentSummary extends StatelessWidget {
+  const _EventPaymentSummary({required this.payment});
+
+  final BandEventPayment payment;
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = NumberFormat('#,##0', 'en_US').format(payment.amount);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Payment: $amount SEK (for all parts of this event)',
+            style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+          ),
+          if (payment.details.isNotEmpty)
+            TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  scrollable: true,
+                  title: const Text('Payment Details'),
+                  content: Text(payment.details),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+              ),
+              child: const Text('Payment Details'),
+            ),
         ],
       ),
     );

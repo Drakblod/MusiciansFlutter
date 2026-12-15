@@ -76,6 +76,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
   final _locationController = TextEditingController();
   CanonicalLocation? _canonicalLocation;
   final _notesController = TextEditingController();
+  final _paymentAmount = TextEditingController();
+  final _paymentDetails = TextEditingController();
   final _customReminderController = TextEditingController();
   String _eventType = 'Event';
   String? _existingEventId;
@@ -135,6 +137,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
       _descriptionController.text = existing.description;
       _locationController.text = existing.location;
       _notesController.text = existing.additionalNotes;
+      _paymentAmount.text = existing.payment?.amount.toString() ?? '';
+      _paymentDetails.text = existing.payment?.details ?? '';
       _eventType = existing.eventType;
       _requireResponse = existing.requireResponse;
       _rehearsals = List<EventRehearsal>.from(existing.rehearsals);
@@ -249,6 +253,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
     _descriptionController.dispose();
     _locationController.dispose();
     _notesController.dispose();
+    _paymentAmount.dispose();
+    _paymentDetails.dispose();
     _customReminderController.dispose();
     super.dispose();
   }
@@ -1341,6 +1347,52 @@ class _CreateEventPageState extends State<CreateEventPage> {
       ),
     );
   }
+  Widget _buildPaymentFields() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.cardBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF2E2A4E)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Payment (optional)', style: GoogleFonts.outfit(
+            fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white,
+          )),
+          const SizedBox(height: 4),
+          Text(
+            'One amount for all parts of this event. Visible to band members and invited guests.',
+            style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _paymentAmount,
+            keyboardType: TextInputType.number,
+            style: GoogleFonts.inter(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Amount (SEK)',
+              hintText: 'e.g. 1500',
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _paymentDetails,
+            minLines: 1,
+            maxLines: 4,
+            maxLength: 1000,
+            style: GoogleFonts.inter(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Payment Details (optional)',
+              hintText: 'e.g. Travel included',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _saveEvent() async {
     if (_isSaving) return;
     if (!_formKey.currentState!.validate()) return;
@@ -1352,6 +1404,26 @@ class _CreateEventPageState extends State<CreateEventPage> {
         backgroundColor: AppTheme.danger,
       ));
       return;
+    }
+    // Validate the controllers even when the fields have scrolled off screen.
+    final amountText = _paymentAmount.text.trim();
+    final details = _paymentDetails.text.trim();
+    BandEventPayment? payment;
+    if (amountText.isNotEmpty || details.isNotEmpty) {
+      final amount = int.tryParse(amountText);
+      if (!RegExp(r'^[0-9]{1,9}$').hasMatch(amountText) || amount == null || amount <= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Enter a positive amount in whole SEK (up to 9 digits) or clear both payment fields.'),
+        ));
+        return;
+      }
+      if (details.length > 1000) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Shorten Payment Details to 1,000 characters or fewer.'),
+        ));
+        return;
+      }
+      payment = BandEventPayment(amount: amount, details: details);
     }
     setState(() => _isSaving = true);
     try {
@@ -1500,6 +1572,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
             ? original.endDateTime
             : end.toIso8601String(),
         additionalNotes: _notesController.text.trim(),
+        payment: payment,
         createdBy: appState.currentUserId ?? '',
         createdAt: _existingEventId != null ? (widget.existingEvent?.createdAt ?? 0) : publishedAt,
         updatedAt: publishedAt,
@@ -1977,6 +2050,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 16),
+                    _buildPaymentFields(),
                     const SizedBox(height: 16),
                     // 7. Edit Band Members Section (Expandable)
                     _buildEditBandMembersCard(),

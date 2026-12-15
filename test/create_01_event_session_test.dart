@@ -1,6 +1,7 @@
 import 'support/bounded_ui_pump.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
@@ -183,6 +184,56 @@ void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await Firebase.initializeApp();
+  });
+
+  testWidgets('Band event payment reaches the callable on create, edit and removal',
+      (tester) async {
+    const channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.cloud_functions_platform_interface.CloudFunctionsHostApi.call',
+      StandardMessageCodec(),
+    );
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <Map>[];
+    messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
+      final request = (message as List).single as Map;
+      expect(request['functionName'], 'mutateBandEvent');
+      expect(request['region'], 'europe-west1');
+      final payload = request['parameters'] as Map;
+      expect(payload['action'], 'save');
+      expect(payload['bandId'], 'band_1');
+      expect(payload['eventId'], 'event-payment');
+      calls.add(payload['event'] as Map);
+      return [{'success': true, 'eventId': 'event-payment'}];
+    });
+    addTearDown(() => messenger.setMockDecodedMessageHandler<Object?>(channel, null));
+
+    final service = FirebaseService();
+    BandEvent event(Map<String, Object>? payment) => BandEvent.fromJson({
+      'title': 'Two concerts',
+      'createdBy': 'leader',
+      'startDateTime': '2030-01-02T18:00:00',
+      'rehearsals': [
+        {'id': 'first', 'date': '2030-01-02'},
+        {'id': 'second', 'date': '2030-01-03'},
+      ],
+      if (payment != null) 'payment': payment,
+    }, 'event-payment');
+
+    const original = {'amount': 1500, 'currency': 'SEK', 'details': 'Travel included'};
+    const edited = {'amount': 1800, 'currency': 'SEK'};
+    await service.createBandEventAsync('band_1', event(original));
+    await service.saveBandEventAsync('band_1', event(edited));
+    await service.saveBandEventAsync('band_1', event(null));
+    expect(calls, hasLength(3));
+    expect(calls[0]['payment'], original);
+    expect(calls[1]['payment'], edited);
+    expect(calls[2].containsKey('payment'), isTrue);
+    expect(calls[2]['payment'], isNull);
+    for (final call in calls) {
+      final parts = call['rehearsals'] as List;
+      expect(parts, hasLength(2));
+      expect(parts.where((part) => (part as Map).containsKey('payment')), isEmpty);
+    }
   });
 
   group('CREATE-01 — Global Launcher & Event Types Tests', () {
@@ -1176,8 +1227,19 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Event'));
       await pumpUiTransitions(tester);
 
-      // Tap Publish Event
+      final amount = find.widgetWithText(TextField, 'Amount (SEK)');
+      final terms = find.widgetWithText(TextField, 'Payment Details (optional)');
+      expect(amount, findsOneWidget);
+      await tester.ensureVisible(terms);
+      await tester.enterText(terms, '  Travel included  ');
       final publishBtn = find.text('Publish Event');
+      await tester.ensureVisible(publishBtn);
+      await tester.tap(publishBtn);
+      await pumpUiTransitions(tester);
+      expect(appState.mockFirebase.saveBandEventCalls, 0);
+      expect(find.textContaining('Enter a positive amount'), findsOneWidget);
+      await tester.ensureVisible(amount);
+      await tester.enterText(amount, '1500');
       await tester.ensureVisible(publishBtn);
       await tester.tap(publishBtn);
       await pumpUiTransitions(tester);
@@ -1193,6 +1255,11 @@ void main() {
       expect(savedEvent.rehearsals.length, equals(2));
       expect(appState.mockFirebase.eventRoomEventIds, [savedEvent.id]);
       final reloaded = BandEvent.fromJson(savedEvent.toJson(), savedEvent.id!);
+      expect(reloaded.payment?.amount, 1500);
+      expect(reloaded.payment?.details, 'Travel included');
+      for (final part in reloaded.rehearsals) {
+        expect(part.toJson().containsKey('payment'), isFalse);
+      }
       expect(reloaded.rehearsals[0].location, address);
       expect(reloaded.rehearsals[0].venue, 'Studio A');
       expect(reloaded.rehearsals[0].latitude, 59.3642);
@@ -1214,6 +1281,7 @@ void main() {
 
       final existingEvent = BandEvent(
         id: 'evt_existing_1',
+        payment: const BandEventPayment(amount: 2000, details: 'Travel excluded'),
         title: 'Headline Show',
         description: 'Main show description',
         eventType: 'Concert',
@@ -1253,6 +1321,10 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(find.text('Headline Show'), findsWidgets);
+      expect(find.text('2000'), findsOneWidget);
+      expect(find.text('Travel excluded'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Amount (SEK)'), '2500');
+      await tester.enterText(find.widgetWithText(TextField, 'Payment Details (optional)'), '');
       expect(find.text('Madison Square Garden'), findsNothing);
       expect(find.text('EVENT 1'), findsOneWidget);
       expect(find.text('@ Sound Stage 1'), findsOneWidget);
@@ -1274,6 +1346,7 @@ void main() {
       expect(appState.mockFirebase.saveBandEventCalls, equals(1));
       final saved = appState.mockFirebase.savedBandEvents.first;
       expect(saved.id, equals('evt_existing_1'));
+      expect(saved.payment?.toJson(), {'amount': 2500, 'currency': 'SEK'});
       expect(saved.location, existingEvent.location);
       expect(saved.description, existingEvent.description);
       expect(saved.eventType, existingEvent.eventType);
@@ -1282,6 +1355,41 @@ void main() {
       expect(saved.rehearsals.first.latitude, 59.342);
       expect(saved.rehearsals.first.longitude, 18.076);
       expect(saved.rehearsals.first.locationPrecision, 'exact');
+    });
+
+    testWidgets('Clearing both event payment fields removes the amount and terms',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = MockAppStateForCreate01Test();
+      final event = BandEvent.fromJson({
+        'title': 'Festival',
+        'eventType': 'Concert',
+        'startDateTime': '2030-01-02T18:00:00',
+        'endDateTime': '2030-01-02T21:00:00',
+        'rehearsals': [
+          {'id':'first', 'date':'2030-01-02', 'startTime':'18:00', 'endTime':'21:00', 'venue':'Hall'},
+        ],
+        'payment': {'amount': 1500, 'currency': 'SEK', 'details': 'Travel included'},
+      }, 'event-paid');
+      await tester.pumpWidget(createTestWrapper(
+        appState: state,
+        child: CreateEventPage(bandId: 'band_1', existingEvent: event),
+      ));
+      await pumpUiTransitions(tester);
+      expect(find.text('1500'), findsOneWidget);
+      expect(find.text('Travel included'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Amount (SEK)'), '');
+      await tester.enterText(find.widgetWithText(TextField, 'Payment Details (optional)'), '');
+      await tester.ensureVisible(find.text('Publish Event'));
+      await tester.tap(find.text('Publish Event'));
+      await pumpUiTransitions(tester);
+      final saved = state.mockFirebase.savedBandEvents.single;
+      expect(saved.id, 'event-paid');
+      expect(saved.payment, isNull);
+      expect(saved.toJson().containsKey('payment'), isFalse);
     });
 
     testWidgets('28. SIMPLE-EVENT-01: Responsive test at 320 px width ensures no layout overflow', (WidgetTester tester) async {

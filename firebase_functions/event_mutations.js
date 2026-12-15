@@ -1,7 +1,7 @@
 'use strict';
 const {HttpsError}=require('firebase-functions/v2/https');
 const {createHash}=require('node:crypto');
-const {key,manualInvite,legacyCalendarEvent}=require('./event_read_models');
+const {key,manualInvite,legacyCalendarEvent,eventPayment}=require('./event_read_models');
 const {requireManager}=require('./membership_authority');
 const {eligible,scheduleObligations}=require('./event_readiness');
 const {effectiveRsvpDeadlineMs,isBeforeRsvpDeadline,stagedRsvpTimeline}=require('./rsvp_deadline');
@@ -42,6 +42,12 @@ function fields(input,previous={}) {
       Math.abs(value)>(field==='latitude'?90:180))
       throw new HttpsError('invalid-argument',`Invalid ${field}.`);
     out[field]=value;
+  }
+  // Older clients omit payment on edit. Only an explicit null clears it.
+  if(Object.hasOwn(input,'payment')){
+    out.payment=eventPayment(input.payment);
+    if(input.payment!==null && !out.payment)
+      throw new HttpsError('invalid-argument','Invalid event payment.');
   }
   if(Object.hasOwn(input,'rehearsals')){
     if(!Array.isArray(input.rehearsals)||input.rehearsals.length>100)

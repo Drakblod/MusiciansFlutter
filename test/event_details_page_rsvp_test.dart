@@ -573,6 +573,9 @@ void main() {
           final event = BandEvent(
             id: 'evt_1',
             title: 'Festival Series',
+            payment: isLegacy ? null : BandEventPayment(
+              amount: 1500, details: isMultiDate ? 'Travel included' : '',
+            ),
             createdBy: 'user_1',
             createdAt: 0,
             updatedAt: 0,
@@ -615,6 +618,9 @@ void main() {
               event.rehearsals.map((item) => item.toJson()));
 
           void expectDetails({required bool onEventDetails}) {
+            expect(find.text('Payment: 1,500 SEK (for all parts of this event)'),
+                isLegacy ? findsNothing : findsOneWidget);
+            expect(find.text('Payment Details'), isMultiDate ? findsOneWidget : findsNothing);
             void expectOccurrence(EventRehearsal item, EventRehearsal other) {
               final card = find.byKey(ValueKey(item.id));
               if (onEventDetails) {
@@ -673,6 +679,15 @@ void main() {
           await pumpRoute();
           expect(find.text('Event Finalized & Confirmed'), findsOneWidget);
           expectDetails(onEventDetails: true);
+          if (isMultiDate) {
+            expect(find.text('Travel included'), findsNothing);
+            await tester.ensureVisible(find.text('Payment Details'));
+            await tester.tap(find.text('Payment Details'));
+            await pumpRoute();
+            expect(find.text('Travel included'), findsOneWidget);
+            await tester.tap(find.text('Close'));
+            await pumpRoute();
+          }
           expect(tester.takeException(), isNull);
         },
       );
