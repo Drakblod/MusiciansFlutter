@@ -477,7 +477,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       // 8. Verify exact tabs in ManageEventsScreen
-      expect(find.text('NEW EVENTS (Needs RSVP)'), findsOneWidget);
+      expect(find.text('NEW EVENTS'), findsOneWidget);
       expect(find.text('UPCOMING (Finalized)'), findsOneWidget);
       expect(find.text('PAST EVENTS'), findsOneWidget);
 

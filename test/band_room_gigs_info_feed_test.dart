@@ -589,6 +589,15 @@ void main() {
       await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
 
       final title = find.text('”Winter programme”');
+      expect(find.text('Your RSVP is needed'), findsOneWidget);
+      final cardDate = DateFormat('EEE, MMM d, yyyy');
+      final firstDate = find.text('Event 1 · ${cardDate.format(day)}');
+      final remainingDate = find.text('Event 2 · ${cardDate.format(secondDay)}');
+      if (itemCount > 1) {
+        expect(tester.getTopLeft(firstDate).dy, lessThan(tester.getTopLeft(remainingDate).dy));
+      } else {
+        expect(firstDate, findsNothing);
+      }
       expect(find.text(expected), findsOneWidget);
       expect(title, findsOneWidget);
       expect(find.text('Saved main event description'), findsNothing);
@@ -689,6 +698,11 @@ void main() {
 
       Navigator.of(tester.element(find.byType(EventDetailsPage))).pop();
       await pumpUiTransitions(tester);
+      expect(title, findsOneWidget);
+      expect(firstDate, findsNothing);
+      expect(find.text('Your RSVP is needed'), itemCount > 1 ? findsOneWidget : findsNothing);
+      expect(remainingDate, itemCount > 1 ? findsOneWidget : findsNothing);
+      expect(find.text('RSVP submitted'), itemCount > 1 ? findsNothing : findsOneWidget);
       await _tapBandRoom(tester, find.text('Event Details'));
       final reopened = tester.widget<EventDetailsPage>(find.byType(EventDetailsPage));
       expect(reopened.eventId, 'recipient-event');
@@ -826,6 +840,10 @@ void main() {
     expect(service.updatedResponses, isEmpty);
     await reopenRoom();
     expect(find.byType(RsvpReminderDialog), findsNothing);
+    await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+    expect(find.text('”Winter programme”'), findsOneWidget);
+    expect(find.text('Your RSVP is needed'), findsNothing);
+    expect(find.text('RSVP submitted'), findsOneWidget);
 
     final leaderService = MockGigsInfoFirebaseService()
       ..testEventsList = [saved]
@@ -845,6 +863,87 @@ void main() {
     expect(find.descendant(of: earlierResult, matching: find.text('NO (0)')), findsOneWidget);
     expect(find.descendant(of: laterResult, matching: find.text('YES (0)')), findsOneWidget);
     expect(find.descendant(of: laterResult, matching: find.text('NO (1)')), findsOneWidget);
+  });
+
+  testWidgets('Events keeps excluded and ambiguous dates visible without asking for an RSVP',
+      (tester) async {
+    final now = DateTime.now();
+    final item = EventRehearsal(
+      id: 'performance',
+      date: DateFormat('yyyy-MM-dd').format(now.add(const Duration(days: 3))),
+      startTime: '15:00',
+      endTime: '17:00',
+    );
+    final service = MockGigsInfoFirebaseService()
+      ..userId = 'member_1'
+      ..role = 'Member'
+      ..testEventsList = [
+        _event(now, 'excluded', 'Other lineup', 3,
+            rehearsals: [item], excludedMemberIds: ['member_1']),
+        _event(now, 'ambiguous', 'Legacy show', 3, rehearsals: [
+          item,
+          item.copyWith(startTime: '19:00', endTime: '21:00'),
+          item.copyWith(id: ''),
+        ]),
+      ];
+    await _mountBandRoom(tester, service);
+    expect(find.byType(RsvpReminderDialog), findsNothing);
+    await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+    expect(find.text('”Other lineup”'), findsOneWidget);
+    expect(find.text('”Legacy show”'), findsOneWidget);
+    expect(find.text('Your RSVP is needed'), findsNothing);
+    expect(find.text('RSVP submitted'), findsNothing);
+  });
+
+  testWidgets('Events shows only my outstanding dates after reload and clears them at the deadline',
+      (tester) async {
+    var now = DateTime(2030, 3, 1, 10);
+    final deadline = now.add(const Duration(minutes: 15));
+    final event = BandEvent(
+      id: 'spring',
+      title: 'Spring tour',
+      startDateTime: '2030-03-07T10:00:00',
+      endDateTime: '2030-03-08T22:00:00',
+      description: '',
+      location: '',
+      additionalNotes: '',
+      createdBy: 'leader_1',
+      createdAt: now.millisecondsSinceEpoch,
+      updatedAt: now.millisecondsSinceEpoch,
+      requireResponse: true,
+      rsvpDeadline: deadline.millisecondsSinceEpoch,
+      rehearsals: [
+        EventRehearsal(id: 'last', date: '2030-03-08', startTime: '20:00', endTime: '22:00'),
+        EventRehearsal(id: 'first', date: '2030-03-07', startTime: '10:00', endTime: '12:00'),
+      ],
+      responses: {'member_1': EventResponse(status: 'Yes', timestamp: now)},
+      scheduleResponses: {
+        'first': {'member_1': EventResponse(status: 'Uncertain', timestamp: now)},
+        'last': {'leader_1': EventResponse(status: 'Yes', timestamp: now)},
+      },
+    );
+    final service = MockGigsInfoFirebaseService()
+      ..userId = 'member_1'
+      ..role = 'Member'
+      ..testEventsList = [event];
+
+    for (var load = 0; load < 2; load++) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _mountBandRoom(tester, service, clock: () => now, size: const Size(320, 900));
+      await _dismissReminder(tester);
+      await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+      expect(find.text('Your RSVP is needed'), findsOneWidget);
+      expect(find.textContaining('Event 1 ·'), findsNothing);
+      expect(find.text('Event 2 · Fri, Mar 8, 2030'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+
+    now = deadline;
+    await tester.pump(const Duration(minutes: 15));
+    expect(find.text('”Spring tour”'), findsOneWidget);
+    expect(find.text('Your RSVP is needed'), findsNothing);
+    expect(find.textContaining('Event 2 ·'), findsNothing);
+    expect(find.text('RSVP submitted'), findsNothing);
   });
 
   testWidgets('An open RSVP draft, note and pending save follow the item after a live re-sort',
@@ -994,6 +1093,7 @@ BandEvent _event(
   String createdBy = 'leader_1',
   List<EventRehearsal> rehearsals = const [],
   Map<String, EventResponse> responses = const {},
+  List<String> excludedMemberIds = const [],
   int? rsvpDeadline,
 }) {
   final start = now.add(Duration(days: days));
@@ -1013,6 +1113,7 @@ BandEvent _event(
     rehearsals: rehearsals,
     rsvpDeadline: rsvpDeadline,
     responses: responses,
+    excludedMemberIds: excludedMemberIds,
   );
 }
 

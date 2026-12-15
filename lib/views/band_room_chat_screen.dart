@@ -3332,6 +3332,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
     return ManageEventsScreen(
       initialBandId: bandId,
       embedded: true,
+      clock: widget.clock,
     );
   }
 }

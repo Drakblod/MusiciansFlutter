@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
@@ -11,6 +12,7 @@ import 'event_details_page.dart';
 import 'event_results_page.dart';
 import 'create_event_page.dart';
 import '../utils/date_parser.dart';
+import '../utils/rsvp_deadline_utils.dart';
 import '../utils/band_event_presentation.dart';
 import '../controllers/global_create_event_launcher.dart';
 
@@ -19,11 +21,13 @@ enum EventTabType { newEvents, upcoming, past }
 class ManageEventsScreen extends StatefulWidget {
   final String? initialBandId;
   final bool embedded;
+  final DateTime Function()? clock;
 
   const ManageEventsScreen({
     super.key,
     this.initialBandId,
     this.embedded = false,
+    this.clock,
   });
 
   @override
@@ -46,6 +50,29 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
   String? _observedUid;
   String? _observedBandId;
   int _sessionEpoch = 0;
+  Timer? _rsvpRefresh;
+  DateTime get _now => (widget.clock ?? DateTime.now)();
+
+  // A deadline can pass while Events stays open without a new Firebase snapshot.
+  void _scheduleRsvpRefresh() {
+    if (!widget.embedded) return;
+    _rsvpRefresh?.cancel();
+    final now = _now.millisecondsSinceEpoch;
+    int? next;
+    for (final event in _bandEventsMap.values.expand((events) => events)) {
+      if (!event.requireResponse || event.isLocked) continue;
+      final deadline = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(event);
+      if (deadline != null && deadline > now && (next == null || deadline < next)) {
+        next = deadline;
+      }
+    }
+    if (next != null) {
+      _rsvpRefresh = Timer(Duration(milliseconds: next - now), () {
+        setState(() {});
+        _scheduleRsvpRefresh();
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -80,6 +107,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
     _observedUid = appState.currentUserId;
     _observedBandId = appState.activeBandId;
     _sessionEpoch++;
+    _rsvpRefresh?.cancel();
     for (final sub in _subscriptions) {
       sub.cancel();
     }
@@ -99,6 +127,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
   @override
   void dispose() {
     _observedAppState?.removeListener(_onSessionChanged);
+    _rsvpRefresh?.cancel();
     _tabController.dispose();
     _searchController.dispose();
     for (final sub in _subscriptions) {
@@ -152,6 +181,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
               _bandEventsMap[bandId] = events;
               _isLoading = false;
             });
+            _scheduleRsvpRefresh();
           }
         });
         _subscriptions.add(sub);
@@ -184,7 +214,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
   }
 
   List<MapEntry<String, BandEvent>> _getFilteredEvents({required EventTabType tabType}) {
-    final now = DateTime.now();
+    final now = _now;
     final List<MapEntry<String, BandEvent>> result = [];
 
     for (final bandId in _userBands.keys) {
@@ -404,10 +434,10 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                     labelColor: Colors.white,
                     unselectedLabelColor: AppTheme.textSecondary,
                     labelStyle: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold),
-                    tabs: const [
-                      Tab(text: 'NEW EVENTS (Needs RSVP)'),
-                      Tab(text: 'UPCOMING (Finalized)'),
-                      Tab(text: 'PAST EVENTS'),
+                    tabs: [
+                      Tab(text: widget.embedded ? 'NEW EVENTS' : 'NEW EVENTS (Needs RSVP)'),
+                      const Tab(text: 'UPCOMING (Finalized)'),
+                      const Tab(text: 'PAST EVENTS'),
                     ],
                   ),
                 ],
@@ -610,6 +640,84 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
     );
   }
 
+  Widget _personalRsvp(BandEvent event, String uid) {
+    if (event.excludedMemberIds.contains(uid) || event.id?.isNotEmpty != true) {
+      return const SizedBox.shrink();
+    }
+
+    final schedule = sortedBandEventSchedule(event.rehearsals);
+    final validIds = bandEventRsvpScheduleIds(schedule);
+    final pending = [
+      for (final (index, item) in schedule.indexed)
+        if (validIds.contains(item.id) &&
+            classifyEventResponse(event.scheduleResponses[item.id]?[uid]?.status) ==
+                EventResponseStatus.noAnswer)
+          (index, item),
+    ];
+    final needsReply = schedule.isEmpty
+        ? classifyEventResponse(event.responses[uid]?.status ??
+                event.externalInvitees[uid]?.status) ==
+            EventResponseStatus.noAnswer
+        : pending.isNotEmpty;
+
+    // Never claim completion for a schedule with missing or ambiguous IDs.
+    if (!needsReply && validIds.length != schedule.length) {
+      return const SizedBox.shrink();
+    }
+    if (needsReply &&
+        RsvpDeadlineUtils.hasRsvpDeadlinePassed(
+          event,
+          nowMs: _now.millisecondsSinceEpoch,
+        )) {
+      return const SizedBox.shrink();
+    }
+
+    final color = needsReply ? AppTheme.warning : AppTheme.success;
+    late final dates = DateFormat('EEE, MMM d, yyyy');
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            needsReply ? Icons.pending_actions : Icons.check_circle_outline,
+            size: 16,
+            color: color,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  needsReply ? 'Your RSVP is needed' : 'RSVP submitted',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                // The card already shows the exact date for a single event.
+                if (schedule.length > 1)
+                  for (final (index, item) in pending)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        switch (DateTime.tryParse(item.date.trim())) {
+                          final DateTime day => 'Event ${index + 1} · ${dates.format(day)}',
+                          null => 'Event ${index + 1}',
+                        },
+                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEventCard({
     required BuildContext context,
     required String bandId,
@@ -620,7 +728,9 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
   }) {
     final isRecipientRsvpOverview =
         !isAuthorized && tabType == EventTabType.newEvents;
-    final timeOrDateStr = isRecipientRsvpOverview
+    final showScheduledDate = widget.embedded &&
+        tabType == EventTabType.newEvents && event.rehearsals.isNotEmpty;
+    final timeOrDateStr = isRecipientRsvpOverview || showScheduledDate
         ? formatBandEventRsvpDate(event)
         : formatBandEventDateRange(event);
     final showEventMetadata =
@@ -868,6 +978,9 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                         ],
                       ),
                     ],
+                    if (widget.embedded && tabType == EventTabType.newEvents)
+                      if (appState.currentUserId case final String uid)
+                        _personalRsvp(event, uid),
                   ],
                 ),
               ),
