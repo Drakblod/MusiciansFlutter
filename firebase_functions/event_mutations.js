@@ -48,6 +48,7 @@ function fields(input,previous={}) {
   // Older clients omit payment on edit. Only an explicit null clears it.
   if(Object.hasOwn(input,'payment')){
     out.payment=eventPayment(input.payment);
+    filterText(out.payment?.details);
     if(input.payment!==null && !out.payment)
       throw new HttpsError('invalid-argument','Invalid event payment.');
   }

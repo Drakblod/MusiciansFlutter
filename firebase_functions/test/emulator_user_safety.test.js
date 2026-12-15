@@ -146,6 +146,25 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       await assertSucceeds(rtdb.ref('marketplaceListings/' + listing + '/title').set('Guitar available'));
     });
 
+    it('moderates shared event payment details on create and edit without losing existing terms', async () => {
+      const eventId = 'payment_' + tag;
+      const path = 'Bands/' + band + '/Events/' + eventId;
+      const payment = {amount:1500,currency:'SEK',details:'Includes transport'};
+      const save = fields => clients.alice.call('mutateBandEvent',{
+        action:'save', bandId:band, eventId, event:fields,
+      });
+      const base = {title:'Concert', startDateTime:'2099-12-10T18:00:00Z'};
+      const rejected = {...payment, details:banned};
+      await assert.rejects(save({...base,payment:rejected}),callError('invalid-argument'));
+      assert.equal(await read(path),null);
+      await save({...base,payment});
+      await assert.rejects(save({payment:rejected}),callError('invalid-argument'));
+      await save({title:'Concert updated'});
+      assert.deepEqual(await read(path + '/payment'),payment);
+      await save({payment:null});
+      assert.equal(await read(path + '/payment'),null);
+    });
+
     it('filters RSVP notes without changing valid replies and restricts moderation to the selected performance', async () => {
       const fixtureBand = band + '_rsvp';
       const fixtureEvent = event + '_notes';

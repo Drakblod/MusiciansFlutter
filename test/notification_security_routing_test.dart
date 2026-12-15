@@ -325,6 +325,20 @@ void main() {
     expect(service.eventRead, ('exact-band', 'exact-event', true));
     expect(page.bandId, 'exact-band');
     expect(page.eventId, 'exact-event');
-    expect(find.text('Finalize Event & Lock RSVPs'), findsOneWidget);
+    // The report action can push the finalization button below the fold.
+    final finalize = find.text('Finalize Event & Lock RSVPs');
+    await tester.scrollUntilVisible(
+      finalize,
+      180,
+      scrollable: find.descendant(
+        of: find.byType(EventDetailsPage),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await pumpUiTransitions(tester);
+    expect(finalize, findsOneWidget);
+    await tester.tap(finalize);
+    await pumpUiTransitions(tester);
+    expect(find.text('Finalize Event?'), findsOneWidget);
   });
 }

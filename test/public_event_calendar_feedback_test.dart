@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'support/bounded_ui_pump.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +18,22 @@ import 'package:musicians_flutter/views/public_event_calendar_screen.dart';
 import 'package:musicians_flutter/views/public_event_details_screen.dart';
 import 'package:musicians_flutter/widgets/animated_tap_detector.dart';
 import 'package:musicians_flutter/widgets/event_category_picker_sheet.dart';
+
+class _PosterPicker extends ImagePickerPlatform {
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async {
+    return XFile.fromData(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      ),
+      name: 'poster.png',
+      mimeType: 'image/png',
+    );
+  }
+}
 
 class SpyingFirebaseService extends FirebaseService {
   @override
@@ -660,9 +678,16 @@ void main() {
       expect(find.text('Standing A4 Format'), findsOneWidget);
       expect(find.text('Upload Cover Photo or Poster'), findsOneWidget);
 
-      // Enter an image URL to test A4 Poster Preview and Fit controls
-      final imageField = find.widgetWithText(TextFormField, 'https://example.com/poster.jpg');
-      await tester.enterText(imageField, 'https://example.com/gig_poster.jpg');
+      // Only local uploads go through moderation. Pasted URLs must stay disabled.
+      expect(find.widgetWithText(TextFormField, 'https://example.com/poster.jpg'), findsNothing);
+      final previousPicker = ImagePickerPlatform.instance;
+      addTearDown(() => ImagePickerPlatform.instance = previousPicker);
+      ImagePickerPlatform.instance = _PosterPicker();
+      final upload = find.text('Upload Cover Photo or Poster');
+      await tester.ensureVisible(upload);
+      await tester.tap(upload);
+      await pumpUiTransitions(tester);
+      await tester.tap(find.text('Upload from this device'));
       await pumpUiTransitions(tester);
 
       // Verify A4 Poster Preview indicator and Fit controls are present
@@ -671,8 +696,11 @@ void main() {
       expect(find.text('Contain (Full Image)'), findsOneWidget);
 
       // Toggle fit mode
-      await tester.tap(find.text('Contain (Full Image)'));
+      final contain = find.widgetWithText(ChoiceChip, 'Contain (Full Image)');
+      await tester.ensureVisible(contain);
+      await tester.tap(contain);
       await pumpUiTransitions(tester);
+      expect(tester.widget<ChoiceChip>(contain).selected, isTrue);
     });
   });
 }
