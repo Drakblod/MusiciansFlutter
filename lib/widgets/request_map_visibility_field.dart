@@ -12,6 +12,7 @@ class RequestMapVisibilityField extends StatelessWidget {
     required this.location,
     required this.onChanged,
     this.resolvesOnPublish = false,
+    this.cityOnly = false,
     this.scopeLabel,
   });
 
@@ -19,6 +20,7 @@ class RequestMapVisibilityField extends StatelessWidget {
   final CanonicalLocation? location;
   final ValueChanged<bool>? onChanged;
   final bool resolvesOnPublish;
+  final bool cityOnly;
   final String? scopeLabel;
 
   @override
@@ -26,7 +28,7 @@ class RequestMapVisibilityField extends StatelessWidget {
     final message = switch (location?.precision) {
       LocationPrecision.exact => 'Exact pin available.',
       LocationPrecision.city => 'Approximate city pin available.',
-      null when resolvesOnPublish => null,
+      null when cityOnly || resolvesOnPublish => null,
       null => 'No map position yet. An exact pin needs saved coordinates for '
           'this address. A recognized city can show an approximate pin. '
           'The request can still appear in the list.',

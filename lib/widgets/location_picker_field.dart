@@ -294,6 +294,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
   Widget build(BuildContext context) {
     final hasCoords = _currentLocation != null && _currentLocation!.hasValidCoordinates;
     final canUseMap = !widget.addressTextOnly && widget.showMapConfirmation;
+    final confirmCityOnly = widget.effectiveCityOnly && !widget.showMapConfirmation;
     final knownCity = widget.addressTextOnly
         ? null
         : widget.resolver.resolveKnownCity(widget.controller.text);
@@ -365,9 +366,11 @@ class LocationPickerFieldState extends State<LocationPickerField> {
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        widget.effectiveCityOnly
-                            ? 'City-level location confirmed (${_currentLocation!.latitude!.toStringAsFixed(2)}, ${_currentLocation!.longitude!.toStringAsFixed(2)})'
-                            : 'Map coordinates confirmed (${_currentLocation!.latitude!.toStringAsFixed(4)}, ${_currentLocation!.longitude!.toStringAsFixed(4)})',
+                        confirmCityOnly
+                            ? 'City confirmed · ${_currentLocation!.locationLabel}'
+                            : widget.effectiveCityOnly
+                                ? 'City-level location confirmed (${_currentLocation!.latitude!.toStringAsFixed(2)}, ${_currentLocation!.longitude!.toStringAsFixed(2)})'
+                                : 'Map coordinates confirmed (${_currentLocation!.latitude!.toStringAsFixed(4)}, ${_currentLocation!.longitude!.toStringAsFixed(4)})',
                         style: GoogleFonts.inter(
                           color: AppTheme.success,
                           fontSize: 11,
@@ -443,7 +446,9 @@ class LocationPickerFieldState extends State<LocationPickerField> {
                 Flexible(
                   flex: widget.wrapCitySuggestion ? 1 : 0,
                   child: Text(
-                    'Use approximate ${knownCity.locationLabel} centroid (${knownCity.latitude!.toStringAsFixed(2)}, ${knownCity.longitude!.toStringAsFixed(2)})',
+                    confirmCityOnly
+                        ? 'Confirm city · ${knownCity.locationLabel}'
+                        : 'Use approximate ${knownCity.locationLabel} centroid (${knownCity.latitude!.toStringAsFixed(2)}, ${knownCity.longitude!.toStringAsFixed(2)})',
                     style: GoogleFonts.inter(
                       fontSize: 11,
                       color: AppTheme.secondaryAccent,

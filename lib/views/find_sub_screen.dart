@@ -169,7 +169,12 @@ class FindSubScreen extends StatelessWidget {
     }
     return AuthorizedBandGate(
       requestedBandId: bandId ?? initialRequest?.bandId, staffing: true,
-      builder: (band) => _FindSubForm(eventId: eventId, bandId: band.id, initialRequest: initialRequest),
+      builder: (band) => _FindSubForm(
+        eventId: eventId,
+        bandId: band.id,
+        bandName: band.name,
+        initialRequest: initialRequest,
+      ),
     );
   }
 }
@@ -385,7 +390,10 @@ class _FindSubForm extends StatefulWidget {
   final String? bandId;
   final SubRequest? initialRequest;
 
+  final String? bandName;
+
   const _FindSubForm({
+    required this.bandName,
     this.eventId,
     this.bandId,
     this.initialRequest,
@@ -394,6 +402,8 @@ class _FindSubForm extends StatefulWidget {
   @override
   State<_FindSubForm> createState() => _FindSubScreenState();
 }
+
+enum _FavoritesState { idle, loading, ready, failed }
 
 class _FindSubScreenState extends State<_FindSubForm> {
   final _messageController = TextEditingController();
@@ -433,7 +443,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
   bool _isLoading = true;
 
   BandEvent? _primaryEvent;
-  String? _bandName;
+  String? get _bandName => widget.bandName;
+  _FavoritesState _favoritesState = _FavoritesState.idle;
   int? _activeBandSubCount;
   bool _activeBandCountFailed = false;
   int _activeBandCountGeneration = 0;
@@ -460,7 +471,15 @@ class _FindSubScreenState extends State<_FindSubForm> {
     return title.substring(0, maxLength - 3) + '...';
   }
 
+  void _ensureFavoritesLoaded() {
+    if (_favoritesState == _FavoritesState.idle) {
+      unawaited(_loadFavoritesAndProfiles());
+    }
+  }
+
   Future<void> _loadFavoritesAndProfiles() async {
+    if (_favoritesState == _FavoritesState.loading) return;
+    setState(() => _favoritesState = _FavoritesState.loading);
     final scope = CatalogueScope(context.read<AppState>());
     try {
       final appState = Provider.of<AppState>(context, listen: false);
@@ -468,12 +487,14 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
       final List<UserProfile> loadedFavs = [];
       for (final id in favIds) {
+        if (!mounted || !scope.current) return;
         final profile = await appState.firebaseService.getUserProfileAsync(id);
         if (profile != null) {
           loadedFavs.add(profile);
         }
       }
 
+      if (!mounted || !scope.current) return;
       List<UserProfile> allProfiles = [];
       try {
         allProfiles = await appState.firebaseService.getAllUsersAsync();
@@ -483,11 +504,15 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
       if (mounted && scope.current) {
         setState(() {
+          _favoritesState = _FavoritesState.ready;
           _favorites = loadedFavs;
           _allMusicianProfiles = allProfiles;
         });
       }
     } catch (e) {
+      if (mounted && scope.current) {
+        setState(() => _favoritesState = _FavoritesState.failed);
+      }
       debugPrint('Error loading favorites or profiles: ' + e.toString());
     } finally { scope.dispose(); }
   }
@@ -635,8 +660,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
     setState(() => _isLoading = true);
     final appState = Provider.of<AppState>(context, listen: false);
 
-    await _loadFavoritesAndProfiles();
-    if (!mounted) return;
+    // Existing requests can have preselected recipients. A blank form only
+    // needs profiles when the user opens Favorites List.
+    if (widget.initialRequest != null || (widget.eventId?.isNotEmpty ?? false)) {
+      await _loadFavoritesAndProfiles();
+      if (!mounted) return;
+    }
 
     final effectiveBandId = widget.bandId ?? appState.activeBandId;
     final effectiveEventId = widget.eventId;
@@ -647,14 +676,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
     if (effectiveBandId != null && effectiveBandId.isNotEmpty) {
       unawaited(_refreshActiveBandRequestCount(appState, effectiveBandId));
-      try {
-        final band = await appState.firebaseService.getBandInfoAsync(effectiveBandId);
-        if (band != null) {
-          _bandName = band.name;
-        }
-      } catch (e) {
-        debugPrint('Error loading band info: ' + e.toString());
-      }
     }
 
     if (effectiveBandId != null && effectiveBandId.isNotEmpty && effectiveEventId != null && effectiveEventId.isNotEmpty) {
@@ -808,7 +829,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       : ((memberProf?.userType != null && memberProf!.userType!.isNotEmpty)
                           ? memberProf.userType!
                           : (roleStr.isNotEmpty && roleStr != 'Member' && roleStr != 'Leader' ? roleStr : 'Electric Guitar'));
-                  final matchingFavs = _getFilteredFavoritesForInstrument(instrument);
 
                   final bool isNo = (status == 'NO');
                   slots.add(
@@ -1166,7 +1186,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         const SizedBox(height: 4),
         Text(
           cityOnly
-              ? 'Confirm your city to show an approximate city pin in Map View.'
+              ? 'Show this request in Map View. Confirm your city to show an approximate pin. No street address is shown.'
               : 'Show this request in Map View. If the exact address location is '
                   'unavailable, the pin may show an approximate city location.',
           style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
@@ -1186,6 +1206,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       enabled: enabled,
       location: _draftMapLocation(section, cityOnly: cityOnly),
       resolvesOnPublish: !cityOnly,
+      cityOnly: cityOnly,
       scopeLabel: scopeLabel,
       onChanged: _isSubmitting ? null : (value) {
         if (value && cityOnly && _draftMapLocation(section, cityOnly: true) == null) {
@@ -2039,6 +2060,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       Expanded(
                         child: InkWell(
                           onTap: () {
+                            _ensureFavoritesLoaded();
                             setState(() {
                               if (_newMemberSource != 'favorites') {
                                 _newMemberSource = 'favorites';
@@ -2738,6 +2760,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                 Expanded(
                   child: InkWell(
                     onTap: () {
+                      _ensureFavoritesLoaded();
                       setState(() {
                         if (slot.searchSource != 'favorites') {
                           slot.searchSource = 'favorites';
@@ -3037,6 +3060,15 @@ class _FindSubScreenState extends State<_FindSubForm> {
     required VoidCallback onFavoriteAdded,
   }) {
     final appState = Provider.of<AppState>(context, listen: false);
+    if (_favoritesState == _FavoritesState.loading) {
+      return const Text('Loading favorites…', style: TextStyle(color: AppTheme.textSecondary));
+    }
+    if (_favoritesState == _FavoritesState.failed) {
+      return TextButton(
+        onPressed: _loadFavoritesAndProfiles,
+        child: const Text('Could not load favorites. Retry'),
+      );
+    }
     final displayedFavorites = (filterInstrument != null && filterInstrument.trim().isNotEmpty)
         ? _getFilteredFavoritesForInstrument(filterInstrument)
         : _favorites;
@@ -3664,6 +3696,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   Expanded(
                     child: InkWell(
                       onTap: () {
+                        _ensureFavoritesLoaded();
                         setState(() {
                           if (_otherSource != 'favorites') {
                             _otherSource = 'favorites';

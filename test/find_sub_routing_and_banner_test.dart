@@ -14,6 +14,7 @@ import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/find_sub_screen.dart';
+import 'package:musicians_flutter/utils/sub_request_card_helper.dart';
 
 class MockRoutingFirebaseService extends Fake implements FirebaseService {
   // This routing fixture already declares user_1 as the canonical band_1 Leader.
@@ -31,7 +32,13 @@ class MockRoutingFirebaseService extends Fake implements FirebaseService {
   final List<SubRequest> bandRequests = [];
 
   @override
-  Future<List<SubRequest>> getAllSubRequestsAsync() async => bandRequests;
+  Future<List<SubRequest>> getAllSubRequestsAsync() async {
+    visibleReads++;
+    return bandRequests;
+  }
+
+  int visibleReads = 0;
+  Completer<List<SubRequest>>? pendingOwn;
   final Map<String, String> userBands = {'band_1': 'Rock Band'};
 
   @override
@@ -67,6 +74,7 @@ class MockRoutingFirebaseService extends Fake implements FirebaseService {
 
   @override
   Future<List<SubRequest>> getUserSubRequestsAsync(String userId) async {
+    if (pendingOwn != null) return pendingOwn!.future;
     return subRequests;
   }
 
@@ -159,6 +167,21 @@ void main() {
     expect(find.text('Could not load the saved request status.'), findsOneWidget);
     expect(find.text('Publish Substitute Request'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('Discovery overlaps after authorization and drops stale results on band change', () async {
+    final service = MockRoutingFirebaseService();
+    final pending = service.pendingOwn = Completer<List<SubRequest>>();
+    service.bandRequests.add(SubRequest(id: 'r', bandId: 'band_1', status: 'published'));
+    final scope = await service.authorizeRequestManagement(bandId: 'band_1');
+    var current = true;
+    final result = loadActiveManageRequests(
+      service: service, scope: scope, now: DateTime.now, isCurrent: () => current,
+    );
+    expect(service.visibleReads, 1);
+    current = false;
+    pending.complete([]);
+    expect(await result, isEmpty);
   });
 
   testWidgets('FindSubScreen displays top banner when active sub-requests exist for band', (WidgetTester tester) async {

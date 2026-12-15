@@ -867,17 +867,17 @@ Future<List<RequestManagementAccess>> loadActiveManageRequests({
   bool current() => scope.isValid && isCurrent();
   if (!current()) return [];
   final bandId = scope.bandId;
-  final ownRequests = await service.getUserSubRequestsAsync(scope.userId);
-  if (!current()) return [];
-  final visibleRequests = BandMembershipPolicy.isRealId(bandId)
-      ? await service.getAllSubRequestsAsync()
-      : const <SubRequest>[];
+  // Both discovery feeds are independent once management access is verified.
+  final feeds = await Future.wait([
+    service.getUserSubRequestsAsync(scope.userId),
+    if (BandMembershipPolicy.isRealId(bandId)) service.getAllSubRequestsAsync(),
+  ]);
   if (!current()) return [];
 
   final candidates = filterActiveManageRequests(
     manageRequestCandidates(
-      ownRequests: ownRequests,
-      visibleRequests: visibleRequests,
+      ownRequests: feeds.first,
+      visibleRequests: feeds.length > 1 ? feeds.last : const <SubRequest>[],
       bandId: bandId,
     ),
     now: now(),

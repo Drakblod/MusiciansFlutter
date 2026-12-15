@@ -266,7 +266,11 @@ void main() {
     await tester.pumpWidget(app(state, const FindSubScreen(bandId: 'real')));
     await settle(tester);
     expect(find.text('FIND MUSICIAN/VOCALIST'), findsOneWidget);
-    expect(state.service.formReads, greaterThan(0));
+    expect(state.service.formReads, 0);
+    await tester.ensureVisible(find.text('Favorites List'));
+    await tester.tap(find.text('Favorites List'));
+    await settle(tester);
+    expect(state.service.formReads, 1);
     expect(state.activeBandId, 'real');
   });
   testWidgets('changing a mounted route to a foreign band revalidates before rendering', (tester) async {

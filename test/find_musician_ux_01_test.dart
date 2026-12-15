@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -37,6 +39,10 @@ class _MockFindMusicianService extends Fake implements FirebaseService {
   final List<SubRequest> allSubRequests = [];
   final List<SubRequest> savedBatchRequests = [];
 
+  int bandReads = 0;
+  int favoriteReads = 0;
+  int catalogueReads = 0;
+  Completer<List<String>>? pendingFavorites;
   int publishCalls = 0;
   FirebaseFunctionsException? publishError;
 
@@ -84,11 +90,16 @@ class _MockFindMusicianService extends Fake implements FirebaseService {
 
   @override
   Future<List<UserProfile>> getAllUsersAsync() async {
+    catalogueReads++;
     return userProfiles.values.toList();
   }
 
   @override
-  Future<List<String>> getFavoriteUserIdsAsync() async => favoriteUserIds;
+  Future<List<String>> getFavoriteUserIdsAsync() async {
+    favoriteReads++;
+    if (pendingFavorites != null) return pendingFavorites!.future;
+    return favoriteUserIds;
+  }
 
   @override
   Future<bool> isFavoriteAsync(String targetUserId) async => favoriteUserIds.contains(targetUserId);
@@ -97,7 +108,10 @@ class _MockFindMusicianService extends Fake implements FirebaseService {
   Future<List<BandMember>> getBandMembersAsync(String bandId) async => bandMembers;
 
   @override
-  Future<Band?> getBandInfoAsync(String bandId) async => bandInfo;
+  Future<Band?> getBandInfoAsync(String bandId) async {
+    bandReads++;
+    return bandInfo;
+  }
 
   @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async => allSubRequests;
@@ -214,6 +228,58 @@ void main() {
   });
 
   group('FIND-MUSICIAN-UX-01 Form Hierarchy and Terminology', () {
+    testWidgets('A new request opens after one band read and loads favorites only on demand', (tester) async {
+      final service = appState.mockService;
+      final pending = service.pendingFavorites = Completer<List<String>>();
+      service.userProfiles['guitar'] = UserProfile(
+        userId: 'guitar', displayName: 'Demo Guitar', instruments: ['Electric Guitar'],
+      );
+      await _pumpFindSubScreen(tester, appState);
+      expect(find.text('Test Band'), findsOneWidget);
+      expect(find.text('Request Type'), findsOneWidget);
+      expect(service.bandReads, 1);
+      expect(service.favoriteReads, 0);
+      expect(service.catalogueReads, 0);
+
+      await tester.tap(find.text('Favorites List'));
+      await tester.pump();
+      expect(find.text('Loading favorites…'), findsOneWidget);
+      expect(find.textContaining('No favorites yet'), findsNothing);
+      expect(service.favoriteReads, 1);
+      pending.complete(['guitar']);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Demo Guitar'), findsOneWidget);
+      expect(service.catalogueReads, 1);
+      await tester.tap(find.text('Search All'));
+      await tester.pump();
+      await tester.tap(find.text('Favorites List'));
+      await tester.pump();
+      expect(find.text('Demo Guitar'), findsOneWidget);
+      expect(service.favoriteReads, 1);
+    });
+
+    testWidgets('A failed favorites lookup offers retry without clearing the request', (tester) async {
+      final service = appState.mockService;
+      final pending = service.pendingFavorites = Completer<List<String>>();
+      await _pumpFindSubScreen(tester, appState);
+      final address = find.widgetWithText(TextFormField, 'Address');
+      await tester.enterText(address, 'Testgatan 5, Stockholm');
+      await tester.tap(find.text('Favorites List'));
+      await tester.pump();
+      pending.completeError(StateError('Offline'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('No favorites yet'), findsNothing);
+      service.pendingFavorites = null;
+      await tester.tap(find.text('Could not load favorites. Retry'));
+      await tester.pump();
+      await tester.pump();
+      expect(service.favoriteReads, 2);
+      expect(find.textContaining('No favorites yet'), findsOneWidget);
+      expect(find.text('Testgatan 5, Stockholm'), findsOneWidget);
+    });
+
     testWidgets('1. Request Type renders before Event Type', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 
@@ -463,9 +529,10 @@ void main() {
         'Stockholm, Sweden',
       );
       await tester.pump();
-      await tester.tap(find.textContaining('Use approximate Stockholm centroid'));
+      await tester.tap(find.text('Confirm city · Stockholm'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('City confirmed · Stockholm'), findsOneWidget);
       expect(find.text('Change on Map'), findsNothing);
 
       await tester.tap(find.text('PUBLISH NEW BAND MEMBER SEARCH'));
@@ -513,12 +580,19 @@ void main() {
       final heading = find.text(_mapPinHeading);
       expect(heading, findsOneWidget);
       expect(tester.getTopLeft(heading).dy, greaterThan(tester.getBottomLeft(city).dy));
-      final cityHelp = find.text('Confirm your city to show an approximate city pin in Map View.');
+      final cityHelp = find.text('Show this request in Map View. Confirm your city to show an approximate pin. No street address is shown.');
       expect(cityHelp, findsOneWidget);
       expect(tester.getTopLeft(cityHelp).dy, greaterThan(tester.getBottomLeft(heading).dy));
       expect(tester.getTopLeft(mapSwitch).dy, closeTo(tester.getBottomLeft(cityHelp).dy, 0.1));
       expect(find.text(_addressMapHelp), findsNothing);
 
+      expect(find.textContaining('An exact pin needs'), findsNothing);
+      expect(tester.widget<LocationPickerField>(city).effectiveCityOnly, isTrue);
+      expect(find.text('Address'), findsNothing);
+      await tester.tap(mapSwitch);
+      await tester.pump();
+      expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isFalse);
+      tester.widget<LocationPickerField>(city).controller.text = 'Stockholm, Sweden';
       final locationState = tester.state<LocationPickerFieldState>(city);
       locationState.confirmLocationForTesting(
         const CanonicalLocation(
@@ -532,12 +606,21 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
+      expect(find.text('Approximate city pin available.'), findsOneWidget);
+      await tester.tap(mapSwitch);
+      await tester.pump();
+      expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isTrue);
       await tester.tap(find.text('PUBLISH NEW BAND MEMBER SEARCH'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(appState.mockService.publishCalls, equals(1));
       final published = appState.mockService.savedBatchRequests.first;
+      expect(published.showOnMapView, isTrue);
+      expect(published.locationPrecision, LocationPrecision.city);
+      expect(published.latitude, 59.3);
+      expect(published.longitude, 18.1);
+      expect(published.placeId, isNull);
       expect(published.date, isNull);
       expect(published.startTime, isNull);
       expect(published.endTime, isNull);

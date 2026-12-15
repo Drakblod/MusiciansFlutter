@@ -479,7 +479,7 @@ void main() {
               ...managementFeeds,
             ],
             ...discoveryPaths('a', ['one']),
-            'Bands/one', 'users/a/Favorites', 'users', 'Bands/one',
+            'Bands/one', // The authorized band is reused. Favorites load on demand.
             ...managementAuthorization, // Manage Requests action gate.
             ...managementAuthorization, // Active requests count.
             ...managementFeeds,

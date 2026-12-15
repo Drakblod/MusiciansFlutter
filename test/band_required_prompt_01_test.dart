@@ -491,7 +491,11 @@ void main() {
         expect(find.text('Create a Band'), findsNothing);
       } else {
         expect(find.text('FIND MUSICIAN/VOCALIST'), findsOneWidget);
-        expect(state.service.formReads, greaterThan(0));
+        expect(state.service.formReads, 0);
+        await tester.ensureVisible(find.text('Favorites List'));
+        await tester.tap(find.text('Favorites List'));
+        await guards.settle(tester);
+        expect(state.service.formReads, 1);
       }
       expect(state.service.writes, 0);
     });
