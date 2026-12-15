@@ -209,6 +209,59 @@ void main() {
   });
 
   group('MAP-VIEW-APPLY-01 — Button Visibility & Role-Specific Labels', () {
+    testWidgets('Paid pin follows the map template and switches terms by role', (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = MockMapApplyAppState(MockMapApplyFirebaseService(), userId: 'player');
+      SubRequest slot(String id, String instrument, bool paid) => SubRequest.fromJson({
+        'subRequestId': id,
+        'creatorUserId': 'leader',
+        'bandName': 'Blue Brass',
+        'eventTitle': 'Summer tour',
+        'requestType': 'Substitute',
+        'voicePart': instrument,
+        'eventType': 'Concert',
+        'status': 'published',
+        'date': DateTime.now().add(const Duration(days: 3)).toIso8601String().split('T').first,
+        'startTime': '19:00',
+        'venue': 'Fasching',
+        'location': 'Kungsgatan 63, Stockholm',
+        'isPaid': paid,
+        'payAmountMinor': 150000,
+        'currency': 'SEK',
+        'payDetails': 'Travel included',
+        'description': 'Sound check at 18',
+      }, id);
+      final a = slot('piano', 'Piano', true);
+      final b = slot('bass', 'Bass', false);
+      await tester.pumpWidget(_wrapCard(gig: a, groupedGigs: [a, b], appState: state));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('card_position_chip_piano')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Position'), findsNothing);
+      expect(find.text('Paid'), findsOneWidget);
+      final rows = ['Blue Brass', 'Summer tour', 'Concert', 'Substitute',
+        'Date & Time', 'Fasching\nKungsgatan 63, Stockholm', 'Payment Details',
+        '1,500 SEK · Travel included', 'Description / Details', 'Sound check at 18'];
+      double previous = -1;
+      for (final value in rows) {
+        final row = find.text(value);
+        expect(row, findsOneWidget, reason: value);
+        final y = tester.getTopLeft(row).dy;
+        expect(y, greaterThan(previous), reason: value);
+        previous = y;
+      }
+      await tester.tap(find.byKey(const ValueKey('card_position_chip_bass')));
+      await tester.pumpAndSettle();
+      expect(find.text('Paid'), findsNothing);
+      expect(find.text('Payment Details'), findsNothing);
+      expect(find.textContaining('Travel included'), findsNothing);
+      expect(find.textContaining('1,500'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('1. Eligible musician sees "Apply for this gig" on an open Substitute request card', (tester) async {
       final service = MockMapApplyFirebaseService();
       final appState = MockMapApplyAppState(service, userId: 'musician_user_b');

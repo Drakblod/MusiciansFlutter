@@ -131,6 +131,24 @@ describe('EVENT-PROJECTION-UNIT-TESTS', () => {
     assert.strictEqual(p.email, undefined);
   });
 
+  it('keeps venue and address on the matching part or public calendar item', () => {
+    const now = new Date('2026-10-28T12:00:00Z');
+    const base = {latitude: 59.33, longitude: 18.06, status: 'published',
+      startDateTime: '2026-10-29T10:00:00Z', endDateTime: '2026-10-31T22:00:00Z'};
+    const parts = [
+      {id: 'one', date: '2026-10-29', venue: 'Cafe', location: 'Road 1'},
+      {id: 'two', date: '2026-10-30', venue: 'Theatre', location: 'Road 2'},
+    ];
+    const rows = buildEventProjections('private_band', {...base, rehearsals: parts},
+      'event', 'band', 'Jazz', now);
+    assert.deepStrictEqual(rows.map(({schedulePartId, venue, location}) =>
+      [schedulePartId, venue, location]), [['one', 'Cafe', 'Road 1'], ['two', 'Theatre', 'Road 2']]);
+    const [pub] = buildEventProjections('public_calendar', {...base, venueName: 'Hall',
+      address: 'Street 3'}, 'pub', null, null, now);
+    assert.strictEqual(pub.venue, 'Hall');
+    assert.strictEqual(pub.location, 'Street 3');
+  });
+
   it('6. Multi-part events: part inherits parent coords, never sibling coords; parent container not duplicated', () => {
     const refNow = new Date('2026-10-28T12:00:00Z');
     const multiEvent = {

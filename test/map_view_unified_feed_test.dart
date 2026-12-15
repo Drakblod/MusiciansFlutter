@@ -465,7 +465,7 @@ void main() {
         expect(card.gig.id, request.id);
         expect(card.gig.location, request.location);
         expect(card.groupedGigs, hasLength(1));
-        expect(find.text('Approximate city location'), findsOneWidget);
+        expect(find.text('Approximate Location'), findsOneWidget);
       }
 
       final shared = second.copyWith(latitude: first.latitude);

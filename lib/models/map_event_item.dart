@@ -20,6 +20,7 @@ class MapEventItem {
   final String startDateTime;
   final String endDateTime;
   final String location;
+  final String venue;
   final String? city;
   final double? latitude;
   final double? longitude;
@@ -47,6 +48,7 @@ class MapEventItem {
     this.startDateTime = '',
     this.endDateTime = '',
     this.location = '',
+    this.venue = '',
     this.city,
     this.latitude,
     this.longitude,
@@ -94,6 +96,7 @@ class MapEventItem {
       endTime: json['endTime']?.toString() ?? '',
       startDateTime: json['startDateTime']?.toString() ?? '',
       endDateTime: json['endDateTime']?.toString() ?? '',
+      venue: json['venue']?.toString() ?? '',
       location: json['location']?.toString() ?? '',
       city: json['city']?.toString(),
       latitude: parseCoord(json['latitude'] ?? json['Latitude']),
@@ -124,6 +127,7 @@ class MapEventItem {
       'endTime': endTime,
       'startDateTime': startDateTime,
       'endDateTime': endDateTime,
+      if (venue.isNotEmpty) 'venue': venue,
       'location': location,
       if (city != null) 'city': city,
       if (latitude != null) 'latitude': latitude,
@@ -140,9 +144,12 @@ class MapEventItem {
   /// Converts this projection to a [SubRequest] so existing map rendering,
   /// filtering taxonomy, and markers interact seamlessly without duplication.
   SubRequest toSubRequest() {
-    final displayTitle = (schedulePartTitle != null && schedulePartTitle!.isNotEmpty)
-        ? '$title: $schedulePartTitle'
-        : title;
+    final part = schedulePartTitle?.trim() ?? '';
+    final displayTitle = [
+      if (title.trim().isNotEmpty) title.trim(),
+      if (part.isNotEmpty && part != title.trim() && part != eventType &&
+          part != 'Schedule Part') part,
+    ].join(': ');
 
     final precisionEnum = (locationPrecision.toLowerCase() == 'city')
         ? LocationPrecision.city
@@ -170,6 +177,7 @@ class MapEventItem {
       createdAt: createdAt,
       status: status,
       extraFields: {
+        if (venue.isNotEmpty) 'venue': venue,
         'mapItemId': mapItemId,
         'eventId': eventId,
         'schedulePartId': schedulePartId,

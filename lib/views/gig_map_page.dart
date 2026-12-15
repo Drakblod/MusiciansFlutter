@@ -524,7 +524,7 @@ class _RequestMapState extends State<GigMapPage> {
           if (approximate)
             const Padding(
               padding: EdgeInsets.all(12),
-              child: Text('Approximate city location'),
+              child: Text('Approximate Location', style: TextStyle(fontSize: 11)),
             ),
           Expanded(
             child: GoogleMap(
@@ -3771,13 +3771,13 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
                   // Primary Category Filter Chips Row
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
                           _buildMainFilterChip('Music', _getFilterCount('Music', appState.currentUserProfile), displayLabel: 'Music'),
-                          _buildMainFilterChip('Sub & Member Search', _getFilterCount('Sub & Member Search', appState.currentUserProfile), displayLabel: 'Sub...'),
+                          _buildMainFilterChip('Sub & Member Search', _getFilterCount('Sub & Member Search', appState.currentUserProfile), displayLabel: 'Subs/Members'),
                           _buildMainFilterChip('This Week', _getFilterCount('This Week', appState.currentUserProfile), displayLabel: 'This week'),
                         ],
                       ),
@@ -4652,7 +4652,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   Widget _buildMainFilterChip(String label, int count, {String? displayLabel}) {
     final isSelected = _selectedMainCategory == label;
     return Padding(
-      padding: const EdgeInsets.only(right: 6.0),
+      padding: const EdgeInsets.only(right: 4.0),
       child: GestureDetector(
         onTap: () {
           if (widget.showDemoData) {
@@ -4681,11 +4681,11 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
         },
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
           decoration: BoxDecoration(
             color: isSelected
-                ? AppTheme.primaryAccent.withOpacity(0.9)
-                : AppTheme.cardBackground.withOpacity(0.85),
+                ? AppTheme.primaryAccent
+                : AppTheme.cardBackground,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: isSelected ? AppTheme.primaryAccent : const Color(0xFF2E2A4E),
@@ -4696,9 +4696,13 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                displayLabel ?? label,
+                label == 'Sub & Member Search' && MediaQuery.sizeOf(context).width < 380
+                    ? 'Subs/\nMembers'
+                    : displayLabel ?? label,
+                semanticsLabel: displayLabel ?? label,
+                textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
-                  color: isSelected ? Colors.white : AppTheme.textSecondary,
+                  color: isSelected ? Colors.white : Colors.white70,
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
                 ),
@@ -4769,8 +4773,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
             color: isSelected
-                ? color.withOpacity(0.25)
-                : const Color(0xFF0F0C20).withOpacity(0.85),
+                ? Color.alphaBlend(color.withOpacity(0.25), AppTheme.cardBackground)
+                : const Color(0xFF0F0C20),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: isSelected ? color : const Color(0xFF2E2A4E),

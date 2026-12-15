@@ -58,7 +58,7 @@ class _EventScheduleItemModel {
 class EventDetailsPage extends StatefulWidget {
   final String bandId;
   final String eventId;
-  final BandEvent initialEvent;
+  final BandEvent? initialEvent;
   final bool? isFromNewEvents;
   final DateTime Function()? clock;
   final String? notificationNotice;
@@ -67,7 +67,7 @@ class EventDetailsPage extends StatefulWidget {
     super.key,
     required this.bandId,
     required this.eventId,
-    required this.initialEvent,
+    this.initialEvent,
     this.isFromNewEvents,
     this.clock,
     this.notificationNotice,

@@ -45,22 +45,16 @@ class MapPinDetails {
 MapPinDetails resolveMapPinDetails(SubRequest gig, {List<SubRequest>? groupedGigs}) {
   final id = gig.canonicalTargetId ?? '';
 
-  // 1. Band Name / Title: For event projections, prefer eventTitle, then bandName, then 'Event'
   final isEventProj = gig.extraFields['isEventProjection'] == true;
-  String resolvedBandName = '';
-  if (isEventProj && gig.eventTitle != null && gig.eventTitle!.trim().isNotEmpty) {
-    resolvedBandName = gig.eventTitle!.trim();
-  } else {
-    resolvedBandName = gig.bandName?.trim() ?? '';
-    if (resolvedBandName.isEmpty) {
-      resolvedBandName = gig.extraFields['bandName']?.toString().trim() ??
-          gig.extraFields['BandName']?.toString().trim() ??
-          '';
-    }
-    if (resolvedBandName.isEmpty) {
-      resolvedBandName = isEventProj ? 'Event' : 'Band';
-    }
-  }
+  final resolvedBandName = [
+    gig.bandName,
+    gig.extraFields['bandName'],
+    gig.extraFields['BandName'],
+    if (isEventProj) gig.extraFields['organizerName'],
+    if (isEventProj) gig.eventTitle,
+  ].whereType<String>().map((v) => v.trim()).firstWhere(
+    (v) => v.isNotEmpty, orElse: () => isEventProj ? 'Event' : 'Band',
+  );
 
   // 2. Genres / Band Types: Prefer canonical genre in extraFields, then style, fallback to null
   String? resolvedGenre = gig.extraFields['genre']?.toString().trim() ??
@@ -70,13 +64,6 @@ MapPinDetails resolveMapPinDetails(SubRequest gig, {List<SubRequest>? groupedGig
   if (resolvedGenre != null && resolvedGenre.isEmpty) {
     resolvedGenre = null;
   }
-  if (isEventProj && (resolvedGenre == null || resolvedGenre.isEmpty)) {
-    final org = gig.bandName?.trim() ?? gig.extraFields['organizerName']?.toString().trim();
-    if (org != null && org.isNotEmpty && org != resolvedBandName) {
-      resolvedGenre = org;
-    }
-  }
-
   // 3. Type resolution and display mapping
   final eventType = MapEventTypeHelper.getEventType(gig);
   final typeColor = MapEventTypeHelper.getColor(eventType);
@@ -121,25 +108,14 @@ MapPinDetails resolveMapPinDetails(SubRequest gig, {List<SubRequest>? groupedGig
     dateTimeDisplay = null;
   }
 
-  // 6. Description / Details: Prefer canonical description.
-  // Use legacy fallback (role/eventTitle/details) ONLY if canonical description is empty.
-  // Never concatenate them.
-  String? resolvedDescription = gig.description?.trim();
-  if (resolvedDescription == null || resolvedDescription.isEmpty) {
-    final legacyText = gig.extraFields['details']?.toString().trim() ??
-        gig.eventTitle?.trim() ??
-        gig.role?.trim();
-    if (legacyText != null &&
-        legacyText.isNotEmpty &&
-        legacyText.toLowerCase() != typeDisplayLabel.toLowerCase() &&
-        legacyText.toLowerCase() != 'substitute' &&
-        legacyText.toLowerCase() != 'new member') {
-      resolvedDescription = legacyText;
-    }
-  }
-  if (resolvedDescription != null && resolvedDescription.isEmpty) {
-    resolvedDescription = null;
-  }
+  // Some older audio pins used role or title for the track description.
+  final legacyTrack = eventType == MapEventType.recordedMusic || gig.isMapOnlyPin;
+  final resolvedDescription = [
+    gig.description,
+    gig.extraFields['details'],
+    if (legacyTrack && !isEventProj) gig.eventTitle,
+    if (legacyTrack && !isEventProj) gig.role,
+  ].whereType<String>().map((v) => v.trim()).where((v) => v.isNotEmpty).firstOrNull;
 
   // 7. Audio Track Info (Title + Info)
   String? audioTrackTitle = gig.audioSnippetTitle?.trim() ??
@@ -176,37 +152,33 @@ MapPinDetails resolveMapPinDetails(SubRequest gig, {List<SubRequest>? groupedGig
           audioUrl.startsWith('/') ||
           audioUrl.contains('.'));
 
-  final List<String> positionsNeeded = [];
-  if (groupedGigs != null && groupedGigs.isNotEmpty) {
-    final seen = <String>{};
-    for (final m in groupedGigs) {
-      final part = (m.voicePart != null && m.voicePart!.trim().isNotEmpty)
-          ? m.voicePart!.trim()
-          : (m.role ?? m.requestType ?? 'Musician');
-      if (seen.add(part.toLowerCase())) {
-        positionsNeeded.add(part);
-      }
+  final positionsNeeded = <String>[];
+  final seen = <String>{};
+  for (final item in groupedGigs?.isNotEmpty == true ? groupedGigs! : [gig]) {
+    final part = [item.voicePart, item.role].whereType<String>().map((v) => v.trim())
+        .where((v) => v.isNotEmpty && !const {
+          'substitute', 'new member', 'newmember', 'other', 'sub', 'map_pin',
+        }.contains(v.toLowerCase())).firstOrNull;
+    if (!isEventProj && part != null && seen.add(part.toLowerCase())) {
+      positionsNeeded.add(part);
     }
-  } else if (gig.voicePart != null && gig.voicePart!.trim().isNotEmpty) {
-    positionsNeeded.add(gig.voicePart!.trim());
   }
 
-  String? resolvedLocationDisplay;
-  if (gig.isNewMember) {
-    final rawLoc = gig.location ?? gig.venue ?? '';
-    final city = gig.city ?? LocationService.extractCityLabel(rawLoc);
-    resolvedLocationDisplay = city.isNotEmpty ? city : 'Stockholm';
-  } else {
-    final rawLoc = gig.location ?? gig.venue;
-    if (rawLoc != null && rawLoc.trim().isNotEmpty) {
-      resolvedLocationDisplay = rawLoc.trim();
-    }
-  }
+  final location = gig.location?.trim() ?? '';
+  final city = gig.city?.trim() ?? '';
+  final venue = gig.venue?.trim() ?? '';
+  final address = gig.isNewMember
+      ? (city.isNotEmpty ? city : LocationService.extractCityLabel(location))
+      : (location.isNotEmpty && location != venue ? location : city);
+  final resolvedLocationDisplay = [
+    if (!gig.isNewMember && venue.isNotEmpty) venue,
+    if (address.isNotEmpty && address != venue) address,
+  ].join('\n');
 
   return MapPinDetails(
     id: id,
     bandName: resolvedBandName,
-    locationDisplay: resolvedLocationDisplay,
+    locationDisplay: resolvedLocationDisplay.isEmpty ? null : resolvedLocationDisplay,
     genre: resolvedGenre,
     typeDisplayLabel: typeDisplayLabel,
     typeColor: typeColor,
@@ -283,6 +255,25 @@ String? _resolvePostedDate(SubRequest gig, MapEventType eventType, String rawTyp
 }
 
 String? _formatPinDateTime(SubRequest gig) {
+  // Calendar projections store ISO instants. Schedule rows already contain
+  // local wall-clock times, so use those unchanged whenever available.
+  if (gig.extraFields['isEventProjection'] == true &&
+      (gig.startTime?.trim().isEmpty ?? true)) {
+    DateTime? instant(String key) {
+      final value = gig.extraFields[key]?.toString() ?? '';
+      return value.contains('T') ? DateTime.tryParse(value)?.toLocal() : null;
+    }
+    final start = instant('startDateTime');
+    final end = instant('endDateTime');
+    if (start != null) {
+      String time(DateTime d) => _formatTime(d.toIso8601String().split('T').last);
+      final from = '${_formatDate(start)} · ${time(start)}';
+      if (end == null || !end.isAfter(start)) return from;
+      final until = DateUtils.isSameDay(start, end)
+          ? time(end) : '${_formatDate(end)} · ${time(end)}';
+      return '$from – $until';
+    }
+  }
   // If formattedTimeRange or explicit DateLabel is provided
   if (gig.formattedTimeRange != null && gig.formattedTimeRange!.trim().isNotEmpty) {
     if (gig.date != null && gig.date!.trim().isNotEmpty) {

@@ -225,7 +225,7 @@ void main() {
 
       // Verify all 3 primary category tabs are rendered
       expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'MUSIC' || w.data == 'Music')), findsOneWidget);
-      expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'SUB & MEMBER SEARCH' || w.data == 'Sub...')), findsOneWidget);
+      expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'SUB & MEMBER SEARCH' || w.data == 'Subs/Members')), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'THIS WEEK' || w.data == 'This week')), findsOneWidget);
       expect(find.text('Upload Map View Pin / Audio'), findsOneWidget);
     });
@@ -278,7 +278,7 @@ void main() {
       expect(enabled('Sessions'), isFalse);
 
       // Tap 'SUB & MEMBER SEARCH' tab
-      final subTab = find.byWidgetPredicate((w) => w is Text && (w.data == 'SUB & MEMBER SEARCH' || w.data == 'Sub...'));
+      final subTab = find.byWidgetPredicate((w) => w is Text && (w.data == 'SUB & MEMBER SEARCH' || w.data == 'Subs/Members'));
       await tester.tap(subTab);
       await tester.pump(const Duration(milliseconds: 300));
 

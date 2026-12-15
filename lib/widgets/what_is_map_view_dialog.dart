@@ -53,7 +53,7 @@ void showWhatIsMapViewDialog(BuildContext context, {String? description}) {
               '• Crosshair / Centre: Move notes / pins towards the centre of the screen (telescopic sight) to hear different bands and preview attached audio, band info, gig promo, etc.\n'
               '• Audio Snippets: Target any note / pin with the crosshair or tap to preview attached recordings, band demos, and gig promos.\n'
               '• City Jumpers: Tap quick city buttons (Stockholm, Göteborg, Malmö, etc.) to immediately fly across Sweden.\n'
-              '• Filters: Filter by Music, Sub..., or "This week".\n',
+              '• Filters: Filter by Music, Subs/Members, or "This week".\n',
               style: GoogleFonts.inter(color: Colors.white70, fontSize: 13, height: 1.4),
             ),
             Text(

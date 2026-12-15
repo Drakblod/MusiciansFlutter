@@ -270,6 +270,7 @@ function buildEventProjections(source, eventData, eventId, bandId = null, bandNa
         endTime: String(part.endTime || ''),
         startDateTime: part.date && part.startTime ? `${part.date}T${part.startTime}` : (eventData.startDateTime || ''),
         endDateTime: part.date && part.endTime ? `${part.date}T${part.endTime}` : (eventData.endDateTime || ''),
+        ...(typeof part.venue === 'string' && part.venue.trim() ? {venue: part.venue.trim()} : {}),
         location: displayLocation,
         city: displayCity,
         latitude: Number(partLat),
@@ -299,6 +300,7 @@ function buildEventProjections(source, eventData, eventId, bandId = null, bandNa
   }
 
   const mapItemId = buildMapItemId(source, bandId, eventId, null);
+  const venue = source === 'public_calendar' ? eventData.venueName : eventData.venue;
   const displayLocation = (eventData.address || eventData.location || eventData.venueName || '').toString().trim();
   const displayCity = (eventData.city || '').toString().trim();
 
@@ -319,6 +321,7 @@ function buildEventProjections(source, eventData, eventId, bandId = null, bandNa
       endTime: eventData.endTime ? String(eventData.endTime) : '',
       startDateTime: String(eventData.startDateTime || ''),
       endDateTime: String(eventData.endDateTime || ''),
+      ...(typeof venue === 'string' && venue.trim() ? {venue: venue.trim()} : {}),
       location: displayLocation,
       city: displayCity,
       latitude: Number(lat),

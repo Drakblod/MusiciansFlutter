@@ -448,7 +448,7 @@ void main() {
 
       // Verify title and location rendered
       expect(find.text('Compact Jazz Show'), findsOneWidget);
-      expect(find.text('Approximate city location'), findsOneWidget);
+      expect(find.text('Approximate Location'), findsOneWidget);
       // Verify "View Public Event" action button
       expect(find.text('View Public Event'), findsOneWidget);
       // Verify no RSVP / attendance controls are leaked in the map card
@@ -506,10 +506,17 @@ void main() {
 
       // Verify title and band name rendered
       expect(find.text('Full Band Tour Rehearsal'), findsOneWidget);
-      expect(find.text('Approximate city location'), findsNothing);
-      expect(find.text('· The Northern Lights'), findsOneWidget);
+      expect(find.text('Approximate Location'), findsNothing);
+      expect(find.text('The Northern Lights'), findsOneWidget);
       // Verify "View Event Details" button
       expect(find.text('View Event Details'), findsOneWidget);
+      await tester.tap(find.text('View Event Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Event Details'), findsOneWidget);
+      expect(find.text('The Northern Lights'), findsOneWidget);
+      expect(find.text('Full Band Tour Rehearsal'), findsOneWidget);
+      expect(find.text('Open in Band Room'), findsOneWidget);
+      expect(find.textContaining('RSVP'), findsNothing);
       // Verify no private RSVP edit controls leaked in the map card
       expect(find.text('Attending'), findsNothing);
       expect(find.text('Declined'), findsNothing);

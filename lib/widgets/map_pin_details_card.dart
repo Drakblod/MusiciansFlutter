@@ -10,10 +10,9 @@ import '../utils/map_view_unified_feed_helper.dart';
 import '../utils/map_event_activity_helper.dart';
 import 'audio_snippet_player.dart';
 import '../views/event_details_page.dart';
-import '../views/public_event_details_screen.dart';
+import '../utils/sub_request_card_helper.dart' show formatSubRequestPaymentAmount;
+import 'open_event_address_button.dart';
 import '../views/sub_request_responses_screen.dart';
-import '../models/public_calendar_event.dart';
-import '../models/band_event.dart';
 
 /// Card widget displaying the details of a focused or selected Map View pin.
 /// Strictly follows the approved 6-item information order and labels, plus
@@ -21,6 +20,7 @@ import '../models/band_event.dart';
 class MapPinDetailsCard extends StatefulWidget {
   final SubRequest gig;
   final bool addressLocated;
+  final bool expandedEvent;
   final List<SubRequest>? groupedGigs;
   final AppState appState;
   final VoidCallback? onClose;
@@ -35,6 +35,7 @@ class MapPinDetailsCard extends StatefulWidget {
     super.key,
     required this.gig,
     this.addressLocated = false,
+    this.expandedEvent = false,
     this.groupedGigs,
     required this.appState,
     this.onClose,
@@ -656,7 +657,6 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
 
   @override
   Widget build(BuildContext context) {
-    final details = resolveMapPinDetails(widget.gig, groupedGigs: widget.groupedGigs);
     final currentUserId = widget.appState.currentUserId;
     final isEventProjection = widget.gig.extraFields['isEventProjection'] == true;
 
@@ -697,6 +697,43 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
         !isCreatorOrBandAdmin &&
         (hasAppliedToAllOpenSlots ||
             (hasAnyAppliedOnCard && unappliedOpenSlots.isEmpty));
+
+    // Grouped positions may have different pay and terms. Never display the
+    // first position's conditions as if they applied to every instrument.
+    final selected = openEligibleSlots
+        .where((s) => _slotIdOf(s) == _selectedSlotId)
+        .firstOrNull;
+    final slot = selected ?? (openEligibleSlots.length == 1 ? openEligibleSlots.single : widget.gig);
+    final details = resolveMapPinDetails(slot, groupedGigs: widget.groupedGigs);
+    final eventName = slot.eventTitle?.trim() ?? '';
+    final eventType = slot.resolvedEventType?.trim() ?? '';
+    final showRequest = isStaffingCard && (slot.isNewMember ||
+        const {'substitute', 'sub', 'subs', 'other'}.contains(slot.requestType?.trim().toLowerCase()) ||
+        slot.voicePart?.trim().isNotEmpty == true);
+    final requestLabel = slot.isNewMember ? 'New Member' :
+        (slot.requestType?.trim().toLowerCase() == 'other' ? 'Other' : 'Substitute');
+    final displayType = switch (eventType.toLowerCase()) {
+      'subs' || 'substitute' || 'newmember' || 'new_member' || 'paid' => '',
+      'livegig' || 'live_gig' => 'Live/Gig',
+      'opensession' || 'open_session' => 'Session',
+      'workshopcourse' || 'workshop_course' => 'Workshop/Course',
+      _ => eventType,
+    };
+    final paymentSlots = !showRequest ? <SubRequest>[] :
+        selected != null ? [selected] :
+        openEligibleSlots.isNotEmpty ? openEligibleSlots : allCandidateSlots;
+    final paid = paymentSlots.where((s) => s.isPaid).toList();
+    final terms = <String>[];
+    for (final item in paid) {
+      final amount = formatSubRequestPaymentAmount(item);
+      final note = item.payDetails?.trim() ?? '';
+      final value = [if (amount != null) amount, if (note.isNotEmpty) note].join(' · ');
+      if (paymentSlots.length > 1) {
+        terms.add('${_positionLabelForSlot(item)} · ${value.isEmpty ? "Paid" : value}');
+      } else if (value.isNotEmpty) {
+        terms.add(value);
+      }
+    }
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -741,7 +778,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                             style: GoogleFonts.outfit(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                              color: const Color(0xFF92C9FF),
                               decoration: TextDecoration.underline,
                               decorationColor: Colors.white38,
                               height: 1.25,
@@ -754,7 +791,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                           style: GoogleFonts.outfit(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: const Color(0xFF92C9FF),
                             height: 1.25,
                           ),
                         ),
@@ -789,147 +826,112 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 5),
 
-            // 2. Type badge (category / type display without redundant "Type" text label) & optional Posted date
+            if ((isEventProjection || showRequest) &&
+                eventName.isNotEmpty && eventName != details.bandName &&
+                eventName != displayType) ...[
+              Text(eventName, style: GoogleFonts.outfit(
+                fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white)),
+              const SizedBox(height: 5),
+            ],
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 10,
               runSpacing: 4,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: details.typeColor.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: details.typeColor.withOpacity(0.6), width: 1.0),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(details.typeIcon, color: details.typeColor, size: 12),
-                      const SizedBox(width: 4),
-                      Text(
-                        details.typeDisplayLabel,
-                        style: GoogleFonts.inter(
-                          color: details.typeColor,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (details.postedDateDisplay != null)
+                if (!showRequest || displayType.isNotEmpty)
                   Text(
-                    details.postedDateDisplay!,
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      color: Colors.white60,
-                      fontWeight: FontWeight.w500,
-                    ),
+                    (isEventProjection || showRequest) && displayType.isNotEmpty
+                        ? displayType : details.typeDisplayLabel,
+                    style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.bold,
+                        color: isStaffingCard ? Colors.white : Color.lerp(details.typeColor, Colors.white, 0.4)),
                   ),
+                if (paid.isNotEmpty && paid.length == paymentSlots.length)
+                  Text('Paid', style: GoogleFonts.inter(fontSize: 13,
+                      color: AppTheme.success, fontWeight: FontWeight.bold)),
+                if (details.postedDateDisplay != null && (!showRequest || displayType.isNotEmpty))
+                  Text(details.postedDateDisplay!, style: GoogleFonts.inter(
+                      fontSize: 11.5, color: Colors.white60)),
               ],
             ),
-
-            // Positions Needed (interactive selection when multiple open staffing positions exist)
-            if (isStaffingCard && !isCreatorOrBandAdmin && openEligibleSlots.length > 1) ...[
-              const SizedBox(height: 8),
+            if (showRequest) ...[
+              const SizedBox(height: 4),
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  Text(
-                    'Positions Needed (${openEligibleSlots.length}):',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white60,
-                    ),
-                  ),
-                  ...openEligibleSlots.map((slot) {
-                    final sId = _slotIdOf(slot);
-                    final isSlotApplied = _isSlotApplied(sId);
-                    final isSelected = _selectedSlotId == sId;
-                    final posLabel = _positionLabelForSlot(slot);
+                  Text(requestLabel, style: GoogleFonts.inter(fontSize: 13,
+                      color: details.typeColor, fontWeight: FontWeight.bold)),
+                  if (displayType.isEmpty && details.postedDateDisplay != null)
+                    Text(details.postedDateDisplay!, style: GoogleFonts.inter(
+                      fontSize: 11.5, color: Colors.white60)),
+                  if (!isCreatorOrBandAdmin && openEligibleSlots.length > 1)
+                    ...openEligibleSlots.map((slot) {
+                      final sId = _slotIdOf(slot);
+                      final isSlotApplied = _isSlotApplied(sId);
+                      final isSelected = _selectedSlotId == sId;
+                      final posLabel = _positionLabelForSlot(slot);
 
-                    return GestureDetector(
-                      key: ValueKey('card_position_chip_$sId'),
-                      onTap: (isSlotApplied || _isSubmitting)
-                          ? null
-                          : () {
-                              setState(() {
-                                _selectedSlotId = isSelected ? null : sId;
-                                _applicationError = null;
-                              });
-                            },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                        decoration: BoxDecoration(
-                          color: isSlotApplied
-                              ? AppTheme.success.withOpacity(0.22)
-                              : (isSelected
-                                  ? details.typeColor.withOpacity(0.38)
-                                  : details.typeColor.withOpacity(0.15)),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
+                      return GestureDetector(
+                        key: ValueKey('card_position_chip_$sId'),
+                        onTap: (isSlotApplied || _isSubmitting)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _selectedSlotId = isSelected ? null : sId;
+                                  _applicationError = null;
+                                });
+                              },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                          decoration: BoxDecoration(
                             color: isSlotApplied
-                                ? AppTheme.success.withOpacity(0.75)
+                                ? AppTheme.success.withOpacity(0.22)
                                 : (isSelected
-                                    ? Colors.white
-                                    : details.typeColor.withOpacity(0.5)),
-                            width: isSelected ? 1.4 : 1.0,
+                                    ? details.typeColor.withOpacity(0.38)
+                                    : details.typeColor.withOpacity(0.15)),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: isSlotApplied
+                                  ? AppTheme.success.withOpacity(0.75)
+                                  : (isSelected
+                                      ? Colors.white
+                                      : details.typeColor.withOpacity(0.5)),
+                              width: isSelected ? 1.4 : 1.0,
+                            ),
+                          ),
+                          child: Text(
+                            isSlotApplied ? '✓ $posLabel' : posLabel,
+                            style: GoogleFonts.inter(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: isSlotApplied ? AppTheme.success : Colors.white,
+                            ),
                           ),
                         ),
+                      );
+                    })
+                  else
+                    ...details.positionsNeeded.map(
+                      (pos) => Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: details.typeColor.withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: details.typeColor.withOpacity(0.5), width: 1),
+                        ),
                         child: Text(
-                          isSlotApplied ? '✓ $posLabel' : posLabel,
+                          pos,
                           style: GoogleFonts.inter(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: isSlotApplied ? AppTheme.success : Colors.white,
+                            color: Colors.white,
                           ),
                         ),
                       ),
-                    );
-                  }),
-                ],
-              ),
-            ] else if (details.positionsNeeded.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    details.positionsNeeded.length > 1
-                        ? 'Positions Needed (${details.positionsNeeded.length}):'
-                        : 'Position Needed:',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white60,
                     ),
-                  ),
-                  ...details.positionsNeeded.map(
-                    (pos) => Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        color: details.typeColor.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: details.typeColor.withOpacity(0.5), width: 1),
-                      ),
-                      child: Text(
-                        pos,
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ],
@@ -972,12 +974,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                   Expanded(
                     child: Text(
                       details.locationDisplay!,
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        color: Colors.white70,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 14, color: Colors.white, height: 1.4),
                     ),
                   ),
                 ],
@@ -986,7 +983,19 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
 
             if ((isEventProjection || _isGenuineStaffingItem(widget.gig)) &&
                 !widget.addressLocated && widget.gig.locationPrecision == LocationPrecision.city)
-              const Text('Approximate city location'),
+              const Padding(
+                padding: EdgeInsets.only(left: 18, top: 2),
+                child: Text('Approximate Location',
+                    style: TextStyle(fontSize: 11, color: Colors.white60)),
+              ),
+
+            if (terms.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('Payment Details', style: GoogleFonts.inter(
+                  fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white60)),
+              for (final term in terms)
+                Text(term, style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
+            ],
 
             // 4. Description / Details (visible label: "Description / Details", appears only once, cleanly omitted if empty)
             if (details.description != null) ...[
@@ -1010,8 +1019,8 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                       color: Colors.white.withOpacity(0.85),
                       height: 1.35,
                     ),
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: widget.expandedEvent ? null : 4,
+                    overflow: widget.expandedEvent ? TextOverflow.visible : TextOverflow.ellipsis,
                   ),
                 ],
               ),
@@ -1210,60 +1219,42 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
               ],
             ],
 
-            // 8. Event projection navigation action
-            if (isEventProjection) ...[
+            // Map details are a read-only view of this particular performance.
+            // Only explicit navigation to Band Room enters its normal RSVP flow.
+            if (isEventProjection && widget.expandedEvent) ...[
+              if (slot.location?.trim().isNotEmpty == true && slot.location != slot.venue)
+                OpenEventAddressButton(address: slot.location!, city: slot.city ?? ''),
+              if (slot.extraFields['eventSource'] != 'public_calendar' &&
+                  slot.bandId?.isNotEmpty == true && slot.eventId?.isNotEmpty == true)
+                TextButton.icon(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => EventDetailsPage(
+                      bandId: slot.bandId!, eventId: slot.eventId!),
+                  )),
+                  icon: const Icon(Icons.event),
+                  label: const Text('Open in Band Room'),
+                ),
+            ] else if (isEventProjection) ...[
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   onPressed: () {
-                    final source = widget.gig.extraFields['eventSource']?.toString();
-                    if (source == 'public_calendar') {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PublicEventDetailsScreen(
-                            event: PublicCalendarEvent(
-                              id: widget.gig.eventId ?? widget.gig.id ?? '',
-                              title: widget.gig.eventTitle ?? widget.gig.eventTitle ?? '',
-                              shortDescription: '',
-                              description: widget.gig.description ?? '',
-                              eventType: PublicEventType.liveGig,
-                              organizerName: widget.gig.bandName ?? '',
-                              venueName: widget.gig.location ?? '',
-                              city: widget.gig.city ?? '',
-                              address: '',
-                              startDateTime: DateTime.tryParse(widget.gig.extraFields['startDateTime']?.toString() ?? '') ?? DateTime.now(),
-                              endDateTime: DateTime.tryParse(widget.gig.extraFields['endDateTime']?.toString() ?? '') ?? DateTime.now(),
-                            ),
-                          ),
-                        ),
-                      );
-                    } else if (widget.gig.bandId != null && widget.gig.eventId != null) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => EventDetailsPage(
-                            bandId: widget.gig.bandId!,
-                            eventId: widget.gig.eventId!,
-                            initialEvent: BandEvent(
-                              id: widget.gig.eventId!,
-                              title: widget.gig.eventTitle ?? widget.gig.eventTitle ?? '',
-                              description: widget.gig.description ?? '',
-                              eventType: widget.gig.requestType ?? 'Event',
-                              location: widget.gig.location ?? '',
-                              startDateTime: widget.gig.extraFields['startDateTime']?.toString() ?? '',
-                              endDateTime: widget.gig.extraFields['endDateTime']?.toString() ?? '',
-                              additionalNotes: '',
-                              createdBy: widget.gig.creatorUserId ?? '',
-                              createdAt: widget.gig.createdAt ?? 0,
-                              updatedAt: widget.gig.createdAt ?? 0,
-                              requireResponse: true,
-                            ),
-                          ),
-                        ),
-                      );
-                    }
+                    final card = MapPinDetailsCard(
+                      gig: widget.gig,
+                      appState: widget.appState,
+                      addressLocated: widget.addressLocated,
+                      expandedEvent: true,
+                      onOpenBandProfile: widget.onOpenBandProfile,
+                    );
+                    Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                        backgroundColor: AppTheme.backgroundStart,
+                        appBar: AppBar(title: const Text('Event Details')),
+                        body: SafeArea(child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(16), child: card)),
+                      ),
+                    ));
                   },
                   icon: const Icon(Icons.event_available_rounded, size: 16, color: Colors.white),
                   label: Text(

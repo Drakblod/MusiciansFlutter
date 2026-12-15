@@ -73,14 +73,14 @@ void main() {
     expect(map.initialCameraPosition.target, point);
     expect(map.markers.single.markerId.value, 'request-id');
     expect(map.markers.single.position, point);
-    expect(find.text('Approximate city location'), findsNothing);
+    expect(find.text('Approximate Location'), findsNothing);
     expect(find.text('Upload Map View Pin / Audio'), findsNothing);
   });
 
   testWidgets('a city-only request is centered on an approximate location', (tester) async {
     await openMap(tester, SubRequest(id: 'city', location: 'Ljusdal, Sweden'));
     final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
-    expect(find.text('Approximate city location'), findsOneWidget);
+    expect(find.text('Approximate Location'), findsOneWidget);
     expect(map.initialCameraPosition.target, const LatLng(61.8286, 16.0958));
     expect(map.initialCameraPosition.zoom, lessThan(13));
     expect(map.markers.single.markerId.value, 'city');

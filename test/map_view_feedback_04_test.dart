@@ -229,7 +229,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text('Music'), findsOneWidget);
-      expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'Sub...' || w.data == 'Sub & Member Search')), findsOneWidget);
+      expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'Subs/Members' || w.data == 'Sub & Member Search')), findsOneWidget);
       expect(find.text('This week'), findsOneWidget);
 
       final helpBtn = find.byKey(const ValueKey('map_help_button'));
