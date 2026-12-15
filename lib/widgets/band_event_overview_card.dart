@@ -122,7 +122,7 @@ class BandEventOverviewCard extends StatelessWidget {
           if (venueAddress != null) ...[
             const SizedBox(height: 6),
             Text(
-              '$bandEventVenueAddressLabel: $venueAddress',
+              venueAddress,
               style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
             ),
           ],
@@ -187,8 +187,14 @@ class FinalizedBandEventFields extends StatelessWidget {
   });
 
   factory FinalizedBandEventFields.forEvent(BandEvent event) {
-    // The editor mirrors the earliest occurrence for older clients. Keep any
-    // independently stored main-event details without repeating those copies.
+    // A previous summary can match a later part after the schedule is reordered.
+    // Only treat it as a complete copy when all three fields match the same part.
+    if (event.rehearsals.any((part) =>
+        event.venue.trim() == part.venue.trim() &&
+        event.location.trim() == part.location.trim() &&
+        event.description.trim() == part.description.trim())) {
+      return const FinalizedBandEventFields(venue: '', address: '', description: '');
+    }
     final first = firstScheduledBandEvent(event.rehearsals);
     String eventWideValue(String value, String? occurrenceValue) =>
         value.trim() == occurrenceValue?.trim() ? '' : value;
@@ -207,22 +213,22 @@ class FinalizedBandEventFields extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fields = [
-      ('Venue', venue.trim()),
-      ('Address', address.trim()),
-      ('Description / Details', description.trim()),
+      if (formatBandEventVenueAddress(venue, address) case final String place)
+        place,
+      if (description.trim().isNotEmpty)
+        'Description / Details: ${description.trim()}',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final (label, value) in fields)
-          if (value.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                '$label: $value',
-                style: GoogleFonts.inter(fontSize: 13, color: Colors.white70),
-              ),
+        for (final value in fields)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              value,
+              style: GoogleFonts.inter(fontSize: 13, color: Colors.white70),
             ),
+          ),
       ],
     );
   }

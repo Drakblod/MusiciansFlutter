@@ -1543,7 +1543,7 @@ void main() {
       // Displays both occurrence event names in their respective position sections
       expect(find.text('Tour Stop Oslo'), findsOneWidget);
       expect(find.text('Tour Stop Stockholm'), findsOneWidget);
-      expect(find.text('Event name'), findsNWidgets(2));
+      expect(find.text('Event name'), findsNothing);
     });
 
     // 51. Older requests without PayDetails load safely and display cleanly.

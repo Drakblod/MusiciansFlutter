@@ -312,7 +312,7 @@ void main() {
     await _tapBandRoom(tester, find.widgetWithText(Tab, 'Chat'));
     await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
     await _tapBandRoom(tester, find.text('Event Details'));
-    expect(find.text('Unanswered'), findsOneWidget);
+    expect(find.text('RSVP needed'), findsOneWidget);
     await _tapBandRoom(tester, find.text('YES'));
     await _tapBandRoom(tester, find.text('Save RSVP'));
     final event = service.testEventsList.single;
@@ -517,6 +517,7 @@ void main() {
       final nextDay = DateTime(day.year, day.month, day.day + 2);
       final secondDay = differentDays ? nextDay : day;
       final secondIsEarlier = itemCount > 1 && !differentDays;
+      final firstId = secondIsEarlier ? 'second-set' : 'first-set';
       final mainStart = itemCount == 0 ? day : day.subtract(const Duration(days: 1));
       final mainEnd = itemCount == 0 ? day : nextDay;
       final iso = DateFormat('yyyy-MM-dd');
@@ -594,15 +595,17 @@ void main() {
       expect(find.text('First set description'), findsNothing);
       expect(find.text('Second set description'), findsNothing);
       expect(find.text('Gig'), findsNothing);
+      expect(find.textContaining('Venue / Address:'), findsNothing);
       if (itemCount == 0) {
-        expect(find.text('Venue / Address: Main venue address'), findsOneWidget);
+        expect(find.text('Main venue address'), findsOneWidget);
       } else if (itemCount == 1) {
-        expect(find.text('Venue / Address: Cedar Hall · Cedar Road 12'), findsOneWidget);
+        expect(find.text('Cedar Hall · Cedar Road 12'), findsOneWidget);
       }
       if (itemCount > 1) {
         expect(find.text('Rock Band'), findsWidgets);
         expect(find.text('Concert'), findsNothing);
-        expect(find.textContaining('Venue / Address:'), findsNothing);
+        expect(find.textContaining('Cedar Road 12'), findsNothing);
+        expect(find.textContaining('Park Road 34'), findsNothing);
         expect(find.textContaining(RegExp(r'00:00|19:00|17:00')), findsNothing);
       }
 
@@ -631,16 +634,17 @@ void main() {
           (fixture.rehearsals.first, day, null),
           if (itemCount > 1) (fixture.rehearsals.last, secondDay, 'Concert'),
         ]) {
-          final card = find.ancestor(
-            of: find.text(item.title),
-            matching: find.byType(InkWell),
-          ).first;
+          final card = find.byKey(ValueKey(item.id));
+          final number = item.id == firstId ? 1 : 2;
+          expect(find.descendant(
+            of: card, matching: find.text('EVENT $number · ${item.title}'),
+          ), findsOneWidget);
           final dateLabel = DateFormat('EEEE, MMMM d, yyyy').format(date);
           var previous = tester.getTopLeft(band).dy;
           for (final label in [
             if (typeLabel != null) typeLabel,
             '$dateLabel • ${item.startTime} - ${item.endTime}',
-            'Venue / Address: ${item.venue} · ${item.location}',
+            '${item.venue} · ${item.location}',
             'Description / Details',
             item.description,
           ]) {
@@ -677,9 +681,8 @@ void main() {
       if (itemCount == 0) {
         expect(saved.responses['member_1']?.status, 'Yes');
       } else {
-        final answeredId = secondIsEarlier ? 'second-set' : 'first-set';
         final otherId = secondIsEarlier ? 'first-set' : 'second-set';
-        expect(saved.scheduleResponses[answeredId]?['member_1']?.status, 'Yes');
+        expect(saved.scheduleResponses[firstId]?['member_1']?.status, 'Yes');
         expect(saved.scheduleResponses[otherId], isNull);
         expect(saved.responses['member_1'], isNull);
       }
@@ -690,10 +693,7 @@ void main() {
       final reopened = tester.widget<EventDetailsPage>(find.byType(EventDetailsPage));
       expect(reopened.eventId, 'recipient-event');
       if (itemCount > 0) {
-        final item = find.ancestor(
-          of: find.text(secondIsEarlier ? 'Second set' : 'Evening set'),
-          matching: find.byType(InkWell),
-        ).first;
+        final item = find.byKey(ValueKey(firstId));
         expect(find.descendant(of: item, matching: find.text('YES')), findsOneWidget);
         expect(find.descendant(
           of: item,
@@ -746,6 +746,7 @@ void main() {
     expect(find.textContaining('Venue / Address:'), findsNothing);
     expect(tester.widget<Text>(find.text(description)).maxLines, isNull);
     expect(find.text('Unanswered'), findsNothing);
+    expect(find.text('RSVP needed'), findsNothing);
     expect(find.text('Save RSVP'), findsNothing);
   });
 
@@ -806,14 +807,14 @@ void main() {
     expect(tester.getTopLeft(earlierCard).dy, lessThan(tester.getTopLeft(laterCard).dy));
     expect(find.descendant(of: earlierCard, matching: find.textContaining('Birch Lane 4')), findsOneWidget);
     expect(find.descendant(of: laterCard, matching: find.textContaining('Cedar Road 12')), findsOneWidget);
-    expect(find.text('Unanswered'), findsNWidgets(2));
+    expect(find.text('RSVP needed'), findsNWidgets(2));
     await _tapBandRoom(tester, find.text('YES'));
     await _tapBandRoom(tester, find.text('Save RSVP'));
     await reopenRoom();
     await openReminderSchedule();
 
     expect(find.descendant(of: earlierCard, matching: find.text('YES')), findsOneWidget);
-    expect(find.descendant(of: laterCard, matching: find.text('Unanswered')), findsOneWidget);
+    expect(find.descendant(of: laterCard, matching: find.text('RSVP needed')), findsOneWidget);
     expect(service.testEventsList.single.scheduleResponses['later'], isNull);
     await _tapBandRoom(tester, find.descendant(of: laterCard, matching: find.text('NO')));
     await _tapBandRoom(tester, find.text('Save RSVP'));

@@ -1064,10 +1064,8 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                           if (group.eventCount > 1 && firstInOccurrence) ...[
                             Text('Event #${occurrences.indexOf(occurrenceKey) + 1}',
                               style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                            if (req.eventTitle?.trim().isNotEmpty == true) ...[
-                              Text('Event name', style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 12)),
+                            if (req.eventTitle?.trim().isNotEmpty == true)
                               Text(req.eventTitle!.trim(), style: GoogleFonts.inter(color: Colors.white, fontSize: 14)),
-                            ],
                             if (formatFindGigsDateTime(
                               req,
                               showSavedEventDetails: showSavedEventDetails,

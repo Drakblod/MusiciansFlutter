@@ -805,29 +805,33 @@ void main() {
         );
         expect(find.text('Tuesday, December 8, 2026 • 19:00 - 21:00'), findsOneWidget);
         expect(summaryText('Description / Details'), findsNothing);
-        expect(find.text('Venue / Address: Winter venue · Winter address'),
+        expect(find.textContaining('Venue / Address:'), findsNothing);
+        expect(find.text('Winter venue · Winter address'),
             count == 1 ? findsNWidgets(2) : findsOneWidget);
         final firstCard = find.byKey(const ValueKey('first'));
         final secondCard = find.byKey(const ValueKey('second'));
-        expect(find.text('First set description'), findsOneWidget);
-        expect(find.descendant(of: firstCard, matching: find.text('First set description')), findsOneWidget);
-        expect(find.text('Second set description'), count > 1 ? findsOneWidget : findsNothing);
+        final firstDescription = event.isLocked
+            ? 'Description / Details: First set description'
+            : 'First set description';
+        expect(find.text(firstDescription), findsOneWidget);
+        expect(find.descendant(of: firstCard, matching: find.text(firstDescription)), findsOneWidget);
+        expect(find.textContaining('Second set description'), count > 1 ? findsOneWidget : findsNothing);
         if (count > 1) {
           expect(find.descendant(of: summary, matching: find.byType(Text)), findsNWidgets(3));
           expect(find.text('Finalized'), findsOneWidget);
           expect(find.text('EVENT $secondNumber · CONCERT · "Second set"'), findsOneWidget);
-          expect(find.descendant(of: secondCard, matching: find.text('Second set description')), findsOneWidget);
+          expect(find.descendant(of: secondCard, matching: find.text('Description / Details: Second set description')), findsOneWidget);
           expect(tester.getTopLeft(firstCard).dy, secondFirst
               ? greaterThan(tester.getTopLeft(secondCard).dy)
               : lessThan(tester.getTopLeft(secondCard).dy));
-          expect(find.text('Venue / Address: Second address'), findsOneWidget);
+          expect(find.text('Second address'), findsOneWidget);
           expect(find.text(
             secondDate == '2026-12-08'
                 ? 'Tuesday, December 8, 2026 • 17:00 - 18:30'
                 : 'Thursday, December 10, 2026 • 17:00 - 18:30',
           ), findsOneWidget);
         } else {
-          expect(summaryText('Venue / Address: Winter venue · Winter address'), findsOneWidget);
+          expect(summaryText('Winter venue · Winter address'), findsOneWidget);
         }
 
         await tester.tap(find.text('YES (1)'));
@@ -892,8 +896,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await pumpUiTransitions(tester);
-      expect(find.text('Description / Details'), findsOneWidget);
-      expect(find.text('Complete festival details and soundcheck guidelines.'), findsOneWidget);
+      expect(find.text('Park'), findsOneWidget);
+      expect(find.text('Description / Details: Complete festival details and soundcheck guidelines.'), findsOneWidget);
 
       // Case B: Empty description is omitted without losing the event or results.
       final eventNoDesc = BandEvent(
@@ -929,7 +933,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await pumpUiTransitions(tester);
-      expect(find.text('Description / Details'), findsNothing);
+      expect(find.textContaining('Description / Details'), findsNothing);
       expect(find.text('No event description provided.'), findsNothing);
       expect(find.text('”Festival Deluxe No Desc”'), findsOneWidget);
       expect(find.text('ATTENDANCE RESPONSES'), findsOneWidget);

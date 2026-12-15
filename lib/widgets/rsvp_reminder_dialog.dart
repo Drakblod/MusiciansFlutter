@@ -461,7 +461,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
 
           if (venueAddress != null) ...[
             Text(
-              '$bandEventVenueAddressLabel: $venueAddress',
+              venueAddress,
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(fontSize: 13, color: Colors.black54),
             ),
@@ -939,7 +939,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          '$bandEventVenueAddressLabel: $venueAddress',
+                          venueAddress,
                           style: GoogleFonts.inter(
                             fontSize: 11,
                             color: Colors.black54,

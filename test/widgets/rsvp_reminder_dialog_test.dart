@@ -189,9 +189,13 @@ void main() {
           expect(find.text(expected), findsOneWidget);
           expect(find.text('Summer Festival Gig'), findsOneWidget);
           expect(find.text('Main festival stage performance'), findsNothing);
+          expect(find.textContaining('Venue / Address:'), findsNothing);
           if (schedule.length > 1) {
             expect(find.text('Demo Band'), findsOneWidget);
-            expect(find.textContaining('Venue / Address:'), findsNothing);
+            expect(find.textContaining('Hall Street 12'), findsNothing);
+            expect(find.textContaining('Other Street 34'), findsNothing);
+            expect(find.textContaining('Rehearsal Studio'), findsNothing);
+            expect(find.text('Description / Details'), findsNothing);
             expect(find.byWidgetPredicate((widget) {
               if (widget is! Text || widget.data == null) return false;
               final label = widget.data!;
@@ -202,7 +206,7 @@ void main() {
             final place = schedule.isEmpty
                 ? 'Stockholm Stage'
                 : 'Concert Hall · Hall Street 12';
-            expect(find.text('Venue / Address: $place'), findsOneWidget);
+            expect(find.text(place), findsOneWidget);
           }
         }
 
@@ -253,7 +257,7 @@ void main() {
         mockFirebase: MockRsvpFirebaseService(),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('Venue / Address: Rehearsal Studio'), findsOneWidget);
+      expect(find.text('Rehearsal Studio'), findsOneWidget);
       expect(find.text('December 8, 2026, 17:30–18:30'), findsOneWidget);
     });
 

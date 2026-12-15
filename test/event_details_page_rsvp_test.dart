@@ -382,7 +382,7 @@ void main() {
         find.text('”Summer Tour Kickoff”'),
         find.text('Event Type: Concert'),
         find.textContaining('Date & Time:'),
-        find.text('Venue / Address: Central Arena · Arena Road 12'),
+        find.text('Central Arena · Arena Road 12'),
         find.text('Description / Details'),
         find.text('Important rehearsal before summer gig.'),
       ];
@@ -632,8 +632,7 @@ void main() {
                 expect(find.descendant(of: card, matching: find.textContaining(RegExp(r'^EVENT \d+$'))), findsNothing);
               }
               for (final value in [
-                'Venue: ${item.venue}',
-                'Address: ${item.location}',
+                '${item.venue} · ${item.location}',
                 'Description / Details: ${item.description}',
               ]) {
                 expect(find.descendant(of: card, matching: find.text(value)), findsOneWidget);
@@ -650,8 +649,7 @@ void main() {
               return;
             }
             if (isMultiDate) {
-              expect(find.text('Venue: Festival Grounds'), findsOneWidget);
-              expect(find.text('Address: Festival Avenue 1'), findsOneWidget);
+              expect(find.text('Festival Grounds · Festival Avenue 1'), findsOneWidget);
               expect(find.text('Description / Details: Information for the whole festival'), findsOneWidget);
               expectOccurrence(second, first);
             }

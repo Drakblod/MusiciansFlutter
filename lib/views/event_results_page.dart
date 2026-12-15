@@ -821,7 +821,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
                   if (!event.isLocked && venueAddress != null) ...[
                     const SizedBox(height: 4),
                     Text(
-                      '$bandEventVenueAddressLabel: $venueAddress',
+                      venueAddress,
                       style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],

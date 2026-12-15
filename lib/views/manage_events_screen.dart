@@ -833,9 +833,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              isRecipientRsvpOverview
-                                  ? '$bandEventVenueAddressLabel: $location'
-                                  : location,
+                              location,
                               style: GoogleFonts.inter(
                                 fontSize: 12,
                                 color: AppTheme.textSecondary,

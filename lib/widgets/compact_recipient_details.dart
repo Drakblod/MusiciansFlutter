@@ -33,6 +33,7 @@ class CompactSubstituteDetails extends StatelessWidget {
                 : null,
         dateTime: formatFindGigsDateTime(request, showSavedEventDetails: true),
         venueAddress: formatBandEventVenueAddress(venue, location ?? ''),
+        showVenueAddressLabel: true,
         addressAction: allowsStreet && location != null
             ? OpenEventAddressButton.forLocation(address: request.location)
             : null,
@@ -53,6 +54,7 @@ class CompactRecipientDetails extends StatelessWidget {
     this.paymentStatus,
     this.dateTime,
     this.venueAddress,
+    this.showVenueAddressLabel = false,
     this.addressAction,
     this.payment,
     this.paymentDetails,
@@ -65,6 +67,7 @@ class CompactRecipientDetails extends StatelessWidget {
   final String? paymentStatus;
   final String? dateTime;
   final String? venueAddress;
+  final bool showVenueAddressLabel;
   final Widget? addressAction;
   final String? payment;
   final String? paymentDetails;
@@ -104,7 +107,10 @@ class CompactRecipientDetails extends StatelessWidget {
       if (_line(dateTime) case final String value)
         Text(value, style: detailStyle),
       if (_line(venueAddress) case final String value) ...[
-        Text('$bandEventVenueAddressLabel: $value', style: detailStyle),
+        Text(
+          showVenueAddressLabel ? '$bandEventVenueAddressLabel: $value' : value,
+          style: detailStyle,
+        ),
         if (addressAction != null) addressAction!,
       ],
       if (amount != null || terms != null)
