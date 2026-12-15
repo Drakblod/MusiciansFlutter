@@ -466,6 +466,17 @@ class __AuthorizedSubRequestResponsesScreenState extends State<_AuthorizedSubReq
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Review applications, select substitutes and contact potential band members.',
+                  style: GoogleFonts.inter(
+                    color: AppTheme.textSecondary,
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+              ),
               TabBar(
                 controller: _tabController,
                 indicatorColor: AppTheme.primaryAccent,

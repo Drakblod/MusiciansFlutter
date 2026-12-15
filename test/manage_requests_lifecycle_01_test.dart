@@ -874,6 +874,14 @@ void main() {
           request(id: 'a very long future position instrument description'),
         ];
       await mount(tester, service);
+      final hint = find.text(
+        'Review applications, select substitutes and contact potential band members.',
+      );
+      expect(hint, findsOneWidget);
+      expect(tester.getTopLeft(hint).dy,
+          greaterThan(tester.getBottomLeft(find.text('Manage Requests')).dy));
+      expect(tester.getBottomLeft(hint).dy,
+          lessThan(tester.getTopLeft(find.byType(TabBar)).dy));
       expect(find.text('View Responses (3)'), findsOneWidget);
       expectVisibleTabLabels(tester, ['Subs (1)', 'Member (0)']);
       expect(tester.takeException(), isNull);
