@@ -172,7 +172,7 @@ void main() {
     );
     await selectBlues(tester, find.text('Select Genres & Tags'));
     await _addCustomGenre(tester, find.text('Edit Genres (1)'), original);
-    await _tap(tester, find.byType(Switch));
+    await _tap(tester, find.byType(Switch).last);
     await _tap(tester, find.text('Publish Event'));
 
     final created = await readSavedEvent();

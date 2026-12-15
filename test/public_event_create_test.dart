@@ -267,7 +267,7 @@ void main() {
       expect(find.text('Please fill in all required fields.'), findsOneWidget);
     });
 
-    testWidgets('Long location suggestion fits and can be selected at 430 px',
+    testWidgets('Map visibility replaces the duplicate location field at 430 px',
         (tester) async {
       tester.view.physicalSize = const Size(430, 900);
       tester.view.devicePixelRatio = 1;
@@ -284,39 +284,35 @@ void main() {
       );
       await pumpUiTransitions(tester);
 
-      final picker = find.byType(LocationPickerField);
-      final location =
-          find.descendant(of: picker, matching: find.byType(TextFormField));
-      await tester.ensureVisible(location);
+      expect(find.byType(LocationPickerField), findsNothing);
+      expect(find.text('Street Address (Optional)'), findsNothing);
+      expect(find.text('Map View Pin Location'), findsOneWidget);
+      final address = find.widgetWithText(TextFormField, 'e.g. Strandvägen 12, Stockholm');
+      await tester.ensureVisible(address);
       await tester.enterText(
-        location,
-        'Kulturkvarterets stora konsertsal, Gamla Rådstugugatan 42, Norrköping',
+        address,
+        'Gamla Rådstugugatan 42, Norrköping',
       );
-      // The city suggestion is resolved during the location field's next build.
-      final admission = find.byType(Switch);
-      await tester.ensureVisible(admission);
-      await tester.tap(admission);
       await pumpUiTransitions(tester);
-
-      final suggestion = find.textContaining('Use approximate Norrköping centroid');
+      final toggle = find.widgetWithText(SwitchListTile, 'Show in Map View');
+      await tester.ensureVisible(toggle);
+      await pumpUiTransitions(tester);
       expect(tester.takeException(), isNull);
-      expect(suggestion, findsOneWidget);
-      await tester.ensureVisible(suggestion);
+      expect(toggle.hitTestable(), findsOneWidget);
+      expect(tester.getRect(toggle).right, lessThanOrEqualTo(430));
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      expect(find.text('Approximate city pin available.'), findsOneWidget);
+      await tester.tap(toggle);
       await pumpUiTransitions(tester);
-      final suggestionRect = tester.getRect(suggestion);
-      final pickerRect = tester.getRect(picker);
-      expect(suggestionRect.left, greaterThanOrEqualTo(pickerRect.left));
-      expect(suggestionRect.right, lessThanOrEqualTo(pickerRect.right));
-      expect(suggestion.hitTestable(), findsOneWidget);
-      await tester.tap(suggestion);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect(find.text('Set map pin'), findsNothing);
+      await tester.enterText(address, 'Strandvägen 12, Stockholm');
       await pumpUiTransitions(tester);
-
-      expect(suggestion, findsNothing);
-      expect(find.byTooltip('Coordinates confirmed'), findsOneWidget);
-      final confirmed = tester.state<LocationPickerFieldState>(picker).currentLocation;
-      expect(confirmed?.locationLabel, 'Norrköping');
-      expect(confirmed?.precision, LocationPrecision.city);
-      expect(confirmed?.status, LocationResolutionStatus.resolved);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      await tester.tap(toggle);
+      await pumpUiTransitions(tester);
+      expect(find.text('Set map pin'), findsOneWidget);
+      expect(find.byType(GoogleMap), findsNothing);
     });
 
     testWidgets('A full street address sets a pin on Publish without a venue or separate city', (tester) async {
@@ -382,8 +378,11 @@ void main() {
       }
       final address = find.widgetWithText(TextFormField, 'e.g. Strandvägen 12, Stockholm');
       Future<void> tapVisible(Finder finder) async {
+        // A new address can change the height of the map section.
+        await pumpUiTransitions(tester);
         await tester.ensureVisible(finder);
         await pumpUiTransitions(tester);
+        expect(finder.hitTestable(), findsOneWidget);
         await tester.tap(finder);
         await pumpUiTransitions(tester);
       }
@@ -439,6 +438,26 @@ void main() {
       expect(relocated.latitude, 59.3642);
       expect(relocated.longitude, 18.1310);
       expect(relocated.locationPrecision, 'city');
+
+      final toggle = find.widgetWithText(SwitchListTile, 'Show in Map View');
+      await open(relocated);
+      await tapVisible(toggle);
+      await tapVisible(find.text('Save Changes'));
+      final hidden = await readSaved();
+      expect(hidden.latitude, isNull);
+      expect(hidden.longitude, isNull);
+      expect(hidden.address, relocated.address);
+      expect(hidden.city, relocated.city);
+      expect(hidden.locationStatus, 'unresolved');
+
+      await open(hidden);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      await tapVisible(toggle);
+      await tapVisible(find.text('Save Changes'));
+      final restored = await readSaved();
+      expect(restored.latitude, relocated.latitude);
+      expect(restored.longitude, relocated.longitude);
+      expect(restored.locationPrecision, 'city');
     });
 
     testWidgets('Fills in form and successfully creates event', (tester) async {
@@ -485,7 +504,7 @@ void main() {
       await selectBlues(tester, find.text('Select Genres & Tags'));
 
       // Toggle Free Admission
-      final switchFinder = find.byType(Switch);
+      final switchFinder = find.byType(Switch).last;
       await tester.ensureVisible(switchFinder);
       await pumpUiTransitions(tester);
       await tester.tap(switchFinder);

@@ -9,7 +9,6 @@ import 'package:provider/provider.dart';
 import '../models/public_calendar_event.dart';
 import '../models/canonical_location.dart';
 import '../services/location_service.dart';
-import '../widgets/location_picker_field.dart';
 import '../widgets/request_map_visibility_field.dart';
 import '../config/feature_toggles.dart';
 import '../utils/event_address_map.dart';
@@ -44,7 +43,6 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   final TextEditingController _venueController = TextEditingController();
   final TextEditingController _cityController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
-  final TextEditingController _locationController = TextEditingController();
   CanonicalLocation? _canonicalLocation;
   final TextEditingController _priceController = TextEditingController();
   final TextEditingController _shortDescController = TextEditingController();
@@ -60,7 +58,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   bool _isFree = false;
   List<String> _selectedGenres = [];
   bool _isSaving = false;
-  bool _removeMapPin = false;
+  bool _showOnMap = true;
   String _lastAddressKey = '';
 
   final ImagePicker _picker = ImagePicker();
@@ -82,16 +80,28 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     if (_lastAddressKey == key) return;
     _lastAddressKey = key;
     _canonicalLocation = null;
-    _removeMapPin = false;
   });
 
   Future<void> _selectAddressPin(String address) async {
     final pin = await showRequestMapPinPicker(context, address);
     if (!mounted || pin == null || _addressMapQuery != address) return;
-    setState(() {
-      _canonicalLocation = pin;
-      _removeMapPin = false;
-    });
+    setState(() => _canonicalLocation = pin);
+  }
+
+  CanonicalLocation? get _eventPin {
+    if (!_showOnMap) return null;
+    if (_canonicalLocation?.hasValidCoordinates == true) return _canonicalLocation;
+    final original = widget.eventToEdit;
+    if (original != null &&
+        _lastAddressKey == _addressKey(original.address, original.city)) {
+      final saved = CanonicalLocation.fromJson(original.toJson());
+      if (saved.hasValidCoordinates) return saved;
+    }
+    if (!FeatureToggles.enableMapView) return null;
+    return LocationService.resolveEventCity(
+      _addressController.text,
+      city: _cityController.text,
+    );
   }
 
   String? get _addressMapQuery => eventAddressMapUri(
@@ -109,17 +119,8 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       _cityController.text = e.city;
       _addressController.text = e.address;
       _lastAddressKey = _addressKey(e.address, e.city);
-      _locationController.text = e.address.isNotEmpty ? '${e.venueName}, ${e.address}, ${e.city}' : (e.venueName.isNotEmpty ? '${e.venueName}, ${e.city}' : e.city);
-      if (e.latitude != null && e.longitude != null) {
-        _canonicalLocation = CanonicalLocation(
-          locationLabel: _locationController.text,
-          latitude: e.latitude!,
-          longitude: e.longitude!,
-          precision: (e.locationPrecision == 'city') ? LocationPrecision.city : LocationPrecision.exact,
-          placeId: e.placeId,
-          status: LocationResolutionStatus.resolved,
-        );
-      }
+      // A previously removed pin stays off until explicitly re-enabled.
+      _showOnMap = e.locationStatus != LocationResolutionStatus.unresolved.name;
       if (e.priceAmount != null && !e.isFree) {
         _priceController.text = e.priceAmount! % 1 == 0
             ? e.priceAmount!.toInt().toString()
@@ -153,7 +154,6 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     _venueController.dispose();
     _cityController.dispose();
     _addressController.dispose();
-    _locationController.dispose();
     _priceController.dispose();
     _shortDescController.dispose();
     _descController.dispose();
@@ -409,19 +409,9 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       final city = _cityController.text.trim();
       final addressChanged = original == null ||
           _addressKey(original.address, original.city) != _addressKey(address, city);
-      final originalPin = original != null && !addressChanged && !_removeMapPin
-          ? CanonicalLocation.fromJson(original.toJson()) : null;
-      final savedPin = _canonicalLocation?.hasValidCoordinates == true
-          ? _canonicalLocation
-          : originalPin?.hasValidCoordinates == true ? originalPin : null;
-      final autoPin = FeatureToggles.enableMapView && !_removeMapPin &&
-          savedPin == null &&
-          (addressChanged || original?.locationStatus != LocationResolutionStatus.unresolved.name) &&
-          (address.isNotEmpty || city.isNotEmpty);
-      final pin = savedPin ??
-          (autoPin ? LocationService.resolveEventCity(address, city: city) : null);
-      final missingPin = autoPin && pin == null;
-      const noPin = ' No map pin was added. Check the address or set the pin manually.';
+      final pin = _eventPin;
+      final missingPin = FeatureToggles.enableMapView && _showOnMap && pin == null;
+      const noPin = ' No map pin was added. Check the address or city.';
 
       double? price;
       if (!_isFree && _priceController.text.trim().isNotEmpty) {
@@ -456,7 +446,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       }
       if (original != null) {
         final clearCoordinates = pin == null &&
-            (_removeMapPin || addressChanged || _canonicalLocation != null);
+            (!_showOnMap || addressChanged || _canonicalLocation != null);
         final originalStart = original.startDateTime;
         final dayShift = DateTime.utc(_selectedDate.year, _selectedDate.month, _selectedDate.day)
             .difference(DateTime.utc(originalStart.year, originalStart.month, originalStart.day))
@@ -485,7 +475,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           placeId: pin?.placeId,
           clearPlaceId: pin != null && pin.placeId == null,
           locationStatus: pin?.status.name ??
-              (_removeMapPin ? LocationResolutionStatus.unresolved.name : null),
+              (!_showOnMap ? LocationResolutionStatus.unresolved.name : null),
         );
 
         await repo.updateEvent(updatedEvent);
@@ -537,7 +527,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           locationPrecision: pin?.precision.name ?? 'exact',
           placeId: pin?.placeId,
           locationStatus: pin?.status.name ??
-              (_removeMapPin ? LocationResolutionStatus.unresolved.name : null),
+              (!_showOnMap ? LocationResolutionStatus.unresolved.name : null),
         );
 
         await repo.createEvent(newEvent);
@@ -731,52 +721,14 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                     const SizedBox(height: 16),
                     _buildInputField(
                       controller: _addressController,
-                      label: 'Street Address (Optional)',
+                      label: 'Address',
                       hint: 'e.g. Strandvägen 12, Stockholm',
                       readOnly: _isSaving,
                       onChanged: _addressChanged,
                     ),
                     if (_hasStreetAddress)
                       OpenEventAddressButton(address: _addressController.text, city: _cityController.text),
-                    if (_addressMapQuery case final String address
-                        when FeatureToggles.enableMapView)
-                      Wrap(children: [
-                        TextButton(
-                          onPressed: _isSaving ? null : () => _selectAddressPin(address),
-                          child: Text(_canonicalLocation?.hasValidCoordinates == true
-                              ? 'Change map pin' : 'Set map pin'),
-                        ),
-                        if (_canonicalLocation?.hasValidCoordinates == true)
-                          TextButton(
-                            onPressed: _isSaving ? null : () => setState(() {
-                              _canonicalLocation = null;
-                              _removeMapPin = true;
-                            }),
-                            child: const Text('Remove map pin'),
-                          ),
-                      ]),
-                    if (FeatureToggles.enableMapView &&
-                        _hasStreetAddress && _canonicalLocation?.hasValidCoordinates != true &&
-                        !_removeMapPin)
-                      Text(
-                        'A recognized city can place an approximate map pin.',
-                        style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
-                      ),
-                    const SizedBox(height: 16),
-                    if (!_hasStreetAddress) LocationPickerField(
-                      controller: _locationController,
-                      wrapCitySuggestion: true,
-                      initialLocation: _canonicalLocation,
-                      onLocationChanged: (loc) {
-                        setState(() {
-                          _canonicalLocation = loc;
-                          if (loc?.locationLabel != null && loc!.locationLabel.isNotEmpty && _cityController.text.trim().isEmpty) {
-                            _cityController.text = loc.locationLabel;
-                            _lastAddressKey = _addressKey(_addressController.text, _cityController.text);
-                          }
-                        });
-                      },
-                    ),
+                    if (FeatureToggles.enableMapView) _buildMapVisibility(),
                     const SizedBox(height: 24),
 
                     // Date & Time Section
@@ -900,6 +852,41 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
         color: AppTheme.secondaryAccent,
         letterSpacing: 1.2,
       ),
+    );
+  }
+
+  Widget _buildMapVisibility() {
+    final address = _addressMapQuery;
+    final pin = _eventPin;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Semantics(header: true, child: _buildFieldLabel('Map View Pin Location')),
+        const SizedBox(height: 4),
+        Text(
+          'Include the street number and city for a street pin. '
+          'If the exact address is unavailable, Map View may show an approximate city location.',
+          style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+        ),
+        RequestMapVisibilityField(
+          enabled: _showOnMap,
+          location: pin,
+          resolvesOnPublish: true,
+          onChanged: _isSaving ? null : (value) => setState(() => _showOnMap = value),
+        ),
+        if (_showOnMap && pin == null && _lastAddressKey.isNotEmpty)
+          Text(
+            'No position found. Check the city or publish without a pin.',
+            style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+          ),
+        if (_showOnMap && address != null)
+          TextButton(
+            onPressed: _isSaving ? null : () => _selectAddressPin(address),
+            child: Text(pin?.precision == LocationPrecision.exact
+                ? 'Change map pin' : 'Set map pin'),
+          ),
+      ],
     );
   }
 
