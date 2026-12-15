@@ -553,7 +553,13 @@ exports.onBandEventWritten = functions.region(databaseTriggerRegion).runWith({
  * MAP-VIEW-FEED-02:
  * Synchronizes public calendar event projections with atomic index-driven reconciliation.
  */
-exports.onPublicEventWritten = functions.region(databaseTriggerRegion).database
+exports.onPublicEventWritten = functions.region(databaseTriggerRegion).runWith({
+  serviceAccount: 'musiciansapp-35f70@appspot.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+  memory: '256MB',
+  maxInstances: 3000,
+}).database
   .ref('/PublicEvents/{eventId}')
   .onWrite(async (change, context) => {
     const eventId = context.params.eventId;
