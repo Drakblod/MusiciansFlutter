@@ -1,0 +1,81 @@
+import 'dart:async';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:musicians_flutter/models/canonical_location.dart';
+import 'package:musicians_flutter/models/sub_request.dart';
+import 'package:musicians_flutter/services/map_address_service.dart';
+
+void main() {
+  final row = SubRequest.fromJson({
+    'location': 'Askrikevägen 2, Lidingö',
+    'latitude': 59.3642,
+    'longitude': 18.131,
+    'locationPrecision': 'city',
+    'mapAddressResolved': true,
+    'showOnMapView': true,
+    'requestType': 'Substitute',
+    'city': 'Lidingö',
+  }, 'first');
+  const first = LatLng(59.36, 18.14);
+  const second = LatLng(59.37, 18.12);
+
+  test('two streets in one city resolve separately, shared roles only once', () async {
+    final calls = <String>[];
+    final other = row.copyWith(id: 'second', location: 'Gatan 3, Lidingö', requestType: 'Other');
+    final session = MapAddressSession(lookup: (r) async {
+      calls.add(r.location!);
+      return r.location == row.location ? first : second;
+    });
+    final rows = [row, other, row.copyWith(id: 'drums', role: 'Drums')];
+    await session.update(rows, () {});
+    await session.update(rows.reversed, () {});
+    expect(calls, [row.location, other.location]);
+    expect(session.pointFor(row), first);
+    expect(session.pointFor(other), second);
+    expect(session.pointFor(row.copyWith(location: 'Changed 2, Lidingö')), isNull);
+    expect(row.locationPrecision, LocationPrecision.city);
+    expect(row.latitude, 59.3642);
+  });
+
+  test('city-only, new member, legacy private, exact and hidden pins never trigger lookup', () async {
+    var calls = 0;
+    final session = MapAddressSession(lookup: (_) async {
+      calls++;
+      return first;
+    });
+    final rows = [
+      row.copyWith(requestType: 'New Member'),
+      row.copyWith(locationPrecision: LocationPrecision.exact),
+      row.copyWith(showOnMapView: false),
+      row.copyWith(location: 'Lidingö, Sweden'),
+      row.copyWith(extraFields: {}),
+    ];
+    await session.update(rows, () {});
+    expect(calls, 0);
+    await session.update([row], () {});
+    expect(calls, 1);
+    for (final r in rows) {
+      expect(session.pointFor(r), isNull);
+    }
+  });
+
+  test('private event parts resolve independently and unknown streets keep city precision', () async {
+    final a = row.copyWith(extraFields: {'isEventProjection': true, 'eventSource': 'private_band'});
+    final b = a.copyWith(id: 'part-b', location: 'Unknown 999, Lidingö');
+    final session = MapAddressSession(lookup: (r) async => r == a ? first : null);
+    await session.update([a, b], () {});
+    expect(session.pointFor(a), first);
+    expect(session.pointFor(b), isNull);
+    expect(b.locationPrecision, LocationPrecision.city);
+  });
+
+  test('discard a late lookup on account change or close', () async {
+    final pending = Completer<LatLng?>();
+    final session = MapAddressSession(lookup: (_) => pending.future);
+    final operation = session.update([row], () => fail('late update'));
+    session.dispose();
+    pending.complete(first);
+    await operation;
+    expect(session.pointFor(row), isNull);
+  });
+}

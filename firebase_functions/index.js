@@ -36,6 +36,11 @@ const cityPlacesKey = defineSecret('GOOGLE_PLACES_API_KEY');
 const cityBody = (data,keys) => data && typeof data === 'object' && !Array.isArray(data) &&
   JSON.stringify(data).length <= 512 && Object.keys(data).every(key => keys.includes(key)) &&
   keys.every(key => Object.hasOwn(data,key));
+exports.resolveMapAddress = onCall({
+  region: 'europe-west1', secrets: [cityPlacesKey], timeoutSeconds: 12,
+}, request => require('./map_address').resolveMapAddress(
+  request, admin.database(), () => cityPlacesKey.value(), isNewMemberRequest,
+));
 exports.startCatalogueCitySession = onCall({region:'europe-west1',secrets:[cityPlacesKey]},request=>{
   if(!request.auth)throw new HttpsError('unauthenticated','Sign in first.');
   if(!cityBody(request.data||{},[]))throw new HttpsError('invalid-argument','Invalid city session.');

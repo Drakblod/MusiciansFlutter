@@ -24,9 +24,14 @@ const validPoint = (latitude, longitude) =>
   Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 &&
   (latitude !== 0 || longitude !== 0);
 
+function isCityPoint(request) {
+  return [request.LocationPrecision, request.locationPrecision]
+    .some(value => authority.normalize(value) === 'city');
+}
+
 function exactStreetAddress(request, isNewMemberRequest) {
   if (isNewMemberRequest(request) || request.ScheduleItemId || request.scheduleItemId ||
-      [request.LocationPrecision, request.locationPrecision].some(value => authority.normalize(value) === 'city')) {
+      (isCityPoint(request) && request.mapAddressResolved !== true)) {
     return null;
   }
   const address = request.Location ?? request.location ?? request.Address ?? request.address;
@@ -37,6 +42,7 @@ function exactStreetAddress(request, isNewMemberRequest) {
 }
 
 function exactPoint(request) {
+  if (isCityPoint(request)) return null;
   const latitude = request.Latitude ?? request.latitude;
   const longitude = request.Longitude ?? request.longitude;
   return validPoint(latitude, longitude) ? { latitude, longitude } : null;

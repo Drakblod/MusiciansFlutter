@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
 
 class MockFirebaseServiceForMapTest extends FirebaseService {
+  Completer<void>? readGate;
   List<SubRequest> requests = [];
   List<SubRequest> pins = [];
 
@@ -20,21 +22,22 @@ class MockFirebaseServiceForMapTest extends FirebaseService {
   Future<Set<String>> getUserAppliedSubRequestIdsAsync(String userId) async => {};
 
   @override
-  Future<List<dynamic>> getSubRequestsAsync() async => [];
-
-  @override
-  Future<List<SubRequest>> getAllSubRequestsAsync() async => requests;
+  Future<List<SubRequest>> getAllSubRequestsAsync() async {
+    await readGate?.future;
+    return requests;
+  }
 
   @override
   Stream<List<SubRequest>> getSubRequestFeedStream({String? targetUserId}) =>
-      Stream.value(requests);
+      readGate == null ? Stream.value(requests) : const Stream.empty();
 
   @override
   Stream<List<MapEventItem>> getMapEventFeedStream({String? targetUserId}) =>
-      Stream.value(const []);
+      readGate == null ? Stream.value(const []) : const Stream.empty();
 
   @override
-  Stream<List<SubRequest>> getMapPinFeedStream() => Stream.value(pins);
+  Stream<List<SubRequest>> getMapPinFeedStream() =>
+      readGate == null ? Stream.value(pins) : const Stream.empty();
 }
 
 class MockAppStateForMapTest extends AppState {
@@ -59,6 +62,53 @@ void main() {
   });
 
   group('Map View Light Version Comprehensive Tests', () {
+    testWidgets('Direct Map View renders before Firebase and keeps the map on refresh',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = MockAppStateForMapTest();
+      final gate = state._service.readGate = Completer<void>();
+      state._service.requests = [
+        SubRequest(
+          id: 'late-request',
+          date: DateTime.now().add(const Duration(days: 3)).toIso8601String(),
+          latitude: 59.33,
+          longitude: 18.06,
+          showOnMapView: true,
+        ),
+      ];
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: MaterialApp(
+          initialRoute: '/gig-map',
+          routes: {
+            '/': (_) => const SizedBox.shrink(),
+            '/gig-map': (_) => const GigMapPage(),
+          },
+        ),
+      ));
+      await tester.pump(const Duration(seconds: 5));
+      final map = find.byType(GoogleMap);
+      final original = tester.element(map);
+      expect(tester.widget<GoogleMap>(map).markers, isEmpty);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.widget<GoogleMap>(map).markers, hasLength(1));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      final refresh = state._service.readGate = Completer<void>();
+      await tester.tap(find.byTooltip('Refresh Map'));
+      await tester.pump();
+      expect(tester.element(map), same(original));
+      expect(tester.widget<GoogleMap>(map).markers, hasLength(1));
+      refresh.complete();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('Public Map View shows only real pins, including after refresh',
         (tester) async {
       tester.view.physicalSize = const Size(430, 900);
@@ -358,19 +408,26 @@ void main() {
       expect(find.byType(DropdownButton<String>), findsOneWidget);
     });
 
-    test('7. MAP-VIEW-ROAD-LABELS-01: Both dark and white map styles hide all road labels while preserving geometry, locality and transit', () {
+    test('7. MAP-VIEW-ROAD-LABELS-01: Both map themes show street names and preserve geometry, locality and transit', () {
       final darkRules = (jsonDecode(GigMapPage.darkMapStyle) as List).cast<Map<String, dynamic>>();
       final whiteRules = (jsonDecode(GigMapPage.whiteMapStyle) as List).cast<Map<String, dynamic>>();
 
       for (final rules in [darkRules, whiteRules]) {
-        // 1. Both styles contain a road + labels rule with visibility: off
-        final roadLabelsRule = rules.firstWhere(
-          (rule) => rule['featureType'] == 'road' && rule['elementType'] == 'labels',
-        );
-        expect(
-          (roadLabelsRule['stylers'] as List).any((s) => s['visibility'] == 'off'),
-          isTrue,
-        );
+        final roadText = rules.where((rule) {
+          final feature = rule['featureType'] as String? ?? '';
+          final element = rule['elementType'] as String? ?? '';
+          return feature.startsWith('road') &&
+              (element == 'labels' || element.startsWith('labels.text'));
+        });
+        expect(roadText.any((rule) =>
+            rule['featureType'] == 'road' &&
+            rule['elementType'] == 'labels.text' &&
+            (rule['stylers'] as List).any((style) => style['visibility'] == 'on')),
+            isTrue);
+        for (final rule in roadText) {
+          expect((rule['stylers'] as List).any((style) => style['visibility'] == 'off'),
+              isFalse, reason: 'Hidden street names for ${rule['featureType']}');
+        }
 
         // 2. Road geometry remains visible (no visibility: off on road geometry)
         final roadGeomRules = rules.where(

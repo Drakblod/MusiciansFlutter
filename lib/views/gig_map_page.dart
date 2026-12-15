@@ -15,6 +15,7 @@ import '../theme/app_theme.dart';
 import '../models/sub_request.dart';
 import '../models/map_event_item.dart';
 import '../services/location_service.dart';
+import '../services/map_address_service.dart';
 import '../models/user_profile.dart';
 import '../config/feature_flags.dart';
 import '../models/mock_live_rehearsal.dart';
@@ -496,31 +497,48 @@ class GigMapPage extends StatefulWidget {
 }
 
 class _RequestMapState extends State<GigMapPage> {
+  final _addresses = MapAddressSession();
+
+  @override
+  void initState() {
+    super.initState();
+    _addresses.update([widget.requestTarget!.request], () => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _addresses.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final request = widget.requestTarget!;
-    final position = LatLng(request.latitude, request.longitude);
+    final street = _addresses.pointFor(request.request);
+    final approximate = request.approximate && street == null;
+    final position = street ?? LatLng(request.latitude, request.longitude);
     return Scaffold(
       appBar: AppBar(title: const Text('Map View')),
       body: Column(
         children: [
-          if (request.approximate)
+          if (approximate)
             const Padding(
               padding: EdgeInsets.all(12),
               child: Text('Approximate city location'),
             ),
           Expanded(
             child: GoogleMap(
+              key: ValueKey(position),
               initialCameraPosition: CameraPosition(
                 target: position,
-                zoom: request.approximate ? 10 : 16,
+                zoom: approximate ? 10 : 16,
               ),
               markers: {
                 Marker(
                   markerId: MarkerId(request.id),
                   position: position,
                   infoWindow: InfoWindow(
-                    title: request.approximate ? 'Approximate location' : 'Request location',
+                    title: approximate ? 'Approximate location' : 'Request location',
                   ),
                 ),
               },
@@ -670,7 +688,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   String? _focusedTargetId;
   bool _isWhiteMap = true;
 
-    static const String _darkMapStyle = '''
+  static const String _darkMapStyle = '''
 [
   {
     "elementType": "geometry",
@@ -741,10 +759,28 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   },
   {
     "featureType": "road",
-    "elementType": "labels",
+    "elementType": "labels.text",
     "stylers": [
       {
-        "visibility": "off"
+        "visibility": "on"
+      }
+    ]
+  },
+  {
+    "featureType": "road",
+    "elementType": "labels.text.fill",
+    "stylers": [
+      {
+        "color": "#f1efff"
+      }
+    ]
+  },
+  {
+    "featureType": "road",
+    "elementType": "labels.text.stroke",
+    "stylers": [
+      {
+        "color": "#18142c"
       }
     ]
   },
@@ -777,15 +813,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   },
   {
     "featureType": "road.highway",
-    "elementType": "labels",
-    "stylers": [
-      {
-        "visibility": "off"
-      }
-    ]
-  },
-  {
-    "featureType": "road.highway",
     "elementType": "labels.icon",
     "stylers": [
       {
@@ -795,25 +822,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   },
   {
     "featureType": "road.arterial",
-    "elementType": "labels",
-    "stylers": [
-      {
-        "visibility": "off"
-      }
-    ]
-  },
-  {
-    "featureType": "road.arterial",
     "elementType": "labels.icon",
-    "stylers": [
-      {
-        "visibility": "off"
-      }
-    ]
-  },
-  {
-    "featureType": "road.local",
-    "elementType": "labels",
     "stylers": [
       {
         "visibility": "off"
@@ -864,7 +873,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     "elementType": "geometry",
     "stylers": [
       {
-        "color": "#f8fafc"
+        "color": "#e4e9ef"
       }
     ]
   },
@@ -923,16 +932,34 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     "elementType": "geometry.stroke",
     "stylers": [
       {
-        "color": "#e2e8f0"
+        "color": "#8c9db1"
       }
     ]
   },
   {
     "featureType": "road",
-    "elementType": "labels",
+    "elementType": "labels.text",
     "stylers": [
       {
-        "visibility": "off"
+        "visibility": "on"
+      }
+    ]
+  },
+  {
+    "featureType": "road",
+    "elementType": "labels.text.fill",
+    "stylers": [
+      {
+        "color": "#1e293b"
+      }
+    ]
+  },
+  {
+    "featureType": "road",
+    "elementType": "labels.text.stroke",
+    "stylers": [
+      {
+        "color": "#ffffff"
       }
     ]
   },
@@ -950,7 +977,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     "elementType": "geometry",
     "stylers": [
       {
-        "color": "#f1f5f9"
+        "color": "#fbe1a6"
       }
     ]
   },
@@ -959,16 +986,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     "elementType": "geometry.stroke",
     "stylers": [
       {
-        "color": "#cbd5e1"
-      }
-    ]
-  },
-  {
-    "featureType": "road.highway",
-    "elementType": "labels",
-    "stylers": [
-      {
-        "visibility": "off"
+        "color": "#a9864e"
       }
     ]
   },
@@ -983,25 +1001,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   },
   {
     "featureType": "road.arterial",
-    "elementType": "labels",
-    "stylers": [
-      {
-        "visibility": "off"
-      }
-    ]
-  },
-  {
-    "featureType": "road.arterial",
     "elementType": "labels.icon",
-    "stylers": [
-      {
-        "visibility": "off"
-      }
-    ]
-  },
-  {
-    "featureType": "road.local",
-    "elementType": "labels",
     "stylers": [
       {
         "visibility": "off"
@@ -1030,7 +1030,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     "elementType": "geometry",
     "stylers": [
       {
-        "color": "#dbeafe"
+        "color": "#99c9ef"
       }
     ]
   },
@@ -1039,7 +1039,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     "elementType": "labels.text.fill",
     "stylers": [
       {
-        "color": "#94a3b8"
+        "color": "#24547e"
       }
     ]
   }
@@ -1483,6 +1483,26 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     }
   }
 
+  MapAddressSession _addresses = MapAddressSession();
+  int _viewportGeneration = 0;
+
+  Future<void> _locateStreets() async {
+    final controller = _mapController;
+    if (controller == null || _subscribedUserId == null || widget.showDemoData) return;
+    final generation = ++_viewportGeneration;
+    LatLngBounds bounds;
+    try {
+      bounds = await controller.getVisibleRegion();
+    } catch (_) {
+      return; // Map not ready yet.
+    }
+    if (!mounted || generation != _viewportGeneration) return;
+    final profile = context.read<AppState>().currentUserProfile;
+    final visible = _getFilteredGigs(profile).where((row) =>
+        bounds.contains(LatLng(row.latitude!, row.longitude!)));
+    await _addresses.update(visible, () => setState(() {}));
+  }
+
   void _subscribeFeedStream({bool force = false}) {
     if (!mounted) return;
     final appState = Provider.of<AppState>(context, listen: false);
@@ -1498,10 +1518,20 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     _eventFeedSubscription = null;
     _mapPinFeedSubscription?.cancel();
     _mapPinFeedSubscription = null;
+    if (_subscribedUserId != currentUid) {
+      _viewportGeneration++;
+      _addresses.dispose();
+      _addresses = MapAddressSession();
+      _allGigs = [];
+      _eventGigs = [];
+      _mapPinGigs = [];
+      _selectedGig = null;
+      _selectedGroupMembers = [];
+    }
     _subscribedUserId = currentUid;
 
     _feedSubscription = appState.firebaseService.getSubRequestFeedStream().listen((gigs) {
-      if (!mounted) return;
+      if (!mounted || _subscribedUserId != currentUid) return;
       final dbGigsWithCoords = gigs.where(_includeMapItem)
           .map(SubRequestMapTarget.forDiscovery)
           .whereType<SubRequest>().toList();
@@ -1510,30 +1540,33 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         _isLoading = false;
       });
       _reconcileSelectedGigSafety();
+      _locateStreets();
       _scheduleNextVisibilityBoundaryCheck();
     }, onError: (e) {
       debugPrint('[GigMapPage] Feed stream error: $e');
     });
 
     _eventFeedSubscription = appState.firebaseService.getMapEventFeedStream().listen((events) {
-      if (!mounted) return;
+      if (!mounted || _subscribedUserId != currentUid) return;
       final converted = events.map((e) => e.toSubRequest()).where(_includeMapItem).toList();
       setState(() {
         _eventGigs = converted;
         _isLoading = false;
       });
       _reconcileSelectedGigSafety();
+      _locateStreets();
       _scheduleNextVisibilityBoundaryCheck();
     }, onError: (e) {
       debugPrint('[GigMapPage] Event feed stream error: $e');
     });
 
     _mapPinFeedSubscription = appState.firebaseService.getMapPinFeedStream().listen((pins) {
-      if (!mounted) return;
+      if (!mounted || _subscribedUserId != currentUid) return;
       final pinsWithCoords = pins.where(_includeMapItem)
           .where((p) => LocationService.isValidCoordinate(p.latitude, p.longitude)).toList();
       setState(() {
         _mapPinGigs = pinsWithCoords;
+        _isLoading = false;
       });
       _reconcileSelectedGigSafety();
       _scheduleNextVisibilityBoundaryCheck();
@@ -1586,6 +1619,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
   @override
   void dispose() {
+    _addresses.dispose();
     _feedSubscription?.cancel();
     _feedSubscription = null;
     _eventFeedSubscription?.cancel();
@@ -1640,6 +1674,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         appState.markSubRequestsApplied(applied, notify: false);
       }
       final rawGigs = await appState.firebaseService.getAllSubRequestsAsync();
+      if (!mounted || currentUserId != appState.currentUserId) return;
       
       final dbGigsWithCoords = rawGigs.where(_includeMapItem)
           .map(SubRequestMapTarget.forDiscovery)
@@ -2014,6 +2049,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       if (mounted) {
         setState(() => _isLoading = false);
         final appState = Provider.of<AppState>(context, listen: false);
+        _locateStreets();
         _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
       }
     }
@@ -2159,6 +2195,11 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       return;
     }
 
+    if (!_isAutoSelected && _selectedGig != null &&
+        markersAtSelection(markerItems, _selectedGig!).any(
+          (m) => m.primaryGig.canonicalTargetId == bestTarget.id)) {
+      return;
+    }
     if (bestTarget.id == _manuallyClosedTargetId) {
       return;
     }
@@ -2249,6 +2290,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     return processUnifiedMapItems(
       staffingAndPromoItems: staffingAndPromoItems,
       eventItems: eventItems,
+      addressPoint: _addresses.pointFor,
       now: DateTime.now(),
     );
   }
@@ -3577,82 +3619,95 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         ),
         child: Stack(
           children: [
-            // Map
-            _isLoading
-                ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryAccent))
-                : GoogleMap(
-                    initialCameraPosition: const CameraPosition(
-                      target: LatLng(59.3293, 18.0686),
-                      zoom: 12.5,
-                    ),
-                    onMapCreated: (controller) {
-                      _mapController = controller;
-                      final appState = Provider.of<AppState>(context, listen: false);
-                      _isWhiteMap = appState.isWhiteMapTheme;
-                      _mapController?.setMapStyle(_isWhiteMap ? _whiteMapStyle : _darkMapStyle);
-                      final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
-                      if (widget.showDemoData) {
-                        _audioController?.updateCameraTarget(
-                          crosshairPos,
-                          immediate: true,
-                          zoom: _currentCameraPosition.zoom,
-                        );
-                      }
-                    },
-                    onCameraMove: (position) {
-                      _currentCameraPosition = position;
-                      if (_newPinRippleLocation != null) {
-                        _newPinRippleTimer?.cancel();
-                        _newPinRippleLocation = null;
-                        _newPinRippleStartTime = null;
-                      }
-                      final crosshairPos = _getCrosshairMapCoordinate(position.target, position.zoom);
-                      if (widget.showDemoData) {
-                        _audioController?.updateCameraTarget(
-                          crosshairPos,
-                          zoom: position.zoom,
-                        );
-                      }
-                      _evaluateCrosshairTargeting(markerItems);
-                    },
-                    onCameraIdle: () {
-                      final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
-                      if (widget.showDemoData && _mapController != null) {
-                        _mapController?.getVisibleRegion();
-                        _audioController?.updateCameraTarget(
-                          crosshairPos,
-                          immediate: true,
-                          zoom: _currentCameraPosition.zoom,
-                        );
-                      }
-                      _evaluateCrosshairTargeting(markerItems);
-                    },
-                    markers: markers,
-                    circles: _buildPinRipples(),
-                    mapToolbarEnabled: false,
-                    zoomControlsEnabled: false,
-                    myLocationEnabled: false,
-                    myLocationButtonEnabled: false,
-                    onTap: (_) {
-                      if (_newPinRippleLocation != null) {
-                        _newPinRippleTimer?.cancel();
-                        _newPinRippleLocation = null;
-                        _newPinRippleStartTime = null;
-                      }
-                      // Deselect gig and rehearsal on tapping map empty space
-                      final closedId = _selectedGig?.canonicalTargetId ?? _selectedRehearsal?.id;
-                      if (widget.showDemoData) {
-                        _audioController?.setFocusedTargetId(null);
-                      }
-                      setState(() {
-                        _selectedGig = null;
-                        _selectedRehearsal = null;
-                        _focusedTargetId = null;
-                        _isAutoSelected = false;
-                        _manuallyClosedTargetId = closedId;
-                      });
-                    },
-                  ),
+            // On a direct link the Firebase feeds may still be connecting.
+            // Keep the map mounted while pins load, including during refresh.
+            GoogleMap(
+              initialCameraPosition: const CameraPosition(
+                target: LatLng(59.3293, 18.0686),
+                zoom: 12.5,
+              ),
+              onMapCreated: (controller) {
+                _mapController = controller;
+                _locateStreets();
+                final appState = Provider.of<AppState>(context, listen: false);
+                _isWhiteMap = appState.isWhiteMapTheme;
+                _mapController?.setMapStyle(_isWhiteMap ? _whiteMapStyle : _darkMapStyle);
+                final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
+                if (widget.showDemoData) {
+                  _audioController?.updateCameraTarget(
+                    crosshairPos,
+                    immediate: true,
+                    zoom: _currentCameraPosition.zoom,
+                  );
+                }
+              },
+              onCameraMove: (position) {
+                _currentCameraPosition = position;
+                if (_newPinRippleLocation != null) {
+                  _newPinRippleTimer?.cancel();
+                  _newPinRippleLocation = null;
+                  _newPinRippleStartTime = null;
+                }
+                final crosshairPos = _getCrosshairMapCoordinate(position.target, position.zoom);
+                if (widget.showDemoData) {
+                  _audioController?.updateCameraTarget(
+                    crosshairPos,
+                    zoom: position.zoom,
+                  );
+                }
+                _evaluateCrosshairTargeting(markerItems);
+              },
+              onCameraIdle: () {
+                _locateStreets();
+                final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
+                if (widget.showDemoData && _mapController != null) {
+                  _mapController?.getVisibleRegion();
+                  _audioController?.updateCameraTarget(
+                    crosshairPos,
+                    immediate: true,
+                    zoom: _currentCameraPosition.zoom,
+                  );
+                }
+                _evaluateCrosshairTargeting(markerItems);
+              },
+              markers: markers,
+              circles: _buildPinRipples(),
+              mapToolbarEnabled: false,
+              zoomControlsEnabled: false,
+              myLocationEnabled: false,
+              myLocationButtonEnabled: false,
+              onTap: (_) {
+                if (_newPinRippleLocation != null) {
+                  _newPinRippleTimer?.cancel();
+                  _newPinRippleLocation = null;
+                  _newPinRippleStartTime = null;
+                }
+                // Deselect gig and rehearsal on tapping map empty space
+                final closedId = _selectedGig?.canonicalTargetId ?? _selectedRehearsal?.id;
+                if (widget.showDemoData) {
+                  _audioController?.setFocusedTargetId(null);
+                }
+                setState(() {
+                  _selectedGig = null;
+                  _selectedRehearsal = null;
+                  _focusedTargetId = null;
+                  _isAutoSelected = false;
+                  _manuallyClosedTargetId = closedId;
+                });
+              },
+            ),
+
+            if (_isLoading)
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: LinearProgressIndicator(
+                  semanticsLabel: 'Loading map pins',
+                  minHeight: 3,
+                  color: AppTheme.primaryAccent,
+                ),
+              ),
 
             // Map Crosshair Overlay (positioned slightly higher than screen center)
             Center(
@@ -3839,7 +3894,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
                     // Active content card or default action buttons
                     if (_selectedGig != null)
-                      _buildBottomCardContent(_selectedGig!, appState)
+                      _buildBottomCardContent(_selectedGig!, appState, markerItems)
                     else if (_selectedRehearsal != null)
                       _buildRehearsalBottomCardContent(_selectedRehearsal!)
                     else
@@ -4318,50 +4373,79 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     );
   }
 
-  Widget _buildBottomCardContent(SubRequest gig, AppState appState) {
+  Widget _buildBottomCardContent(SubRequest gig, AppState appState, List<UnifiedMapMarkerItem> markers) {
+    final stack = markersAtSelection(markers, gig);
+    final index = stack.indexWhere((m) => m.primaryGig.canonicalTargetId == gig.canonicalTargetId);
+    void show(int delta) {
+      final item = stack[(index + delta) % stack.length];
+      setState(() {
+        _selectedGig = item.primaryGig;
+        _selectedGroupMembers = item.groupedGigs;
+        _focusedTargetId = item.primaryGig.canonicalTargetId;
+        _isAutoSelected = false;
+        _manuallyClosedTargetId = null;
+      });
+    }
+
     final screenHeight = MediaQuery.of(context).size.height;
     final maxCardHeight = (screenHeight * 0.58).clamp(220.0, 520.0);
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxCardHeight),
       child: SingleChildScrollView(
         physics: const ClampingScrollPhysics(),
-        child: MapPinDetailsCard(
-          gig: gig,
-          groupedGigs: _selectedGroupMembers,
-          appState: appState,
-          focusedTargetId: _focusedTargetId,
-          onClose: () {
-            final closedId = _selectedGig?.canonicalTargetId;
-            if (widget.showDemoData) {
-              _audioController?.setFocusedTargetId(null);
-            }
-            setState(() {
-              _selectedGig = null;
-              _focusedTargetId = null;
-              _isAutoSelected = false;
-              _manuallyClosedTargetId = closedId;
-            });
-          },
-          onOpenBandProfile: (ctx, bandId) {
-            _openBandProfile(
-              context: ctx,
-              bandId: bandId,
-            );
-          },
-          onEditPin: (pin) {
-            _showUploadEventSheet(editingPin: pin);
-          },
-          onDeletePin: (pin) {
-            _confirmDeletePin(pin);
-          },
-          onAppliedSuccess: (subRequestId) {
-            if (mounted) {
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (stack.length > 1 && index >= 0)
+            Material(
+              color: const Color(0xff211d35),
+              borderRadius: BorderRadius.circular(14),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton(icon: const Icon(Icons.chevron_left), tooltip: 'Previous at this location',
+                  onPressed: () => show(-1)),
+                Flexible(child: Text('At this location · ${index + 1} of ${stack.length}')),
+                IconButton(icon: const Icon(Icons.chevron_right), tooltip: 'Next at this location',
+                  onPressed: () => show(1)),
+              ]),
+            ),
+          MapPinDetailsCard(
+            key: ValueKey(gig.canonicalTargetId),
+            addressLocated: _addresses.pointFor(gig) != null,
+            gig: gig,
+            groupedGigs: _selectedGroupMembers,
+            appState: appState,
+            focusedTargetId: _focusedTargetId,
+            onClose: () {
+              final closedId = _selectedGig?.canonicalTargetId;
+              if (widget.showDemoData) {
+                _audioController?.setFocusedTargetId(null);
+              }
               setState(() {
-                _appliedGigIds.add(subRequestId);
+                _selectedGig = null;
+                _focusedTargetId = null;
+                _isAutoSelected = false;
+                _manuallyClosedTargetId = closedId;
               });
-            }
-          },
-        ),
+            },
+            onOpenBandProfile: (ctx, bandId) {
+              _openBandProfile(
+                context: ctx,
+                bandId: bandId,
+              );
+            },
+            onEditPin: (pin) {
+              _showUploadEventSheet(editingPin: pin);
+            },
+            onDeletePin: (pin) {
+              _confirmDeletePin(pin);
+            },
+            onAppliedSuccess: (subRequestId) {
+              if (mounted) {
+                setState(() {
+                  _appliedGigIds.add(subRequestId);
+                });
+              }
+            },
+          ),
+        ]),
       ),
     );
   }
@@ -4593,6 +4677,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             _manuallyClosedTargetId = null;
           });
           final appState = Provider.of<AppState>(context, listen: false);
+          _locateStreets();
           _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
         },
         child: Container(
@@ -4677,6 +4762,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             _manuallyClosedTargetId = null;
           });
           final appState = Provider.of<AppState>(context, listen: false);
+          _locateStreets();
           _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
         },
         child: Container(
@@ -4753,6 +4839,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       });
       if (!mounted) return;
       final appState = Provider.of<AppState>(context, listen: false);
+      _locateStreets();
       _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
     }
   }
@@ -4806,6 +4893,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                     _showInstrumentSearch = false;
                   });
                   final appState = Provider.of<AppState>(context, listen: false);
+                  _locateStreets();
                   _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
                 },
                 child: const Icon(Icons.close_rounded, size: 14, color: Colors.white70),

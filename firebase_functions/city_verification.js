@@ -67,9 +67,9 @@ const same = (a,b) => a.toLocaleLowerCase('en') === b.toLocaleLowerCase('en');
 
 // One bounded global transaction protects both provider callables. Leases are
 // removed in finally and expire after the provider timeout if a worker dies.
-async function reserveRate(db,uid,now=Date.now()) {
+async function reserveRate(db,uid,now=Date.now(),bucket="citySearchRateState") {
   if(!safeId(uid))throw new HttpsError('unauthenticated','Sign in first.');
-  const ref=db.ref('citySearchRateState');
+  const ref=db.ref(bucket);
   const lease=nonce(),expiresAt=now+15000;
   let denial;
   const result=await ref.transaction(value=>{
@@ -95,8 +95,8 @@ async function reserveRate(db,uid,now=Date.now()) {
   if(!result.committed)throw new HttpsError('resource-exhausted',denial||'City search is temporarily limited.');
   return lease;
 }
-async function releaseRate(db,lease) {
-  await db.ref(`citySearchRateState/leases/${lease}`).remove();
+async function releaseRate(db,lease,bucket="citySearchRateState") {
+  await db.ref(`${bucket}/leases/${lease}`).remove();
 }
 
 async function searchSession(db,uid,token,now=Date.now()) {

@@ -20,6 +20,7 @@ import '../models/band_event.dart';
 /// role-specific staffing application & management actions (MAP-VIEW-APPLY-01).
 class MapPinDetailsCard extends StatefulWidget {
   final SubRequest gig;
+  final bool addressLocated;
   final List<SubRequest>? groupedGigs;
   final AppState appState;
   final VoidCallback? onClose;
@@ -33,6 +34,7 @@ class MapPinDetailsCard extends StatefulWidget {
   const MapPinDetailsCard({
     super.key,
     required this.gig,
+    this.addressLocated = false,
     this.groupedGigs,
     required this.appState,
     this.onClose,
@@ -983,7 +985,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
             ],
 
             if ((isEventProjection || _isGenuineStaffingItem(widget.gig)) &&
-                widget.gig.locationPrecision == LocationPrecision.city)
+                !widget.addressLocated && widget.gig.locationPrecision == LocationPrecision.city)
               const Text('Approximate city location'),
 
             // 4. Description / Details (visible label: "Description / Details", appears only once, cleanly omitted if empty)

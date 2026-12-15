@@ -299,7 +299,7 @@ function buildEventProjections(source, eventData, eventId, bandId = null, bandNa
   }
 
   const mapItemId = buildMapItemId(source, bandId, eventId, null);
-  const displayLocation = (eventData.location || eventData.venueName || eventData.address || '').toString().trim();
+  const displayLocation = (eventData.address || eventData.location || eventData.venueName || '').toString().trim();
   const displayCity = (eventData.city || '').toString().trim();
 
   return [

@@ -435,9 +435,10 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       useResolvedCityPoint: !request.isNewMember && request.extraFields['mapAddressResolved'] == true,
     );
     final address = request.location?.trim() ?? '';
-    final canSetPin = FeatureToggles.enableMapView && location == null && !request.isNewMember &&
-        request.scheduleItemId == null &&
-        request.locationPrecision != LocationPrecision.city &&
+    final canSetPin = FeatureToggles.enableMapView && !request.isNewMember &&
+        request.scheduleItemId == null && _savedMapLocation == null &&
+        (request.hasApproximateMapAddress ||
+            (location == null && request.locationPrecision != LocationPrecision.city)) &&
         eventLocationMapUri(address) != null;
     CanonicalLocation? pin;
     final update = await showDialog<(bool, CanonicalLocation?)>(

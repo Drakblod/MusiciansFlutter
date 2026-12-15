@@ -415,7 +415,7 @@ void main() {
       expect(markers.every((item) => item.groupedGigs.length == 1), isTrue);
     });
 
-    testWidgets('the crosshair opens the matching address at a shared approximate point', (tester) async {
+    testWidgets('crosshair selects separate addresses and shared points can be paged', (tester) async {
       final service = MockUnifiedFirebaseService();
       final appState = MockUnifiedAppState(service);
       await tester.pumpWidget(
@@ -440,6 +440,7 @@ void main() {
       final second = first.copyWith(
         id: 'second-address',
         description: 'Second request',
+        latitude: 59.3320,
         location: 'Sveavägen 44, Stockholm',
       );
       service.subRequestController.add([first, second]);
@@ -467,6 +468,21 @@ void main() {
         expect(find.text('Approximate city location'), findsOneWidget);
       }
 
+      final shared = second.copyWith(latitude: first.latitude);
+      service.subRequestController.add([first, shared]);
+      await tester.pump();
+      expect(map().markers.map((m) => m.position).toSet(), hasLength(1));
+      await tester.tap(find.byTooltip('Next at this location'));
+      await tester.pump();
+      MapPinDetailsCard current() => tester.widget<MapPinDetailsCard>(find.byType(MapPinDetailsCard));
+      expect(current().gig.location, shared.location);
+      expect(current().groupedGigs!.single.id, shared.id);
+      map().onCameraIdle!();
+      await tester.pump();
+      expect(current().gig.location, shared.location);
+      await tester.tap(find.byTooltip('Previous at this location'));
+      await tester.pump();
+      expect(current().gig.location, first.location);
       service.subRequestController.add([second]);
       await tester.pump();
       expect(map().markers, hasLength(1));
@@ -474,7 +490,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    test('7. Deterministic collision separation: Separate items at same coordinates receive deterministic radial offset', () {
+    test('7. Shared venue keeps all entries selectable at the saved coordinates', () {
       final eventGig = SubRequest(
         id: 'event:public:ev_fasching',
         eventId: 'ev_fasching',
@@ -516,9 +532,11 @@ void main() {
         expect(m.originalPosition.longitude, equals(18.0560));
       }
 
-      // But adjusted positions are separated and distinct
+      // Stacked markers remain individually selectable, without moving the pin.
       final positions = processed.map((m) => '${m.position.latitude},${m.position.longitude}').toSet();
-      expect(positions.length, equals(3));
+      expect(positions.length, equals(1));
+      expect(markersAtSelection(processed, subGig), hasLength(3));
+      expect(markersAtSelection(processed, eventGig), containsAll(processed));
 
       // Re-running produces identical positions (100% deterministic, no random jitter)
       final processedAgain = processUnifiedMapItems(
@@ -1525,39 +1543,17 @@ void main() {
       }
     });
 
-    test('28. Hash Slot Collision Handling: Deliberate collision under old 36-slot algorithm produces distinct coordinates under new algorithm', () {
-      // Under old 36-slot algorithm:
-      // FNV-1a('gig_1') -> slot 28
-      // FNV-1a('gig_10') -> slot 28
-      // They collided to the exact same ring and slot!
-      final orig = const LatLng(59.3293, 18.0686);
-
-      final pos1 = computeStableMarkerPosition(orig, 'subrequest:gig_1');
-      final pos2 = computeStableMarkerPosition(orig, 'subrequest:gig_10');
-
-      // Verify: rendered coordinates are distinct
-      expect(
-        pos1.latitude != pos2.latitude || pos1.longitude != pos2.longitude,
-        isTrue,
-        reason: 'Positions must be distinct even if IDs collided under old 36-slot algorithm',
+    test('28. Resolved streets separate without changing saved coordinates', () {
+      const city = LatLng(59.36, 18.13);
+      final a = SubRequest(id:'a', location:'Street 1', latitude:59.36, longitude:18.13);
+      final b = a.copyWith(id:'b', location:'Street 2');
+      final markers = processUnifiedMapItems(
+        staffingAndPromoItems: [a,b], eventItems: [],
+        addressPoint: (row) => row.id == 'a' ? const LatLng(59.361,18.131) : null,
       );
-
-      // Verify: results remain deterministic across rebuilds
-      final pos1Again = computeStableMarkerPosition(orig, 'subrequest:gig_1');
-      final pos2Again = computeStableMarkerPosition(orig, 'subrequest:gig_10');
-      expect(pos1Again.latitude, equals(pos1.latitude));
-      expect(pos1Again.longitude, equals(pos1.longitude));
-      expect(pos2Again.latitude, equals(pos2.latitude));
-      expect(pos2Again.longitude, equals(pos2.longitude));
-
-      // Verify: adding/removing unrelated markers does not move existing markers
-      final posUnrelated = computeStableMarkerPosition(orig, 'subrequest:unrelated_999');
-      expect(pos1.latitude, equals(pos1Again.latitude));
-      expect(posUnrelated.latitude != pos1.latitude, isTrue);
-
-      // Verify distance from origin is within [12m, 32m] annulus (~0.00012 to 0.00028 deg)
-      final dLat = (pos1.latitude - orig.latitude).abs();
-      expect(dLat, lessThan(0.00030));
+      expect(markersAtSelection(markers,a).single.position, const LatLng(59.361,18.131));
+      expect(markersAtSelection(markers,b).single.position, city);
+      expect(markers.every((m) => m.originalPosition == city), isTrue);
     });
 
     test('29. Production Marker Cache wiring: 100 identical static markers generate 1 bitmap, rebuilds generate 0 additional, active blink on/dim at most 1 each, 256 bound', () async {

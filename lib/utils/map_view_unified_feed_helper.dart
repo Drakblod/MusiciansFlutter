@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../models/sub_request.dart';
 import '../views/gig_map_page.dart' show MapEventType, MapCategory, MapEventTypeHelper;
@@ -35,7 +34,7 @@ MapMusicFilter? mapMusicFilterFor(SubRequest item) {
   }
 }
 
-/// Represents a processed, deduplicated, and collision-resolved visual map marker item.
+/// Represents a processed, deduplicated visual map marker item.
 class UnifiedMapMarkerItem {
   final String id;
   final SubRequest primaryGig;
@@ -297,18 +296,19 @@ bool isItemMatchingFilter({
   return true;
 }
 
-/// Processes raw feeds into unified, deduplicated, and collision-resolved marker items.
+/// Processes raw feeds into unified, deduplicated marker items.
 ///
 /// Rules:
 /// 1. Group staffing requests with the same `requestGroupId` into ONE visual marker.
 /// 2. Multi-part events render one marker per schedule part; container parent is omitted.
 /// 3. Public and private projections of the same Event deduplicate deterministically.
-/// 4. Separate items at the exact same location are separated via deterministic radial offsets.
+/// 4. Items sharing one point remain selectable without moving their coordinates.
 List<UnifiedMapMarkerItem> processUnifiedMapItems({
   required List<SubRequest> staffingAndPromoItems,
   required List<SubRequest> eventItems,
   List<SubRequest> liveBroadcastItems = const [],
   List<SubRequest> mockItems = const [],
+  LatLng? Function(SubRequest)? addressPoint,
   DateTime? now,
 }) {
   final current = now ?? DateTime.now();
@@ -394,7 +394,7 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
     standaloneItems.add(item);
   }
 
-  final preCollisionMarkers = <UnifiedMapMarkerItem>[];
+  final markers = <UnifiedMapMarkerItem>[];
 
   // Add grouped staffing items
   groupedStaffing.forEach((groupKey, groupMembers) {
@@ -416,8 +416,8 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
       final markerId = 'reqgrp_$subKey';
       final kind = classifyMapItem(primary);
       final origPos = LatLng(primary.latitude!, primary.longitude!);
-      final renderedPos = computeStableMarkerPosition(origPos, markerId);
-      preCollisionMarkers.add(UnifiedMapMarkerItem(
+      final renderedPos = addressPoint?.call(primary) ?? origPos;
+      markers.add(UnifiedMapMarkerItem(
         id: markerId,
         primaryGig: primary,
         groupedGigs: members,
@@ -434,8 +434,8 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
     final markerId = getNamespacedMarkerId(item);
     final kind = classifyMapItem(item);
     final origPos = LatLng(item.latitude!, item.longitude!);
-    final renderedPos = computeStableMarkerPosition(origPos, markerId);
-    preCollisionMarkers.add(UnifiedMapMarkerItem(
+    final renderedPos = addressPoint?.call(item) ?? origPos;
+    markers.add(UnifiedMapMarkerItem(
       id: markerId,
       primaryGig: item,
       groupedGigs: [item],
@@ -447,67 +447,20 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
   }
 
   // Sort final marker list deterministically by ID
-  preCollisionMarkers.sort((a, b) => a.id.compareTo(b.id));
-  return preCollisionMarkers;
+  markers.sort((a, b) => a.id.compareTo(b.id));
+  return markers;
 }
 
-/// Dual 32-bit deterministic hash mixer for continuous marker offset calculations.
-class MarkerHash {
-  final int hashA;
-  final int hashB;
-  const MarkerHash(this.hashA, this.hashB);
-
-  factory MarkerHash.fromId(String id) {
-    // 32-bit FNV-1a for hashA
-    var a = 0x811c9dc5;
-    for (var i = 0; i < id.length; i++) {
-      a ^= id.codeUnitAt(i);
-      a = (a * 0x01000193) & 0xFFFFFFFF;
-    }
-
-    // Secondary Murmur3-like mix for hashB
-    var b = 0x9e3779b9;
-    for (var i = id.length - 1; i >= 0; i--) {
-      b ^= id.codeUnitAt(i);
-      b = (b * 0x85ebca6b) & 0xFFFFFFFF;
-      b ^= (b >> 13);
-      b = (b * 0xc2b2ae35) & 0xFFFFFFFF;
-      b ^= (b >> 16);
-    }
-
-    return MarkerHash(a, b);
-  }
-}
-
-/// Computes a stable, deterministic polar offset for an item at a shared location.
-/// Derived strictly from [originalPosition] and [markerId].
-/// Completely independent of list ordering, item count, or other items.
-LatLng computeStableMarkerPosition(LatLng originalPosition, String markerId) {
-  final hashes = MarkerHash.fromId(markerId);
-
-  // Continuous angle in [0, 2*pi) over 32-bit integer space (billions of discrete angles)
-  final angle = ((hashes.hashA & 0x7FFFFFFF) / 0x7FFFFFFF) * (2 * math.pi);
-
-  // Continuous radius between 12m and 28m
-  const double minRadius = 0.00012; // ~13 meters
-  const double maxRadius = 0.00028; // ~31 meters
-  final radius = minRadius + (((hashes.hashB & 0x7FFFFFFF) / 0x7FFFFFFF) * (maxRadius - minRadius));
-
-  final latOffset = radius * math.cos(angle);
-  final cosLat = math.cos(originalPosition.latitude * math.pi / 180.0);
-  final lngOffset = (cosLat.abs() > 0.0001)
-      ? (radius / cosLat) * math.sin(angle)
-      : radius * math.sin(angle);
-
-  return LatLng(
-    originalPosition.latitude + latOffset,
-    originalPosition.longitude + lngOffset,
-  );
-}
-
-/// Backward compatibility alias for [computeStableMarkerPosition].
-LatLng computeStableCollisionOffset(LatLng originalPosition, String markerId) {
-  return computeStableMarkerPosition(originalPosition, markerId);
+/// Keep real coordinates, including when several entries share one building.
+List<UnifiedMapMarkerItem> markersAtSelection(
+  List<UnifiedMapMarkerItem> visible, SubRequest selected,
+) {
+  final id = selected.canonicalTargetId;
+  if (id == null) return const [];
+  final point = visible.where((m) =>
+      m.groupedGigs.any((g) => g.canonicalTargetId == id)).firstOrNull?.position;
+  if (point == null) return const [];
+  return visible.where((m) => m.position == point).toList();
 }
 
 /// Centralized bitmap cache for Map View marker icons.

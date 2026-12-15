@@ -5,12 +5,14 @@ import '../services/location_service.dart';
 class SubRequestMapTarget {
   const SubRequestMapTarget._({
     required this.id,
+    required this.request,
     required this.latitude,
     required this.longitude,
     required this.approximate,
   });
 
   final String id;
+  final SubRequest request;
   final double latitude;
   final double longitude;
   final bool approximate;
@@ -33,6 +35,7 @@ class SubRequestMapTarget {
     if (location == null) return null;
     return SubRequestMapTarget._(
       id: id,
+      request: request,
       latitude: location.latitude!,
       longitude: location.longitude!,
       approximate: location.precision == LocationPrecision.city,

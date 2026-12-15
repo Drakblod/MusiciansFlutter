@@ -561,6 +561,25 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
           [city.lat, city.lng, 'city']);
         await assertFails(outsider.ref(privatePath).get());
 
+        // The callable must not offer a location oracle to a non-favorite.
+        const data = {source:'request', id:'private_' + variant, address, city:'Ljusdal'};
+        const hidden = await httpsCallable(clientFunctionsCarol,'resolveMapAddress')(data);
+        assert.strictEqual(hidden.data,null);
+        const {resolveMapAddress} = require('../map_address');
+        const located = await resolveMapAddress({auth:{uid:userBob},data},adminDb,
+          ()=>'synthetic',()=>false,async () => ({ok:true,json:async()=>({
+            status:'OK',results:[{
+              address_components:[{types:['route'],long_name:'Torggatan'},
+                {types:['street_number'],long_name:'14'}, {types:['postal_town'],long_name:'Ljusdal'}],
+              geometry:{location_type:'ROOFTOP',location:point},
+            }],
+          })}));
+        assert.deepStrictEqual(located,{latitude:point.lat,longitude:point.lng});
+        assert.deepStrictEqual(pointOf((await favorite.ref(privatePath).get()).val()),
+          [city.lat, city.lng, 'city'], 'Provider coordinates must not be persisted');
+        await assertFails(outsider.ref('mapAddressRateState').get());
+        await assertFails(outsider.ref('mapAddressRateState').set({globalCount:0}));
+
         const lidingo = 'Askrikevägen 2, Lidingö';
         const lidingoWithPostcode = 'Askrikevägen 2, 181 28 Lidingö, Sverige';
         await call('lidingo_list', [slot('lidingo_list', lidingo, { showOnMapView: false })], { bandId });
@@ -580,6 +599,16 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
           assert.strictEqual((await canonical(id).get()).val().Location, label);
         }
 
+        const correct = {action:'setMapVisibility', subRequestId:'lidingo_sub_' + variant,
+          showOnMapView:true, pin:{address:lidingo, latitude:59.36, longitude:18.14}};
+        await assert.rejects(httpsCallable(clientFunctionsBob,'publishSubRequestGroup')(correct),
+          error => error.code === 'functions/permission-denied');
+        await publish(correct);
+        await publish(correct);
+        assert.deepStrictEqual(pointOf(await publicRow('lidingo_sub')), [59.36,18.14,'exact']);
+        assert.deepStrictEqual(pointOf(await publicRow('lidingo_other')), [59.3642,18.1310,'city']);
+        await assert.rejects(publish({...correct,pin:{...correct.pin,latitude:59.37}}),
+          error => error.code === 'functions/failed-precondition');
         await call('linked', [slot('linked', 'Torggatan 14')], { bandId, eventId: 'linked' });
         const linked = await publicRow('linked');
         assert.strictEqual(linked.location, 'Torggatan 14');

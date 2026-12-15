@@ -310,6 +310,34 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('A manager can replace a published approximate street pin', (tester) async {
+    final service = ManageService()
+      ..requests = [request(id: 'selected').copyWith(
+        location: 'Askrikevägen 2, Lidingö', showOnMapView: true,
+        locationPrecision: LocationPrecision.city, latitude: 59.3642, longitude: 18.131,
+        extraFields: {'mapAddressResolved': true},
+      )];
+    await mount(tester, service, openRealDetails: true);
+    await tester.tap(card('selected'));
+    await settle(tester);
+    final edit = find.text('Show Location/Pin in Map View');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await settle(tester);
+    await tester.tap(find.text('Set map pin'));
+    await settle(tester);
+    tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(const LatLng(59.36, 18.14));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Use this pin'));
+    await settle(tester);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(service.mapUpdates, [('selected', true)]);
+    expect(service.requests.single.locationPrecision, LocationPrecision.exact);
+    expect(service.requests.single.location, 'Askrikevägen 2, Lidingö');
+    await unmount(tester);
+  });
+
   testWidgets('Manage shows saved details and opens only the selected request responses', (tester) async {
     tester.view.physicalSize = const Size(430, 1440);
     tester.view.devicePixelRatio = 1;
