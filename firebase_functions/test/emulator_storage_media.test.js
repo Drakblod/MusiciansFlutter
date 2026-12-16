@@ -22,7 +22,13 @@ describe('Production region preflight',()=>{
     const source=fs.readFileSync(path.join(__dirname,'../index.js'),'utf8');
     // The existing scheduled job keeps its own region and runtime independently of RTDB.
     assert.match(source,/exports\.checkEventReminders = functions\.region\('us-central1'\)\s*\.runWith\(\{ preserveExternalChanges: true \}\)\.pubsub\s*\.schedule\('every 1 hours'\)/);
-    assert.match(source,/exports\.storageMedia = onRequest\(\{region:'europe-west1'/);
+    const mediaOptions = source.match(/exports\.storageMedia\s*=\s*onRequest\(\{([^}]*)\}/)?.[1];
+    assert.ok(mediaOptions, 'Missing storageMedia runtime options');
+    assert.match(mediaOptions, /\bregion:\s*'europe-west1'/);
+    assert.match(mediaOptions, /\bcors:\s*true\b/);
+    assert.match(mediaOptions, /\btimeoutSeconds:\s*540\b/);
+    assert.match(mediaOptions, /\bingressSettings:\s*'ALLOW_ALL'/);
+    assert.match(mediaOptions, /\bserviceAccount:\s*'674065132924-compute@developer\.gserviceaccount\.com'/);
   });
 });
 
