@@ -117,6 +117,15 @@ class _CreateEventPageState extends State<CreateEventPage> {
           ? widget.existingGroupEvents!.first
           : null);
 
+  // Older single dates often mirror the main text. Keep their saved text
+  // intact if the organizer adds another date or cancels an edit.
+  bool _usesMainDescription(EventRehearsal? part) {
+    if (part == null || part.description.isEmpty) return true;
+    final original = _originalEvent;
+    return original != null && original.rehearsals.length == 1 &&
+        original.rehearsals.single.id == part.id && original.description == part.description;
+  }
+
   bool get _showsLegacyEventFields => _originalEvent?.rehearsals.isEmpty == true;
 
   int? get _savedTimestampDeadline {
@@ -848,27 +857,17 @@ class _CreateEventPageState extends State<CreateEventPage> {
               },
             ),
           const SizedBox(height: 12),
-          // Description
-          TextFormField(
-            controller: draft.description,
-            onChanged: markTouched,
-            style: GoogleFonts.inter(color: Colors.white),
-            maxLines: 2,
-            decoration: InputDecoration(
-              labelText: 'Description / Details',
-              labelStyle: GoogleFonts.inter(
-                color: AppTheme.textSecondary,
-                fontStyle: FontStyle.italic,
-                fontSize: 13,
-              ),
-              hintText: 'e.g. Load-in at 16:00, Soundcheck at 17:30...',
-              hintStyle: GoogleFonts.inter(
-                color: AppTheme.textSecondary.withValues(alpha: 0.7),
-                fontStyle: FontStyle.italic,
-                fontSize: 13,
+          if (_partCount > 1 || !_usesMainDescription(draft.source))
+            TextFormField(
+              controller: draft.description,
+              onChanged: markTouched,
+              style: GoogleFonts.inter(color: Colors.white),
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Event Part Description',
+                hintText: 'Details for this part only',
               ),
             ),
-          ),
           const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.end,
@@ -1507,7 +1506,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
       final scheduleSummary = bandEventScheduleSummary(original, firstScheduled);
       final parentLocation = scheduleSummary?.location ?? _locationController.text.trim();
       final parentVenue = scheduleSummary?.venue ?? original?.venue ?? '';
-      final parentDescription = scheduleSummary?.description ?? _descriptionController.text.trim();
+      final parentDescription = _descriptionController.text.trim();
+      final schedule = _rehearsals.length == 1 && _usesMainDescription(_rehearsals.single)
+          ? [_rehearsals.single.copyWith(description: parentDescription)]
+          : _rehearsals;
       final parentType = scheduleSummary?.type ?? _eventType;
       final requestDate = scheduleSummary == null
           ? start
@@ -1635,7 +1637,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
             (widget.existingGroupEvents != null && widget.existingGroupEvents!.isNotEmpty
                 ? widget.existingGroupEvents!.first.responses
                 : {}),
-        rehearsals: _rehearsals,
+        rehearsals: schedule,
         excludedMemberIds: _excludedMemberIds.toList(),
         externalInvitees: updatedInvitees,
         latitude: _canonicalLocation?.latitude,
@@ -1724,7 +1726,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         foregroundColor: AppTheme.primaryAccent,
       ),
       icon: const Icon(Icons.add, size: 18),
-      label: Text(_partCount == 0 ? 'Add Event' : 'Add Another Event'),
+      label: Text(_partCount == 0 ? 'Add Event' : 'Add Another Event Part'),
       onPressed: _draft?.touched == false ? null : () => _addNext(),
     );
   }
@@ -1822,28 +1824,19 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       },
                     ),
                     const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _descriptionController,
+                      style: GoogleFonts.inter(color: Colors.white),
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Main Event Description',
+                        hintText: 'What is this event about?',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     // Older events without schedule entries can still be edited.
                     if (_showsLegacyEventFields) ...[
-                      TextFormField(
-                        controller: _descriptionController,
-                        style: GoogleFonts.inter(color: Colors.white),
-                        maxLines: 3,
-                        decoration: InputDecoration(
-                          labelText: 'Event Description (Describe ALL parts of Main Event here)',
-                          labelStyle: GoogleFonts.inter(
-                            color: AppTheme.textSecondary,
-                            fontStyle: FontStyle.italic,
-                            fontSize: 13,
-                          ),
-                          hintText: 'What is this event about?',
-                          hintStyle: GoogleFonts.inter(
-                            color: AppTheme.textSecondary.withValues(alpha: 0.7),
-                            fontStyle: FontStyle.italic,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
                       LocationPickerField(
                         controller: _locationController,
                         initialLocation: _canonicalLocation,
@@ -2009,7 +2002,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                               dense: true,
                                               tilePadding: EdgeInsets.zero,
                                               childrenPadding: const EdgeInsets.only(bottom: 8),
-                                              title: Text('Description / Details',
+                                              title: Text('Event Part Description',
                                                 style: GoogleFonts.inter(fontSize: 11, color: Colors.white70)),
                                               children: [
                                                 Align(
@@ -2028,8 +2021,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
                           ],
                           if (_draft != null && _draft!.editIndex == null)
                             _buildPartEditor(_draft!),
-                          const SizedBox(height: 12),
-                          _buildAddScheduleEventButton(),
                         ],
                       ),
                     ),
@@ -2227,7 +2218,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
                     ),
                       ] else
                         const Text('Fill in the first event or tap Done to use the suggested date and times. Payment, members and RSVP settings will appear below.'),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 16),
+                    _buildAddScheduleEventButton(),
+                    const SizedBox(height: 16),
                     // 10. Save Button
                     AnimatedTapDetector(
                       onTap: _saveEvent,

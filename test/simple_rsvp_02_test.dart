@@ -240,16 +240,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Initially "Add Another Event" is visible
-      expect(find.text('Add Another Event'), findsOneWidget);
+      // Initially "Add Another Event Part" is visible
+      expect(find.text('Add Another Event Part'), findsOneWidget);
 
       // Add 6 attached events to reach max 6
       for (int i = 0; i < 6; i++) {
         await addBandEventScheduleItem(tester, 'Hall $i');
       }
 
-      // "Add Another Event" should now be hidden and max notice shown
-      expect(find.text('Add Another Event'), findsNothing);
+      // "Add Another Event Part" should now be hidden and max notice shown
+      expect(find.text('Add Another Event Part'), findsNothing);
       expect(find.text('Maximum 6 events per Event Schedule.'), findsOneWidget);
     });
 
@@ -318,7 +318,7 @@ void main() {
 
       // The named schedule item is the heading in Event Details.
       expect(find.text('EVENT 1'), findsNothing);
-      expect(find.text('Load-in & Line Check'), findsOneWidget);
+      expect(find.text('EVENT 1 · Load-in & Line Check'), findsOneWidget);
 
       // Check RSVP buttons inside the active accordion item
       expect(find.text('YES'), findsWidgets);
@@ -410,7 +410,7 @@ void main() {
       // The approved schedule UI exposes each saved response instead of a global banner.
       expect(find.text('YES'), findsOneWidget);
       expect(find.text('Unanswered'), findsNothing);
-      expect(find.text('Warmup'), findsOneWidget);
+      expect(find.text('EVENT 1 · Warmup'), findsOneWidget);
     });
 
     testWidgets('5. EventResultsPage displays multi-schedule items with filter pills and primary skills', (tester) async {

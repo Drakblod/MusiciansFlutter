@@ -36,7 +36,7 @@ Future<void> pumpUiTransitions(WidgetTester tester) async {
 Future<void> addBandEventScheduleItem(WidgetTester tester, String venueName) async {
   final venue = find.widgetWithText(TextFormField, 'Venue (optional)');
   if (venue.evaluate().isEmpty) {
-    final add = find.text('Add Another Event');
+    final add = find.text('Add Another Event Part');
     await tester.ensureVisible(add);
     await tester.tap(add);
     await pumpUiTransitions(tester);

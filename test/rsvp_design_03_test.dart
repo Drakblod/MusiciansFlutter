@@ -247,7 +247,7 @@ void main() {
       expect(tester.getTopLeft(find.text('Main Event Name')).dy,
           lessThan(tester.getTopLeft(find.text('EVENT SCHEDULE')).dy));
       expect(tester.getTopLeft(find.text('EVENT SCHEDULE')).dy,
-          lessThan(tester.getTopLeft(find.text('Add Another Event')).dy));
+          lessThan(tester.getTopLeft(find.text('Add Another Event Part')).dy));
 
       // 3. Parent container Date Range (Start Date and End Date) removed to save space and computed automatically
       expect(find.text('Start Date'), findsNothing);
@@ -292,8 +292,8 @@ void main() {
       expect(find.text('EVENT 1'), findsOneWidget);
       expect(find.text('EVENT 6'), findsOneWidget);
 
-      // Add Another Event is gone and limit notice is shown
-      expect(find.text('Add Another Event'), findsNothing);
+      // Add Another Event Part is gone and limit notice is shown
+      expect(find.text('Add Another Event Part'), findsNothing);
       expect(find.text('Maximum 6 events per Event Schedule.'), findsOneWidget);
     });
 

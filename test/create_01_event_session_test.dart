@@ -397,7 +397,12 @@ void main() {
       // Create Multiple Events is completely removed
       expect(find.text('Create Multiple Events'), findsNothing);
       expect(find.text('Publish Event'), findsOneWidget);
-      expect(find.text('Add Another Event'), findsOneWidget);
+      expect(find.text('Add Another Event Part'), findsOneWidget);
+      expect(find.text('Description / Details'), findsNothing);
+      expect(tester.getTopLeft(find.text('Main Event Name')).dy,
+          lessThan(tester.getTopLeft(find.text('Main Event Description')).dy));
+      expect(tester.getTopLeft(find.text('Main Event Description')).dy,
+          lessThan(tester.getTopLeft(find.text('EVENT SCHEDULE')).dy));
     });
 
     testWidgets('Duplicate Event copies the details to a new date and ID, and Cancel discards a draft', (tester) async {
@@ -424,12 +429,16 @@ void main() {
       final address = find.widgetWithText(TextFormField, 'Address');
       await tester.enterText(address, 'Askrikevägen 2, Lidingö');
       await pumpUiTransitions(tester);
+      expect(tester.getTopLeft(find.text('Create Event Chat')).dy,
+          lessThan(tester.getTopLeft(find.text('Add Another Event Part')).dy));
+      expect(tester.getTopLeft(find.text('Add Another Event Part')).dy,
+          lessThan(tester.getTopLeft(find.text('Publish Event')).dy));
       await tap('Duplicate Event');
       expect(tester.widget<TextFormField>(venue).controller!.text, 'Hall A');
       expect(tester.widget<TextFormField>(address).controller!.text, 'Askrikevägen 2, Lidingö');
       await tap('Show in Map View');
       await tester.enterText(venue, 'Hall B');
-      await tap('Add Another Event');
+      await tap('Add Another Event Part');
       await tester.enterText(venue, 'Discard this');
       await tap('Cancel');
       expect(find.text('2 Events'), findsOneWidget);
@@ -445,6 +454,47 @@ void main() {
       expect(DateTime.parse(items.last.date), DateTime(first.year, first.month, first.day + 1));
       expect(items.last.startTime, items.first.startTime);
       expect(items.last.endTime, items.first.endTime);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Adding a second date preserves the existing part and independent main description', (tester) async {
+      tester.view.physicalSize = const Size(430, 920);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = MockAppStateForCreate01Test();
+      final date = DateTime.now().add(const Duration(days: 6)).toIso8601String().split('T').first;
+      final event = BandEvent.fromJson({
+        'title': 'Two dates', 'description': 'First show',
+        'startDateTime': '${date}T19:00:00', 'endDateTime': '${date}T21:00:00',
+        'rehearsals': [
+          {'id': 'first', 'date': date, 'startTime': '19:00', 'endTime': '21:00',
+           'description': 'First show', 'location': 'Askrikevägen 2, Lidingö'},
+        ],
+      }, 'older');
+      await tester.pumpWidget(createTestWrapper(
+        appState: state,
+        child: CreateEventPage(bandId: 'band_1', existingEvent: event),
+      ));
+      await pumpUiTransitions(tester);
+      Future<void> tap(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.pump();
+        await tester.tap(target);
+        await pumpUiTransitions(tester);
+      }
+      final main = find.widgetWithText(TextFormField, 'Main Event Description');
+      expect(tester.widget<TextFormField>(main).controller!.text, 'First show');
+      await tester.enterText(main, 'Both shows');
+      await pumpUiTransitions(tester);
+      await tap('Add Another Event Part');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Second show');
+      await pumpUiTransitions(tester);
+      await tap('Publish Event');
+      final saved = state.mockFirebase.savedBandEvents.single;
+      final result = BandEvent.fromJson(saved.toJson(), saved.id!);
+      expect(result.description, 'Both shows');
+      expect(result.rehearsals.map((p) => p.description), ['First show', 'Second show']);
       expect(tester.takeException(), isNull);
     });
 
@@ -478,6 +528,7 @@ void main() {
       expect(find.textContaining('Enter event details or tap Done'), findsOneWidget);
       expect(appState.mockFirebase.savedBandEvents.isEmpty, isTrue);
 
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Solo show');
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Fasching');
       await pumpUiTransitions(tester);
       expect(find.text('EVENT SETTINGS'), findsOneWidget);
@@ -487,6 +538,8 @@ void main() {
       await pumpUiTransitions(tester);
       final saved = appState.mockFirebase.savedBandEvents.single;
       expect(saved.title, 'Club gig – Summer Tour');
+      expect(saved.description, 'Solo show');
+      expect(saved.rehearsals.single.description, 'Solo show');
       expect(saved.rehearsals.single.venue, 'Fasching');
       expect(saved.rehearsals.single.location, isEmpty);
       expect(saved.rehearsals.single.title, isEmpty);
@@ -549,7 +602,7 @@ void main() {
 
       // Enter session details
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio A');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Warmup rehearsal');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Warmup rehearsal');
 
       // Collapse the inline editor
       await tester.tap(find.text('Done'));
@@ -559,10 +612,8 @@ void main() {
       // Session card is visible
       expect(find.text('EVENT 1'), findsOneWidget);
       expect(find.text('@ Studio A'), findsOneWidget);
-      expect(find.text('Warmup rehearsal').hitTestable(), findsNothing);
-      await tester.tap(find.text('Description / Details'));
-      await pumpUiTransitions(tester);
-      expect(find.text('Warmup rehearsal').hitTestable(), findsOneWidget);
+      expect(find.text('Warmup rehearsal'), findsOneWidget);
+      expect(find.text('Event Part Description'), findsNothing);
       expect(find.text('1 Event'), findsOneWidget);
 
       // Edit session
@@ -579,7 +630,7 @@ void main() {
       expect(find.text('@ Studio B (Updated)'), findsOneWidget);
 
       // Add a second session
-      await tester.tap(find.text('Add Another Event'));
+      await tester.tap(find.text('Add Another Event Part'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio C');
@@ -1259,15 +1310,15 @@ void main() {
       expect(tester.widget<OpenEventAddressButton>(
         find.byType(OpenEventAddressButton),
       ).address, address);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Sectional rehearsal');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Summer tour');
 
       // Add Session 2
-      await tester.tap(find.text('Add Another Event'));
+      await tester.tap(find.text('Add Another Event Part'));
       await pumpUiTransitions(tester);
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio 21');
       await tester.pump();
       expect(find.text('Open in Google Maps'), findsNothing);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Description / Details'), 'Dress rehearsal');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Dress rehearsal');
       await tester.tap(find.text('Done'));
       await pumpUiTransitions(tester);
 
@@ -1298,7 +1349,7 @@ void main() {
       expect(savedEvent.title, equals('Club gig – Summer Tour'));
       expect(savedEvent.location, address);
       expect(savedEvent.venue, 'Studio A');
-      expect(savedEvent.description, equals('Sectional rehearsal'));
+      expect(savedEvent.description, equals('Summer tour'));
       expect(savedEvent.rehearsals.length, equals(2));
       expect(appState.mockFirebase.eventRoomEventIds, [savedEvent.id]);
       final reloaded = BandEvent.fromJson(savedEvent.toJson(), savedEvent.id!);
@@ -1313,7 +1364,7 @@ void main() {
       expect(reloaded.rehearsals[0].longitude, 18.1310);
       expect(reloaded.rehearsals[0].locationPrecision, 'city');
       expect(reloaded.rehearsals[0].city, 'Lidingö');
-      expect(savedEvent.rehearsals[0].description, equals('Sectional rehearsal'));
+      expect(savedEvent.rehearsals[0].description, isEmpty);
       expect(reloaded.rehearsals[1].location, isEmpty);
       expect(reloaded.rehearsals[1].latitude, isNull);
       expect(reloaded.rehearsals[1].longitude, isNull);
