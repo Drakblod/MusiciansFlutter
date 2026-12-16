@@ -5,6 +5,7 @@ import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/login_feedback.dart';
 import '../widgets/gradient_scaffold.dart';
+import '../widgets/password_dialog.dart';
 import '../widgets/animated_tap_detector.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -34,7 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final appState = Provider.of<AppState>(context, listen: false);
     setState(() { _submitting = true; _failure = null; });
     try {
-      await appState.login(_emailController.text.trim(), _passwordController.text.trim());
+      await appState.login(_emailController.text.trim(), _passwordController.text);
       if (mounted) Navigator.pushReplacementNamed(context, '/main-nav');
     } catch (error) {
       if (mounted) setState(() => _failure = loginFailureMessage(error));
@@ -160,7 +161,25 @@ class _LoginScreenState extends State<LoginScreen> {
                     return null;
                   },
                 ),
-                const SizedBox(height: 30),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _submitting ? null : () {
+                      final service = context.read<AppState>().firebaseService;
+                      showDialog<void>(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) => PasswordDialog.reset(
+                          service: service,
+                          initialEmail: _emailController.text.trim(),
+                        ),
+                      );
+                    },
+                    child: const Text('Forgot Password?',
+                        style: TextStyle(color: AppTheme.secondaryAccent)),
+                  ),
+                ),
+                const SizedBox(height: 8),
 
                 if (_failure != null) ...[
                   Semantics(liveRegion: true, child: Text(

@@ -20,6 +20,7 @@ import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/login_screen.dart';
+import 'package:musicians_flutter/widgets/custom_top_bar.dart';
 import 'package:musicians_flutter/views/sub_request_responses_screen.dart';
 import 'package:musicians_flutter/views/sub_request_response_details_screen.dart';
 import 'package:musicians_flutter/widgets/request_management_gate.dart';
@@ -27,6 +28,7 @@ import 'registration_secondary_skills_01_test.dart' as fixtures;
 
 class LoginService extends Fake implements FirebaseService {
   int calls = 0;
+  String? submittedPassword;
   Completer<UserCredential> pending = Completer<UserCredential>();
   @override
   bool get isLoggedIn => false;
@@ -35,7 +37,56 @@ class LoginService extends Fake implements FirebaseService {
   @override
   Future<UserCredential> loginAsync(String email, String password) {
     calls++;
+    submittedPassword = password;
     return pending.future;
+  }
+}
+
+class _PasswordAuth extends fixtures.GateAuthPlatform {
+  late final passwordUser = _PasswordUser(this);
+  @override
+  platform.UserPlatform get currentUser => passwordUser;
+
+  final resetEmails = <String>[];
+  String? resetError;
+  Completer<void>? wait;
+
+  @override
+  Future<void> sendPasswordResetEmail(
+    String email, [
+    ActionCodeSettings? actionCodeSettings,
+  ]) async {
+    resetEmails.add(email);
+    if (resetError != null) {
+      throw FirebaseAuthException(code: resetError!, message: 'private error');
+    }
+    await wait?.future;
+  }
+}
+
+class _PasswordUser extends fixtures.GateAuthUser {
+  _PasswordUser(super.auth);
+
+  @override
+  String get email => 'owner@example.test';
+  final calls = <String>[];
+
+  @override
+  Future<platform.UserCredentialPlatform> reauthenticateWithCredential(
+    AuthCredential credential,
+  ) async {
+    calls.add('reauth');
+    final password = credential as EmailAuthCredential;
+    expect(password.email, email);
+    if (password.password != 'old-pass') {
+      throw FirebaseAuthException(code: 'invalid-credential');
+    }
+    return fixtures.GateAuthCredential(auth, this);
+  }
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    calls.add('update:$newPassword');
   }
 }
 
@@ -152,6 +203,8 @@ class GuardState extends ChangeNotifier implements AppState {
   @override
   bool get hasUnreadMessages => false;
   @override
+  bool get isWhiteMapTheme => false;
+  @override
   List<AppNotification> get userNotifications => [];
   void switchUser(String? uid) {
     service.uid = uid;
@@ -248,11 +301,152 @@ void main() {
           return null;
         });
   });
+  final auth = _PasswordAuth();
   setUp(() {
-    platform.FirebaseAuthPlatform.instance = fixtures.GateAuthPlatform();
+    platform.FirebaseAuthPlatform.instance = auth;
     SharedPreferences.setMockInitialValues({});
     GoogleFonts.config.allowRuntimeFetching = false;
   });
+  group('Password flows', () {
+    late GuardState state;
+
+    setUp(() {
+      auth.resetEmails.clear();
+      auth.resetError = null;
+      auth.wait = null;
+      auth.passwordUser.calls.clear();
+      state = GuardState(GuardService(World())..uid = 'a');
+    });
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await pump(tester);
+      await tester.tap(finder);
+      await pump(tester);
+    }
+
+    Future<void> openChange(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await mount(tester, state, const Scaffold(appBar: CustomTopBar()));
+      await tap(tester, find.byIcon(Icons.settings_outlined));
+      await tap(tester, find.text('Change Password'));
+      expect(find.byType(TextFormField), findsNWidgets(3));
+      for (final field in tester.widgetList<TextField>(
+        find.byType(TextField),
+      )) {
+        expect(field.obscureText, isTrue);
+      }
+    }
+
+    testWidgets('Forgot Password reuses email, validates and sends once', (
+      tester,
+    ) async {
+      await mount(tester, state, const LoginScreen());
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        '  owner@example.test ',
+      );
+      await tap(tester, find.text('Forgot Password?'));
+      expect(find.text('owner@example.test'), findsOneWidget);
+      final email = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(email, 'not-an-email');
+      await tap(tester, find.text('Send Reset Link'));
+      expect(find.text('Enter a valid email address.'), findsOneWidget);
+      expect(auth.resetEmails, isEmpty);
+      await tester.enterText(email, '  owner@example.test ');
+      auth.wait = Completer<void>();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await pump(tester);
+      expect(find.text('Please wait…'), findsOneWidget);
+      auth.wait!.complete();
+      await pump(tester);
+      expect(auth.resetEmails, ['owner@example.test']);
+      expect(find.textContaining('If an account exists'), findsOneWidget);
+      await tap(tester, find.text('Done'));
+      expect(find.byType(LoginScreen), findsOneWidget);
+      await finish(tester, state);
+    });
+
+    testWidgets(
+      'Reset can be cancelled and handles network and unknown accounts safely',
+      (tester) async {
+        await mount(tester, state, const LoginScreen());
+        await tester.enterText(
+          find.byType(TextFormField).first,
+          'nobody@example.test',
+        );
+        await tap(tester, find.text('Forgot Password?'));
+        await tap(tester, find.text('Cancel'));
+        expect(auth.resetEmails, isEmpty);
+        await tap(tester, find.text('Forgot Password?'));
+        auth.resetError = 'network-request-failed';
+        await tap(tester, find.text('Send Reset Link'));
+        expect(find.textContaining('internet connection'), findsOneWidget);
+        expect(find.textContaining('private error'), findsNothing);
+        auth.resetError = 'user-not-found';
+        await tap(tester, find.text('Send Reset Link'));
+        expect(find.textContaining('If an account exists'), findsOneWidget);
+        expect(find.textContaining('private error'), findsNothing);
+        await finish(tester, state);
+      },
+    );
+
+    testWidgets(
+      'Change Password on 320px verifies current password before update',
+      (tester) async {
+        await openChange(tester);
+        final fields = find.byType(TextFormField);
+        await tester.enterText(fields.first, 'wrong-pass');
+        await tester.enterText(fields.at(1), 'short');
+        await tester.enterText(fields.last, 'different');
+        await tap(tester, find.text('Save Password'));
+        expect(find.text('Use at least 6 characters.'), findsOneWidget);
+        expect(find.text('Passwords do not match.'), findsOneWidget);
+        expect(auth.passwordUser.calls, isEmpty);
+        await tester.enterText(fields.at(1), 'new-pass');
+        await tester.enterText(fields.last, 'new-pass');
+        await tap(tester, find.text('Save Password'));
+        expect(
+          find.text('Your current password is incorrect.'),
+          findsOneWidget,
+        );
+        expect(auth.passwordUser.calls, ['reauth']);
+        await tester.enterText(fields.first, 'old-pass');
+        await tap(tester, find.text('Save Password'));
+        expect(auth.passwordUser.calls, ['reauth', 'reauth', 'update:new-pass']);
+        expect(find.text('Your password has been changed.'), findsOneWidget);
+        await tap(tester, find.text('Done'));
+        expect(find.byType(AlertDialog), findsNothing);
+        await finish(tester, state);
+      },
+    );
+
+    testWidgets(
+      'Change Password rejects an outdated account and supports Cancel',
+      (tester) async {
+        await openChange(tester);
+        await tap(tester, find.text('Cancel'));
+        expect(auth.passwordUser.calls, isEmpty);
+        await expectLater(
+          state.service.changePasswordAsync(
+            userId: 'another',
+            currentPassword: 'old-pass',
+            newPassword: 'new-pass',
+          ),
+          throwsA(isA<FirebaseAuthException>()),
+        );
+        expect(auth.passwordUser.calls, isEmpty);
+        await finish(tester, state);
+      },
+    );
+  });
+
   final errors = {
     'user-not-found': 'Incorrect email or password.',
     'wrong-password': 'Incorrect email or password.',
@@ -356,12 +550,13 @@ void main() {
         find.byType(TextFormField).first,
         'alex@example.com',
       );
-      await tester.enterText(find.byType(TextFormField).last, 'password');
+      await tester.enterText(find.byType(TextFormField).last, ' password ');
       await tester.tap(find.text('Login'));
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(service.calls, 1);
+      expect(service.submittedPassword, ' password ');
       service.pending.complete(Credential());
       await pump(tester);
       expect(find.text('Signed in destination'), findsOneWidget);

@@ -1,4 +1,5 @@
 import 'user_safety_actions.dart';
+import 'password_dialog.dart';
 import 'dart:ui';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -381,6 +382,26 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                   },
                 ),
                 const SizedBox(height: 12),
+                if (appState.currentUserId case final String uid) ...[
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.lock_outline_rounded,
+                    title: 'Change Password',
+                    color: AppTheme.secondaryAccent,
+                    onTap: () {
+                      Navigator.pop(dialogContext);
+                      showDialog<void>(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) => PasswordDialog.change(
+                          service: appState.firebaseService,
+                          userId: uid,
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 _buildMenuItem(
                   context,
                   icon: Icons.logout_rounded,
@@ -806,15 +827,16 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
           children: [
             Icon(icon, color: color, size: 20),
             const SizedBox(width: 12),
-            Text(
-              title,
-              style: GoogleFonts.inter(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
+            Expanded(
+              child: Text(
+                title,
+                style: GoogleFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
               ),
             ),
-            const Spacer(),
             const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white24, size: 14),
           ],
         ),

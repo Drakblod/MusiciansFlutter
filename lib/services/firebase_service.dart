@@ -155,6 +155,34 @@ class FirebaseService {
     );
   }
 
+  Future<void> sendPasswordResetEmailAsync(String email) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (error) {
+      // Keep the response neutral even in projects without enumeration protection.
+      if (error.code != 'user-not-found' && error.code != 'user-disabled') rethrow;
+    }
+  }
+
+  Future<void> changePasswordAsync({
+    required String userId,
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || user.uid != userId || email == null || email.isEmpty) {
+      throw FirebaseAuthException(code: 'requires-recent-login');
+    }
+    await user.reauthenticateWithCredential(
+      EmailAuthProvider.credential(email: email, password: currentPassword),
+    );
+    if (_auth.currentUser?.uid != userId) {
+      throw FirebaseAuthException(code: 'user-mismatch');
+    }
+    await user.updatePassword(newPassword);
+  }
+
   Future<UserCredential> registerAsync(
     String email,
     String password,
