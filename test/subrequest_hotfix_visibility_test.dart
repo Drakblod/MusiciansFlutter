@@ -285,7 +285,7 @@ void main() {
   });
 
   group('HOTFIX 2.78.6 — SubRequest Visibility & Management Gates', () {
-    testWidgets('1. Manage Requests entry is visible in FindSubScreen even when active count is 0', (tester) async {
+    testWidgets('1. Find Musician has no management button when there are no active requests', (tester) async {
       final mockService = MockHotfixFirebaseService();
       final appState = MockHotfixAppState(mockService);
 
@@ -301,11 +301,19 @@ void main() {
       await tester.pump();
       await pumpUiTransitions(tester);
 
-      expect(find.text('Manage Requests'), findsOneWidget);
+      expect(find.text('Manage Requests'), findsNothing);
+      expect(find.text('Manage'), findsNothing);
     });
 
-    testWidgets('2. Entry opens existing management screen (SubRequestResponsesScreen)', (tester) async {
+    testWidgets('2. The active requests card opens the management screen for its band', (tester) async {
       final mockService = MockHotfixFirebaseService();
+      final request = SubRequest(
+        id: 'active_request',
+        bandId: 'band_1',
+        status: 'published',
+      );
+      mockService.publicFeeds['active_request'] = request;
+      mockService.canonicalSubRequests['active_request'] = request;
       final appState = MockHotfixAppState(mockService);
 
       await tester.pumpWidget(
@@ -316,8 +324,8 @@ void main() {
             routes: {
               '/find-sub': (context) => const FindSubScreen(bandId: 'band_1'),
               '/sub-request-responses': (context) {
-                final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
-                return SubRequestResponsesScreen(bandId: args?['bandId'] ?? 'band_1');
+                final args = ModalRoute.of(context)!.settings.arguments as Map<String, dynamic>;
+                return SubRequestResponsesScreen(bandId: args['bandId'] as String);
               },
             },
           ),
@@ -327,14 +335,18 @@ void main() {
       await tester.pump();
       await pumpUiTransitions(tester);
 
-      final manageBtn = find.text('Manage Requests');
+      expect(find.text('Manage Requests'), findsNothing);
+      expect(find.text('1 Active Request'), findsOneWidget);
+      final manageBtn = find.text('Manage');
       expect(manageBtn, findsOneWidget);
 
       await tester.tap(manageBtn);
       await tester.pump();
       await pumpUiTransitions(tester);
 
-      expect(find.byType(SubRequestResponsesScreen), findsOneWidget);
+      final destination = find.byType(SubRequestResponsesScreen);
+      expect(destination, findsOneWidget);
+      expect(tester.widget<SubRequestResponsesScreen>(destination).bandId, 'band_1');
     });
 
     testWidgets('3. Creator feed request is displayed in creator management screen', (tester) async {
@@ -707,6 +719,13 @@ void main() {
 
     testWidgets('15. 320 px layout has no overflow', (tester) async {
       final mockService = MockHotfixFirebaseService();
+      final request = SubRequest(
+        id: 'active_request',
+        bandId: 'band_1',
+        status: 'published',
+      );
+      mockService.publicFeeds['active_request'] = request;
+      mockService.canonicalSubRequests['active_request'] = request;
       final appState = MockHotfixAppState(mockService);
 
       tester.view.physicalSize = const Size(320, 640);
@@ -729,7 +748,9 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Manage Requests'), findsOneWidget);
+      expect(find.text('FIND MUSICIAN/VOCALIST'), findsOneWidget);
+      expect(find.text('Manage Requests'), findsNothing);
+      expect(find.text('Manage'), findsOneWidget);
     });
   });
 }

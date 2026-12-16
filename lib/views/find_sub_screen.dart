@@ -1633,51 +1633,14 @@ class _FindSubScreenState extends State<_FindSubForm> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        Text(
-                          'FIND MUSICIAN/VOCALIST',
-                          style: GoogleFonts.outfit(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                        RequestManagementGate(hideWhenDenied:true,bandId:widget.bandId ?? appState.activeBandId ?? 'freelance',builder:(_) => TextButton.icon(
-                          key: const Key('manage_requests_btn'),
-                          style: TextButton.styleFrom(
-                            backgroundColor: AppTheme.primaryAccent.withOpacity(0.15),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              side: BorderSide(color: AppTheme.primaryAccent.withOpacity(0.4)),
-                            ),
-                          ),
-                          icon: const Icon(Icons.assignment_ind_outlined, size: 16, color: AppTheme.primaryAccent),
-                          label: Text(
-                            'Manage Requests',
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                          onPressed: () async {
-                            final effectiveBandId = widget.bandId ?? appState.activeBandId ?? 'freelance';
-                            await Navigator.pushNamed(
-                              context,
-                              '/sub-request-responses',
-                              arguments: {'bandId': effectiveBandId},
-                            );
-                            await _refreshActiveBandRequestCount(appState, effectiveBandId);
-                          },
-                        )),
-                      ],
+                    Text(
+                      'FIND MUSICIAN/VOCALIST',
+                      style: GoogleFonts.outfit(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                        letterSpacing: 1.2,
+                      ),
                     ),
                     const SizedBox(height: 16),
 

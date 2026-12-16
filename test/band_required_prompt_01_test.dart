@@ -698,9 +698,11 @@ void main() {
 
     expect(find.textContaining('2 active requests'), findsNothing);
     expect(find.byType(FindSubScreen), findsOneWidget);
-    final manage = find.byKey(const Key('manage_requests_btn'));
-    await tester.ensureVisible(manage);
-    await tester.tap(manage);
+    expect(find.text('Manage Requests'), findsNothing);
+    expect(find.text('Manage'), findsNothing);
+    unawaited(tester.state<NavigatorState>(find.byType(Navigator)).pushNamed<void>(
+      '/sub-request-responses', arguments: {'bandId': 'real'},
+    ));
     await guards.settle(tester);
     expect(find.text('No active requests found.'), findsOneWidget);
     await tester.tap(find.text('Member (0)'));
