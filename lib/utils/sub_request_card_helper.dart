@@ -882,9 +882,8 @@ Future<List<RequestManagementAccess>> loadActiveManageRequests({
     ),
     now: now(),
   );
-  final authorized = <RequestManagementAccess>[];
-  for (final hint in candidates) {
-    if (!current()) return [];
+  Future<RequestManagementAccess?> verify(SubRequest hint) async {
+    if (!current()) return null;
     try {
       final access = await service.authorizeRequestManagement(
         bandId: bandId,
@@ -892,17 +891,27 @@ Future<List<RequestManagementAccess>> loadActiveManageRequests({
         expectedCreatorId: hint.creatorUserId ?? hint.userId,
         isCurrent: current,
       );
-      if (!current()) return [];
-      final request = access.request;
-      if (access.userId == scope.userId &&
+      if (current() &&
+          access.userId == scope.userId &&
           access.bandId == bandId &&
-          request?.bandId == bandId) {
-        authorized.add(access);
+          access.request?.bandId == bandId) {
+        return access;
       }
     } on PrivateDataAccessException {
       // An inaccessible or stale candidate is not a manageable request.
-      if (!current()) return [];
     }
+    return null;
+  }
+
+  // Each authorization reads several metadata paths. Bound concurrent work
+  // and preserve feed order regardless of which request finishes first.
+  const batchSize = 3;
+  final authorized = <RequestManagementAccess>[];
+  for (var i = 0; i < candidates.length; i += batchSize) {
+    final batch = candidates.skip(i).take(batchSize);
+    final checked = await Future.wait(batch.map(verify));
+    if (!current()) return [];
+    authorized.addAll(checked.whereType<RequestManagementAccess>());
   }
   final active = filterActiveManageRequests(
     authorized.map((access) => access.request!),

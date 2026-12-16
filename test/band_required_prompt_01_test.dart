@@ -15,6 +15,7 @@ import 'package:musicians_flutter/models/band.dart';
 import 'package:musicians_flutter/models/request_management_access.dart';
 import 'package:musicians_flutter/services/firebase_service.dart' show PrivateDataAccessException;
 import 'package:musicians_flutter/utils/band_membership_policy.dart';
+import 'package:musicians_flutter/utils/sub_request_card_helper.dart' show loadActiveManageRequests;
 import 'package:musicians_flutter/views/home_screen.dart';
 import 'package:musicians_flutter/views/band_room_chat_screen.dart';
 import 'package:musicians_flutter/views/find_sub_screen.dart';
@@ -44,6 +45,8 @@ class PromptService extends guards.GuardService {
     return super.getBandInfoAsync(bandId);
   }
 
+  final checks = <String>[];
+  final pendingChecks = <String, Completer<void>>{};
   Completer<List<SubRequest>>? delayedRequests;
   List<SubRequest> activeRequests = [];
   List<SubRequest> visibleRequests = [];
@@ -61,6 +64,10 @@ class PromptService extends guards.GuardService {
   }) async {
     if (!(isCurrent?.call() ?? true) || !BandMembershipPolicy.canStaff(bands[bandId], uid)) {
       throw const PrivateDataAccessException();
+    }
+    if (requestId != null) {
+      checks.add(requestId);
+      await pendingChecks[requestId]?.future;
     }
     final request = requestId == null ? null : [...activeRequests, ...visibleRequests]
         .where((request) => (request.subRequestId ?? request.id) == requestId)
@@ -569,6 +576,47 @@ void main() {
     noProtectedWork(state, spy);
   });
 
+  test('Checks requests in bounded batches without changing their order', () async {
+    final service = PromptService();
+    service.bands['real'] = guards.realBand();
+    final scope = await service.authorizeRequestManagement(bandId: 'real');
+    for (final id in ['a', 'b', 'c', 'd']) {
+      service.activeRequests.add(SubRequest(id: id, bandId: 'real', status: 'published'));
+      service.pendingChecks[id] = Completer<void>();
+    }
+    final result = loadActiveManageRequests(
+      service: service,
+      scope: scope,
+      now: DateTime.now,
+      isCurrent: () => true,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(service.checks, ['a', 'b', 'c']);
+    for (final id in ['c', 'b', 'a', 'd']) {
+      service.pendingChecks[id]!.complete();
+    }
+    expect((await result).map((a) => a.request!.id), ['a', 'b', 'c', 'd']);
+  });
+
+  testWidgets('Find Musician indicates progress until the count is available', (tester) async {
+    await guards.size(tester);
+    final state = PromptState();
+    state.service.bands['real'] = guards.realBand();
+    state.service.delayedRequests = Completer<List<SubRequest>>();
+    await tester.pumpWidget(app(state, RouteSpy(), const HomeScreen()));
+    await guards.settle(tester);
+    await click(tester, true);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(FindSubScreen), findsNothing);
+    state.service.activeRequests = [
+      SubRequest(id: 'active', bandId: 'real', status: 'published'),
+    ];
+    state.service.delayedRequests!.complete(state.service.activeRequests);
+    await guards.settle(tester);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('You have 1 active request for Verified Band.'), findsOneWidget);
+  });
+
   testWidgets(
     'late staffing data cannot navigate or expose a prior user request sheet',
     (tester) async {
@@ -584,6 +632,7 @@ void main() {
       state.service.uid = 'b';
       state.notifyListeners();
       await guards.settle(tester);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       pending.complete([SubRequest(bandId: 'real', status: 'pending')]);
       await guards.settle(tester);
       expect(find.text('FIND MUSICIAN / SUBSTITUTE'), findsNothing);
@@ -654,7 +703,7 @@ void main() {
     await tester.tap(manage);
     await guards.settle(tester);
     expect(find.text('No active requests found.'), findsOneWidget);
-    await tester.tap(find.text('New Members'));
+    await tester.tap(find.text('Member (0)'));
     await guards.settle(tester);
     expect(find.text('No active requests found.'), findsOneWidget);
   });
@@ -680,7 +729,7 @@ void main() {
     final memberCard = find.byKey(const ValueKey('view_responses_member'));
     expect(subCard, findsOneWidget);
     expect(memberCard, findsNothing);
-    await tester.tap(find.text('New Members'));
+    await tester.tap(find.text('Member (1)'));
     await guards.settle(tester);
     expect(subCard, findsNothing);
     expect(memberCard, findsOneWidget);

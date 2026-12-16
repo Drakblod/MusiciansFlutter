@@ -109,9 +109,13 @@ class FirebaseService {
   // Production callers use the existing authenticated RTDB reference.
   final Future<Object?> Function(String path)? _membershipRead;
   final Future<Object?> Function(String path)? _catalogueRead;
+  final Future<Object?> Function(String path)? _requestFeedRead;
   FirebaseService({Future<Object?> Function(String path)? membershipRead,
-    Future<Object?> Function(String path)? catalogueRead})
-      : _membershipRead = membershipRead, _catalogueRead = catalogueRead;
+      Future<Object?> Function(String path)? catalogueRead,
+      Future<Object?> Function(String path)? requestFeedRead})
+      : _membershipRead = membershipRead,
+        _catalogueRead = catalogueRead,
+        _requestFeedRead = requestFeedRead;
 
   static final StreamController<Map<String, dynamic>>
   _notificationClickStreamController =
@@ -900,6 +904,29 @@ class FirebaseService {
     return combined.values.toList();
   });
 
+  Future<Object?> _readRequestFeed(String path) async {
+    final read = _requestFeedRead;
+    return read != null ? await read(path) : (await _dbRef(path).get()).value;
+  }
+
+  // Management loads both own and visible requests. Share the creator read
+  // only while in flight, with the original session check and no result cache.
+  final _creatorReads = <String, Future<Object?>>{};
+
+  Future<Object?> _creatorFeed(String uid) => _creatorReads.putIfAbsent(
+    uid,
+    () => _forCurrentSession(() => _readRequestFeed('creatorSubRequestFeed/$uid'))
+        .whenComplete(() { _creatorReads.remove(uid); }),
+  );
+
+  Iterable<SubRequest> _feedRequests(Object? raw) sync* {
+    if (raw is! Map) return;
+    for (final entry in raw.entries) {
+      final value = entry.value;
+      if (value is Map) yield SubRequest.fromJson(value, entry.key.toString());
+    }
+  }
+
   Future<List<SubRequest>> getAllSubRequestsAsync() => _forCurrentSession(() async {
     final List<SubRequest> requests = [];
     final selfId = currentUserId;
@@ -916,51 +943,16 @@ class FirebaseService {
       requests.add(req);
     }
 
-    // 1. Load truly public requests from /publicSubRequests
-    try {
-      final pubSnap = await _dbRef('publicSubRequests').get();
-      if (pubSnap.exists && pubSnap.value is Map) {
-        (pubSnap.value as Map).forEach((k, v) {
-          if (v is Map) {
-            final req = SubRequest.fromJson(v, k.toString());
-            addValidRequest(req);
-          }
-        });
-      }
-    } catch (e) { _rethrowAccessDenied(e);
-      rethrow;
-    }
-
-    // 2. Load targeted requests for current user from /userSubRequestFeed/$selfId
-    if (selfId != null && selfId.isNotEmpty) {
-      try {
-        final userFeedSnap = await _dbRef('userSubRequestFeed/$selfId').get();
-        if (userFeedSnap.exists && userFeedSnap.value is Map) {
-          (userFeedSnap.value as Map).forEach((k, v) {
-            if (v is Map) {
-              final req = SubRequest.fromJson(v, k.toString());
-              addValidRequest(req);
-            }
-          });
-        }
-      } catch (e) { _rethrowAccessDenied(e);
-        rethrow;
-      }
-
-      // 3. Load creator requests for current user from /creatorSubRequestFeed/$selfId
-      try {
-        final creatorFeedSnap = await _dbRef('creatorSubRequestFeed/$selfId').get();
-        if (creatorFeedSnap.exists && creatorFeedSnap.value is Map) {
-          (creatorFeedSnap.value as Map).forEach((k, v) {
-            if (v is Map) {
-              final req = SubRequest.fromJson(v, k.toString());
-              addValidRequest(req);
-            }
-          });
-        }
-      } catch (e) { _rethrowAccessDenied(e);
-        rethrow;
-      }
+    // Fetch independently, but retain public → recipient → creator priority.
+    final feeds = await Future.wait([
+      _readRequestFeed('publicSubRequests'),
+      if (selfId != null && selfId.isNotEmpty) ...[
+        _readRequestFeed('userSubRequestFeed/$selfId'),
+        _creatorFeed(selfId),
+      ],
+    ]);
+    for (final feed in feeds) {
+      _feedRequests(feed).forEach(addValidRequest);
     }
 
     return requests;
@@ -1216,21 +1208,11 @@ class FirebaseService {
     final selfId = currentUserId;
 
     if (userId == selfId && selfId != null && selfId.isNotEmpty) {
-      try {
-        final creatorSnap = await _dbRef('creatorSubRequestFeed/$userId').get();
-        if (creatorSnap.exists && creatorSnap.value is Map) {
-          (creatorSnap.value as Map).forEach((k, v) {
-            if (v is Map) {
-              final req = SubRequest.fromJson(v, k.toString());
-              final st = req.status.toLowerCase();
-              if (st != 'cancelled' && st != 'deleted' && st != 'closed') {
-                requests.add(req);
-              }
-            }
-          });
+      for (final req in _feedRequests(await _creatorFeed(userId))) {
+        final st = req.status.toLowerCase();
+        if (st != 'cancelled' && st != 'deleted' && st != 'closed') {
+          requests.add(req);
         }
-      } catch (e) { _rethrowAccessDenied(e);
-        rethrow;
       }
     } else {
       // For other users, return authorized requests from the merged feed created by that user

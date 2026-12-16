@@ -46,11 +46,16 @@ class HomeScreen extends StatelessWidget {
     final userId = appState.currentUserId;
     if (routeName == '/find-sub' && userId != null) {
       try {
-        final activeCount = await loadActiveManageRequestCount(
-          service: appState.firebaseService,
-          userId: userId,
-          bandId: bandId,
-          isCurrent: selectedBandIsCurrent,
+        final activeCount = await BandRequiredPrompt.withProgress(
+          context,
+          appState,
+          selectedBandIsCurrent,
+          () => loadActiveManageRequestCount(
+            service: appState.firebaseService,
+            userId: userId,
+            bandId: bandId,
+            isCurrent: selectedBandIsCurrent,
+          ),
         );
         if (!context.mounted || !selectedBandIsCurrent()) return false;
         if (activeCount != null && activeCount > 0) {
@@ -915,11 +920,16 @@ class _ExperimentalHomeViewContentState extends State<ExperimentalHomeViewConten
     final userId = appState.currentUserId;
     if (routeName == '/find-sub' && userId != null) {
       try {
-        final activeCount = await loadActiveManageRequestCount(
-          service: appState.firebaseService,
-          userId: userId,
-          bandId: bandId,
-          isCurrent: selectedBandIsCurrent,
+        final activeCount = await BandRequiredPrompt.withProgress(
+          context,
+          appState,
+          selectedBandIsCurrent,
+          () => loadActiveManageRequestCount(
+            service: appState.firebaseService,
+            userId: userId,
+            bandId: bandId,
+            isCurrent: selectedBandIsCurrent,
+          ),
         );
         if (!context.mounted || !selectedBandIsCurrent()) return false;
         if (activeCount != null && activeCount > 0) {

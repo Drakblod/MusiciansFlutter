@@ -62,12 +62,21 @@ class ReadSpy {
 }
 
 class _MembershipReader extends FirebaseService {
-  _MembershipReader(this.service) : super(membershipRead: service.spy.read);
+  _MembershipReader(this.service) : super(
+    membershipRead: service.spy.read,
+    requestFeedRead: service.spy.read,
+  );
 
   final PerformanceService service;
 
   @override
   String? get currentUserId => service.uid;
+
+  // Model the live auth stream. Its cancellation must complete on the
+  // widget test clock, including when several session guards finish at once.
+  @override
+  Stream<String?> get catalogueIdentityChanges =>
+      StreamController<String?>(onCancel: () async {}).stream;
 }
 
 class PerformanceService extends guards.GuardService {
@@ -135,16 +144,11 @@ class PerformanceService extends guards.GuardService {
   @override
   Future<List<UserProfile>> getAllUsersAsync() async { await spy.read('users'); return []; }
   @override
-  Future<List<SubRequest>> getUserSubRequestsAsync(String userId) async {
-    await spy.read('creatorSubRequestFeed/$userId'); return [];
-  }
+  Future<List<SubRequest>> getUserSubRequestsAsync(String userId) =>
+      reader.getUserSubRequestsAsync(userId);
   @override
-  Future<List<SubRequest>> getAllSubRequestsAsync() async {
-    await spy.read('publicSubRequests');
-    await spy.read('userSubRequestFeed/$uid');
-    await spy.read('creatorSubRequestFeed/$uid');
-    return [];
-  }
+  Future<List<SubRequest>> getAllSubRequestsAsync() =>
+      reader.getAllSubRequestsAsync();
   @override
   Future<List<BandMember>> getBandMembersAsync(String bandId) async {
     final raw = await spy.read('Bands/$bandId/Members_band');
@@ -177,6 +181,48 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  test('Staffing starts all three feeds together and shares only the pending creator read', () async {
+    final service = PerformanceService();
+    final spy = service.spy;
+    spy.gate = Completer<void>();
+    spy.data['publicSubRequests'] = {
+      'same': {'Status': 'published', 'BandId': 'public'},
+    };
+    spy.data['creatorSubRequestFeed/a'] = {
+      'same': {'Status': 'published', 'BandId': 'own'},
+    };
+    final own = service.getUserSubRequestsAsync('a');
+    final visible = service.getAllSubRequestsAsync();
+    expect(spy.reads, unorderedEquals([
+      'publicSubRequests', 'userSubRequestFeed/a', 'creatorSubRequestFeed/a',
+    ]));
+    spy.gate!.complete();
+    expect((await own).single.bandId, 'own');
+    expect((await visible).single.bandId, 'public');
+
+    spy.data['creatorSubRequestFeed/a'] = {};
+    expect(await service.getUserSubRequestsAsync('a'), isEmpty);
+    expect(spy.reads.where((p) => p == 'creatorSubRequestFeed/a'), hasLength(2));
+  });
+
+  test('A failed creator read is retried and an account switch rejects late results', () async {
+    final service = PerformanceService();
+    final spy = service.spy;
+    spy.failedPath = 'creatorSubRequestFeed/a';
+    await expectLater(service.getAllSubRequestsAsync(), throwsStateError);
+
+    spy.failedPath = null;
+    spy.gate = Completer<void>();
+    final previous = service.getUserSubRequestsAsync('a');
+    service.uid = 'b';
+    final current = service.getUserSubRequestsAsync('b');
+    spy.gate!.complete();
+    await expectLater(previous, throwsA(isA<PrivateDataAccessException>()));
+    expect(await current, isEmpty);
+    expect(spy.reads.where((p) => p == 'creatorSubRequestFeed/a'), hasLength(2));
+    expect(spy.reads.where((p) => p == 'creatorSubRequestFeed/b'), hasLength(1));
   });
 
   for (final count in [0, 1, 3]) {
@@ -464,13 +510,16 @@ void main() {
             ...discoveryPaths('a', ['one']),
             'Bands/one', 'Bands/one', 'Bands/one/Members_band', 'files/one', 'users/a']);
         } else {
+          if (scenario == 'home-find-musician') {
+            expect(find.byType(FindSubScreen), findsOneWidget);
+          }
           final managementAuthorization = [
             ...discoveryPaths('a', ['one']),
             'Bands/one/Members_band/a',
           ];
           final managementFeeds = [
             'creatorSubRequestFeed/a', 'publicSubRequests',
-            'userSubRequestFeed/a', 'creatorSubRequestFeed/a',
+            'userSubRequestFeed/a',
           ];
           expect(spy.reads, unorderedEquals([
             if (scenario.startsWith('home-')) ...[

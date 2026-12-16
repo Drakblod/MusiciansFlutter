@@ -146,6 +146,43 @@ class BandRequiredPrompt {
     }
   }
 
+  /// Keep progress visible during the membership and request lookups.
+  /// Only dismiss this lookup's route, including on an account switch.
+  static Future<T> withProgress<T>(
+    BuildContext context,
+    AppState state,
+    bool Function() isCurrent,
+    Future<T> Function() load,
+  ) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: Center(
+          child: CircularProgressIndicator(color: AppTheme.primaryAccent),
+        ),
+      ),
+    );
+    void sessionChanged() {
+      if (!isCurrent()) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _dismiss(navigator, route),
+        );
+      }
+    }
+
+    state.addListener(sessionChanged);
+    try {
+      navigator.push(route);
+      return await load();
+    } finally {
+      state.removeListener(sessionChanged);
+      _dismiss(navigator, route);
+    }
+  }
+
   /// Single-flight Home lookup, keeping loading, failure and empty results distinct.
   /// No protected route, draft or write is started until membership succeeds.
   static Future<bool> checkMemberships(
@@ -166,18 +203,11 @@ class BandRequiredPrompt {
     final operation = Object();
     _navigationBusy[navigator] = operation;
     var cancelled = false;
-    DialogRoute<void>? loading;
     void sessionChanged() {
       if (state.currentUserId != uid || state.isLoading) {
         cancelled = true;
         if (identical(_navigationBusy[navigator], operation)) {
           _navigationBusy[navigator] = null;
-        }
-        final route = loading;
-        if (route != null) {
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _dismiss(navigator, route),
-          );
         }
       }
     }
@@ -191,31 +221,17 @@ class BandRequiredPrompt {
     try {
       while (current()) {
         if (!context.mounted) return false;
-        final route = DialogRoute<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => const PopScope(
-            canPop: false,
-            child: Center(
-              child: CircularProgressIndicator(color: AppTheme.primaryAccent),
-            ),
-          ),
-        );
-        loading = route;
-        navigator.push(route);
         final Map<String, String> bands;
         try {
-          bands = await state.refreshBandMemberships();
+          bands = await withProgress(
+            context, state, current, state.refreshBandMemberships,
+          );
         } catch (_) {
-          _dismiss(navigator, route);
-          loading = null;
           if (!context.mounted || !current()) return false;
           final retry = await _retry(context, state);
           if (!retry || !current()) return false;
           continue;
         }
-        _dismiss(navigator, route);
-        loading = null;
         if (!context.mounted || !current()) return false;
         if (bands.isEmpty) {
           if (state.hasAuthorizedBand) {
@@ -231,8 +247,6 @@ class BandRequiredPrompt {
       }
       return false;
     } finally {
-      final route = loading;
-      if (route != null) _dismiss(navigator, route);
       state.removeListener(sessionChanged);
       if (identical(_navigationBusy[navigator], operation)) {
         _navigationBusy[navigator] = null;
