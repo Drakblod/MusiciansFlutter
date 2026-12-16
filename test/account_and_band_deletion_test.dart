@@ -289,7 +289,9 @@ void main() {
       await tester.tap(find.text('Delete Account'));
       await pumpUiTransitions(tester);
 
-      expect(find.text('Are you sure you want to permanently delete your account? This action cannot be undone and will delete all your profile data, notification feeds, and band memberships.'), findsOneWidget);
+      tester.view.physicalSize = const Size(320, 568);
+      await pumpUiTransitions(tester);
+      expect(find.text('Delete your account permanently? This removes your profile, memberships, listings, public events and messages. Shared events, agreements, band files and moderation records may remain. This cannot be undone.'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
 
@@ -299,16 +301,18 @@ void main() {
         message: 'A content operation is still being processed.',
         details: {'reason': 'account-content-busy'},
       );
+      expect(find.text('Delete').hitTestable(), findsOneWidget);
       await tester.tap(find.text('Delete'));
       await pumpUiTransitions(tester);
 
       expect(mockService.deleteAccountCalled, isTrue);
       expect(find.text('Login Screen'), findsNothing);
       expect(find.text('An upload or another change is still finishing. '
-          'Wait for it to finish, then tap Delete again.'), findsOneWidget);
+          'Wait for it to finish, then tap Delete again.').hitTestable(), findsOneWidget);
       expect(find.textContaining('failed-precondition'), findsNothing);
 
       mockService.deleteAccountError = null;
+      expect(find.text('Delete').hitTestable(), findsOneWidget);
       await tester.tap(find.text('Delete'));
       await pumpUiTransitions(tester);
 
@@ -349,23 +353,27 @@ void main() {
       await tester.tap(find.text('Delete Account'));
       await pumpUiTransitions(tester);
 
-      expect(find.text('Are you sure you want to permanently delete your account? This action cannot be undone and will delete all your profile data, notification feeds, and band memberships.'), findsOneWidget);
+      tester.view.physicalSize = const Size(320, 568);
+      await pumpUiTransitions(tester);
+      expect(find.text('Delete your account permanently? This removes your profile, memberships, listings, public events and messages. Shared events, agreements, band files and moderation records may remain. This cannot be undone.'), findsOneWidget);
 
       mockService.deleteAccountError = FirebaseFunctionsException(
         code: 'failed-precondition',
         message: 'A content operation is still being processed.',
         details: {'reason': 'account-content-busy'},
       );
+      expect(find.text('Delete').hitTestable(), findsOneWidget);
       await tester.tap(find.text('Delete'));
       await pumpUiTransitions(tester);
 
       expect(mockService.deleteAccountCalled, isTrue);
       expect(find.text('Login Screen'), findsNothing);
       expect(find.text('An upload or another change is still finishing. '
-          'Wait for it to finish, then tap Delete again.'), findsOneWidget);
+          'Wait for it to finish, then tap Delete again.').hitTestable(), findsOneWidget);
       expect(find.textContaining('failed-precondition'), findsNothing);
 
       mockService.deleteAccountError = null;
+      expect(find.text('Delete').hitTestable(), findsOneWidget);
       await tester.tap(find.text('Delete'));
       await pumpUiTransitions(tester);
 

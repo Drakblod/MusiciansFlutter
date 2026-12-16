@@ -14,16 +14,22 @@ The covered profile save and media mutations register in a server-only account s
 
 After admission, the private reservation survives interruptions. A failure before Auth removal can be retried from the same signed-in account using the same membership operation IDs. The already-removed objects and rows are safe to remove again. Existing copies downloaded outside the app and cloud backup, retention or soft-delete copies have separate lifecycles.
 
-New direct threads and writes to direct or agreement chats check both participants in Firebase Auth. Their writes and direct notifications use the same admission state for both accounts. The surviving participant keeps read access to existing history. The Auth check also covers accounts removed before the private reservation existed.
+New direct threads and writes to direct or agreement chats check both participants in Firebase Auth. Their writes and direct notifications use the same admission state for both accounts. The surviving participant keeps their own messages and access to the agreement. The Auth check also covers accounts removed before the private reservation existed.
 
-## Retention decisions
+## Shared content
 
-- **Messages, group and event chats:** Decide how long shared history, previews and participant identifiers should remain, and whether to anonymize the deleted sender while preserving the conversation for others.
-- **Shared bands and events:** Decide retention and anonymization for creator identifiers, RSVP and comments, invitations, staffing records and shared files. The existing departure and succession policy remains authoritative.
-- **Agreements:** Decide retention and participant access for contract and payment terms, and which former account identifiers can be anonymized without disconnecting the record from the event or assignment.
-- **Moderation:** Decide retention and access for reports, evidence, reporter and reviewer identifiers, concluded media reviews, blocks and suspensions. Existing evidence and decisions remain restricted. The cleanup removes the pending technical review entries for media it deletes. Decide when the server-only deletion marker and any verified abandoned operation receipts can be retired.
-- **Historical rows and buckets:** Decide retention for obsolete notification history and for copies in cloud backups, soft-delete, or exports. Inventory already deleted accounts and legacy objects without usable ownership separately before any backfill.
+- In direct, agreement, group, session, band and event chats, remove messages whose stored sender IDs identify the deleted account unambiguously. Remove linked quotes or unambiguous legacy text/name quotes and matching inbox previews. Retain the other participants' messages. Keep direct and agreement conversations closed to new contact. Leaving a section can transfer its last section admin seat to a remaining active participant without changing any band role.
+- Remove the author's Band News posts, personal RSVP comments and uncertainty reasons, Collabs applications and session responses, personal notification and event indexes and outgoing blocks. Keep shared event status and attendance records pending a retention decision.
+- Check canonical threads even for former members without an inbox entry. Reads are paged by container key, so individual large threads or bands can still be expensive. Exercise large historical datasets against the existing 60-second timeout before rollout. Verify concurrent group sends and delayed projection rewrites in an isolated cloud environment. A suspended cleanup is retried using the same account.
 
-## Release scope
+## Decisions before release
 
-Rehearse the runtime identity and bucket access in a non-production environment. In addition to its Auth and RTDB access, deleteUserAccount needs list and delete access to objects in the existing app bucket. Apply the deployed RTDB rules variant with the new indexes and write guard. Deploy storageMedia, userSafety, commitUserCity, onPublicEventWritten, getOrCreateDirectConversation and sendDirectMessage, preserving their active regions, runtime and triggers. Verify the new revisions before enabling deleteUserAccount last. Any earlier in-flight revision that never registered writes needs separate verification at rollout. Storage rules are unchanged by the deletion fixes. Publish the client for the retry feedback in Settings and Edit Profile. The cleanup only runs through the self-service callable. Admin-only Auth deletions and accounts already removed need a separate inventory.
+The current preservation choices are provisional. Review them against [Apple's account deletion guidance](https://developer.apple.com/support/offering-account-deletion-in-your-app/) before submission. Document any required retention, its purpose and duration in the privacy policy and the deletion notice.
+
+- Identify ownership of approved shared band files, map tracks, band requests and shared event material. Decide what should be removed or anonymized for event creators, RSVP records, staffing, invitation IDs and direct or agreement participant references.
+- Determine the minimum necessary agreement terms, moderation evidence, reviewer IDs, decisions, safety blocks, receipts and deletion markers. Keep evidence restricted.
+- Decide how to handle legacy records with ambiguous ownership, old quotes, exports, backups and already deleted accounts. This change performs no retroactive cleanup and does not apply to direct Auth console deletions.
+
+## Incremental release from 2.80.50+304
+
+Test the runtime identity and bucket access in a separate environment. Apply the guarded RTDB rules from database.rules.json. The transitional rules are an alternate test configuration. Update sendDirectMessage, sendBandSectionMessage, markDirectConversationRead and markBandSectionConversationRead before enabling the updated deleteUserAccount. Verify earlier unregistered writes have finished. Storage rules are unchanged. Release the client with the updated deletion notice and iOS purpose strings.

@@ -259,13 +259,90 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
 
       for (const key of ['marketplaceListings/keep_' + listing,'PublicEvents/keep_' + event,
         'marketplaceListings/conflict_' + listing,'Bands/' + band + '/Events/shared',
-        'conversations/keep_' + tag + '/agreement','conversations/keep_' + tag + '/messages/m',
+        'conversations/keep_' + tag + '/agreement',
         'files/' + band + '/' + sharedFile,'moderationReports/keep_' + tag]) assert.ok(await read(key),key);
       assert.equal((await media(b,'GET',{id:sharedFile})).status,200);
       assert.equal((await media(b,'GET',{id:otherAudio})).status,200);
+      assert.equal(await read('conversations/keep_' + tag + '/messages/m'),null);
       const oldSession = env.authenticatedContext(owner).database();
       await assertFails(oldSession.ref('users/' + owner + '/info/DisplayName').set('Stale login'));
       await assertFails(oldSession.ref('PublicEvents/late_' + event).set(publicEvent));
+    });
+
+    it('cleans shared and unindexed history, quoted copies, News and notes without erasing others',async () => {
+      const uid = owner + '_shared';
+      const sender = await client(uid);
+      const group = 'group_' + tag, room = band + '_room_event_1', session = 'session_' + tag;
+      const section = 'section_' + tag;
+      const sectionBand = 'section_band_' + tag;
+      const members = {[uid]:true,[viewer]:true};
+      const messages = {
+        mine:{SenderId:uid,Text:'Deleted quote',SenderName:'Former member'},
+        reply:{senderId:viewer,text:'Keep reply',replyToText:'Deleted quote',replyToSenderName:'Former member'},
+        conflict:{SenderId:viewer,senderId:uid,Text:'Uncertain owner'},
+      };
+      const stored = {
+        ['Bands/' + sectionBand + '/Members_band/' + viewer]:{Role:'Member',Status:'active'},
+        ['conversations/' + section]:{conversationType:'band_section',bandId:sectionBand,
+          participants:members,participantCount:2,admins:{[uid]:true},messages},
+        ['conversations/' + group]:{conversationType:'messages_group',participants:members,
+          groupName:'Music',participantCount:2,messages},
+        ['conversations/' + session]:{conversationType:'session_chat',participants:members,Participants:[uid],messages},
+        ['userConversations/' + viewer + '/' + group]:{participantCount:2,lastMessageSenderId:uid,
+          lastMessageText:'Deleted quote',lastMessageSenderName:'Former member',hasUnread:true},
+        ['bandconversations/' + room + '/messages']:messages,
+        ['bandconversations/' + band + '/messages']:messages,
+        ['Bands/' + band + '/GigsNews']:{mine:{authorId:uid,content:'My news'},other:{authorId:viewer,content:'Keep news'}},
+        ['Bands/' + band + '/Events/shared/Responses']:{
+          [uid]:{status:'UNCERTAIN',uncertainReason:'Private'},[viewer]:{status:'YES',comment:'Keep me'}},
+        ['Bands/' + band + '/Events/shared/ScheduleResponses/p/' + uid]:{status:'NO',comment:'Delete me'},
+        ['Collabs/Applications/' + session + '/' + uid]:{Status:'pending'},
+        ['Collabs/SessionResponses/' + session + '/' + uid]:{comment:'Private'},
+        ['userNotifications/' + uid + '/old']:{text:'Legacy'},
+        ['userBlocks/' + uid + '/' + viewer]:true,
+      };
+      for (let i=0; i<14; i++) stored['conversations/legacy_' + tag + '_' + i] = {
+        conversationType:'band_section',participants:{[viewer]:true},messages};
+      await db.ref().update(stored);
+      await sender.call('sendBandSectionMessage',{conversationId:group,text:'My latest post'});
+      await sender.call('deleteUserAccount');
+      const peer = env.authenticatedContext(viewer).database();
+      const thread = (await peer.ref('conversations/' + group).once('value')).val();
+      assert.deepEqual(thread.participants,{[viewer]:true});
+      assert.equal(thread.participantCount,1);
+      const handoff = await read('conversations/' + section);
+      assert.deepEqual(handoff.participants,{[viewer]:true});
+      assert.deepEqual(handoff.admins,{[viewer]:true});
+      assert.equal(await read('Bands/' + sectionBand + '/Members_band/' + viewer + '/Role'),'Member');
+      const old = env.authenticatedContext(uid).database();
+      await assertFails(old.ref('Collabs/Studios/recreate_' + tag).set({
+        CreatorId:uid,Name:'Studio',Description:'Private',Location:'Stockholm'}));
+      await assertFails(old.ref('Collabs/Sessions/recreate_' + tag).set({
+        CreatorId:uid,Title:'Jam',Description:'Private',SessionType:'Jam',Status:'Open'}));
+      await assertFails(old.ref('userMapEventFeed/' + uid).once('value'));
+      const inbox = await read('userConversations/' + viewer + '/' + group);
+      assert.equal(inbox.lastMessageSenderName,undefined);
+      assert.equal(inbox.lastMessageText,undefined);
+      assert.equal(inbox.participantCount,1);
+      for (const path of ['bandconversations/' + room,'bandconversations/' + band,
+        'conversations/' + session,'conversations/' + group,'conversations/legacy_' + tag + '_9']) {
+        const after = await read(path + '/messages');
+        assert.equal(after.mine,undefined);
+        assert.equal(after.conflict.Text,'Uncertain owner');
+        assert.deepEqual(after.reply,{senderId:viewer,text:'Keep reply'});
+        assert.ok(!JSON.stringify(after).includes('My latest post'));
+      }
+      const kept = await read('Bands/' + band);
+      assert.deepEqual(Object.keys(kept.GigsNews),['other']);
+      assert.deepEqual(kept.Events.shared.Responses[uid],{status:'UNCERTAIN'});
+      assert.equal(kept.Events.shared.Responses[viewer].comment,'Keep me');
+      assert.deepEqual(kept.Events.shared.ScheduleResponses.p[uid],{status:'NO'});
+      for (const key of ['userNotifications/' + uid,'userBlocks/' + uid,'Collabs/SessionResponses/' + session + '/' + uid,
+        'Collabs/Applications/' + session + '/' + uid]) assert.equal(await read(key),null);
+      await b.call('sendBandSectionMessage',{conversationId:group,text:'Later'});
+      assert.equal(await read('userConversations/' + uid),null);
+      await assert.rejects(sender.call('sendBandSectionMessage',{conversationId:group,text:'Late write'}));
+      await assert.rejects(sender.call('sendDirectMessage',{conversationId:session,text:'Late write'}));
     });
 
     it('continues a reserved deletion after a band departure completed before interruption', async () => {
@@ -306,12 +383,13 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       await assert.rejects(app.auth().getUser(uid),error=>error.code==='auth/user-not-found');
     });
 
-    it('rejects contact to a deleted account while preserving both kinds of chat history', async () => {
+    it('removes only the deleted account messages in direct and agreement chats', async () => {
       const recipient = owner + '_contact';
       const other = await client(recipient);
       const newcomer = await client(owner + '_newcomer');
       const opened = await b.call('getOrCreateDirectConversation',{otherUserId:recipient});
       const direct = 'conversations/' + opened.conversationId;
+      await b.call('sendDirectMessage',{conversationId:opened.conversationId,text:'Peer direct message'});
       await other.call('sendDirectMessage',{conversationId:opened.conversationId,text:'Saved direct message'});
 
       const agreementId = 'retained_agreement_' + tag;
@@ -321,14 +399,25 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         agreement:{id:agreementId,choirLeaderId:recipient,vocalistId:viewer,description:'Saved terms'},
       });
       await other.call('sendDirectMessage',{conversationId:agreementId,text:'Saved agreement message'});
+      await b.call('sendDirectMessage',{conversationId:agreementId,text:'Peer agreement message'});
+      await db.ref('userConversations/' + viewer + '/' + agreementId + '/otherUserName').set('Former name');
       assert.deepEqual(await other.call('deleteUserAccount'),{success:true});
       await assert.rejects(app.auth().getUser(recipient),error=>error.code==='auth/user-not-found');
 
       const viewerDb = env.authenticatedContext(viewer).database();
       const viewerRead = async key => (await viewerDb.ref(key).get()).val();
       const before = await Promise.all([viewerRead(direct),viewerRead(agreement)]);
-      assert.equal(Object.values(before[0].messages)[0].text,'Saved direct message');
-      assert.equal(Object.values(before[1].messages)[0].text,'Saved agreement message');
+      assert.deepEqual(Object.values(before[0].messages).map(m => m.text),['Peer direct message']);
+      assert.deepEqual(Object.values(before[1].messages).map(m => m.text),['Peer agreement message']);
+      const inbox = await read('userConversations/' + viewer);
+      assert.equal(inbox[opened.conversationId].lastMessageText,undefined);
+      assert.equal(inbox[opened.conversationId].hasUnread,false);
+      assert.equal(inbox[agreementId].lastMessageText,'Peer agreement message');
+      assert.equal(inbox[agreementId].otherUserName,'Deleted user');
+      const stale = env.authenticatedContext(recipient).database();
+      await assertFails(stale.ref(direct).once('value'));
+      await assertFails(stale.ref(agreement).once('value'));
+      await assert.rejects(other.call('markDirectConversationRead',{conversationId:agreementId}));
       assert.equal(before[1].agreement.description,'Saved terms');
       const pairKeys = await read('directConversationKeys');
       const closed = error=>error.code==='functions/failed-precondition';

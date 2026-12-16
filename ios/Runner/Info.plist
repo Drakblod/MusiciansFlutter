@@ -50,15 +50,13 @@
 		<string>remote-notification</string>
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Allow access to photo library to upload instrument images to the marketplace.</string>
+	<string>Choose a photo for your musician profile, a Marketplace listing or an event poster.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Allow access to camera to take photos of your instruments for the marketplace.</string>
+	<string>Take a photo for your musician profile, a Marketplace listing or an event poster.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Allow access to microphone to broadcast live rehearsals and music sessions.</string>
+	<string>Share live audio with listeners when you start a live broadcast.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>We need your location to show nearby rehearsal rooms, musicians, and live proximity audio on the map.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>We need your location to show nearby rehearsal rooms and live proximity audio on the map.</string>
+	<string>Use your location while viewing the map to find nearby events and musicians.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>spotify</string>

@@ -21,6 +21,7 @@ const eventMutations = require('./event_mutations');
 const selfEventSubstitute = require('./self_event_substitute');
 const userSafety = require('./user_safety');
 const accountDeletion = require('./account_deletion');
+const {cleanupSharedContent} = require('./account_shared_cleanup');
 exports.userSafety = onCall({ region: 'europe-west1' }, request => userSafety.handler(admin, request));
 const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
 const { resolvePublicationLocation } = require('./sub_request_publication_location');
@@ -2862,7 +2863,8 @@ exports.sendDirectMessage = onCall(messagesCallableRuntime, async (request) => {
   const send = () => writeConversationMessage(db, {
     conversationId, text, senderUid, receiverUid, isSessionChat, pMap,
   });
-  return isSessionChat ? send() : withActiveDirectContact(db, senderUid, receiverUid, send);
+  return isSessionChat ? accountDeletion.withContentWrite(db, senderUid, send) :
+    withActiveDirectContact(db, senderUid, receiverUid, send);
 });
 
 async function writeConversationMessage(db, {
@@ -2968,6 +2970,7 @@ exports.markDirectConversationRead = onCall(messagesCallableRuntime, async (requ
     }
 
     const trimmedConvId = conversationId.trim();
+    if (!eventReadModels.key(trimmedConvId)) throw new HttpsError('invalid-argument', 'Invalid conversation.');
     const convRef = admin.database().ref(`/conversations/${trimmedConvId}`);
     const convSnap = await convRef.once('value');
     if (!convSnap.exists()) {
@@ -3015,10 +3018,7 @@ exports.markDirectConversationRead = onCall(messagesCallableRuntime, async (requ
       }
     }
 
-    if (Object.keys(updates).length > 0) {
-      await admin.database().ref().update(updates);
-    }
-
+    await accountDeletion.withContentWrite(admin.database(), selfUid, () => admin.database().ref().update(updates));
     return { success: true };
   } catch (err) {
     if (err instanceof HttpsError) {
@@ -3446,7 +3446,11 @@ exports.sendBandSectionMessage = onCall(messagesCallableRuntime, async (request)
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
 
-  const { conversationId, text, replyToText, replyToSenderName } = request.data || {};
+  return accountDeletion.withContentWrite(admin.database(), senderUid, () =>
+    sendGroupMessage(senderUid, request.data || {}));
+});
+
+async function sendGroupMessage(senderUid, {conversationId, text, replyToText, replyToSenderName}) {
 
   if (!eventReadModels.key(conversationId)) {
     throw new HttpsError('invalid-argument', 'conversationId is required.');
@@ -3551,7 +3555,7 @@ exports.sendBandSectionMessage = onCall(messagesCallableRuntime, async (request)
   }
 
   return { messageId: msgId };
-});
+}
 
 /**
  * 8. markBandSectionConversationRead
@@ -3589,7 +3593,8 @@ exports.markBandSectionConversationRead = onCall({ region: 'europe-west1' }, asy
   }
 
   // Update only caller's per-user read state under userConversations
-  await admin.database().ref(`/userConversations/${callerUid}/${conversationId}/hasUnread`).set(false);
+  await accountDeletion.withContentWrite(admin.database(), callerUid, () =>
+    admin.database().ref(`/userConversations/${callerUid}/${conversationId}/hasUnread`).set(false));
 
   return { success: true };
 });
@@ -4368,8 +4373,12 @@ exports.deleteUserAccount = onCall({
     // Revoke V2 token ownership before deleting the private notification data.
     await notificationDelivery.revokeAccount(db, callerUid);
 
+    await cleanupSharedContent(db, callerUid);
     const rootUpdates = await accountDeletion.cleanupOwnedContent(db, admin.storage().bucket(), callerUid);
     rootUpdates[`/users/${callerUid}`] = null;
+    rootUpdates[`/userNotifications/${callerUid}`] = null;
+    rootUpdates[`/userEventReadModels/${callerUid}`] = null;
+    rootUpdates[`/userBlocks/${callerUid}`] = null;
     rootUpdates[`/userBandMembershipIndex/${callerUid}`] = null;
     for (const path of [notificationDelivery.feedPath, notificationDelivery.routesPath, notificationDelivery.signalPath]) {
       rootUpdates['/' + path + '/' + callerUid] = null;

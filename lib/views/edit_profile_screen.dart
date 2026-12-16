@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import '../providers/app_state.dart';
 import '../utils/account_deletion_feedback.dart';
+import '../widgets/account_deletion_notice.dart';
 import '../theme/app_theme.dart';
 import '../models/user_profile.dart';
 import '../models/city_location.dart';
@@ -1340,41 +1341,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEF4444).withOpacity(0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.delete_forever_rounded, color: Color(0xFFEF4444), size: 40),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Delete Account',
-                      style: GoogleFonts.outfit(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Are you sure you want to permanently delete your account? This action cannot be undone and will delete all your profile data, notification feeds, and band memberships.',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        color: AppTheme.textSecondary,
-                        height: 1.4,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    if (deletionError != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        deletionError!,
-                        style: const TextStyle(color: AppTheme.danger, fontSize: 13),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
+                    Flexible(child: AccountDeletionNotice(error: deletionError)),
                     const SizedBox(height: 24),
                     if (isDeleting)
                       const Center(
