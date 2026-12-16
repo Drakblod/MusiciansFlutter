@@ -635,8 +635,8 @@ void main() {
       expect(find.textContaining('Date & Time'), findsNothing);
     });
 
-    // 18. Creator sees Manage Request rather than Your Request
-    testWidgets('18. Creator sees Manage Request rather than Your Request', (tester) async {
+    // 18. Find Gigs omits self-published cards
+    testWidgets('18. Find Gigs omits self-published cards', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -648,7 +648,7 @@ void main() {
         creatorUserId: 'test_creator_123',
         bandName: 'My Awesome Band',
         voicePart: 'Drums',
-        date: '2026-11-20',
+        date: DateTime.now().add(const Duration(days: 2)).toIso8601String(),
       ));
 
       final appState = MockCardsAppState(mockService, activeUserId: 'test_creator_123');
@@ -656,7 +656,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Manage Request'), findsOneWidget);
+      expect(find.text('My Awesome Band'), findsNothing);
+      expect(find.text('No gigs in this list.'), findsOneWidget);
+      expect(find.text('Manage Request'), findsNothing);
       expect(find.text('Your Request'), findsNothing);
     });
 
@@ -673,7 +675,7 @@ void main() {
         creatorUserId: 'test_creator_123',
         bandName: 'My Awesome Band',
         voicePart: 'Drums',
-        date: '2026-11-20',
+        date: DateTime.now().add(const Duration(days: 2)).toIso8601String(),
       ));
 
       final appState = MockCardsAppState(mockService, activeUserId: 'test_creator_123');
@@ -685,6 +687,13 @@ void main() {
     });
 
     // 20. Eligible unrelated user sees Apply
+    // These interactions require active cards, regardless of the test date.
+    String upcomingDate() => DateTime.now()
+        .add(const Duration(days: 7))
+        .toIso8601String()
+        .split('T')
+        .first;
+
     testWidgets('20. Eligible unrelated user sees Apply', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -697,7 +706,7 @@ void main() {
         creatorUserId: 'other_user',
         bandName: 'Other Band',
         voicePart: 'Alto Sax',
-        date: '2026-11-20',
+        date: upcomingDate(),
       ));
 
       final appState = MockCardsAppState(mockService, activeUserId: 'candidate_user');
@@ -721,7 +730,7 @@ void main() {
         creatorUserId: 'other_user',
         bandName: 'Other Band',
         voicePart: 'Alto Sax',
-        date: '2026-11-20',
+        date: upcomingDate(),
         responses: {'candidate_user': true},
       ));
       mockService.appliedIds.add('applied_req');
@@ -749,7 +758,7 @@ void main() {
         bandId: 'band_rock',
         bandName: 'Rock Band',
         voicePart: 'Alto Sax',
-        date: '2026-11-20',
+        date: upcomingDate(),
       ));
       // User is ordinary member, NOT leader/admin
       mockService.bandRoles['band_rock/ordinary_member'] = 'member';
@@ -777,7 +786,7 @@ void main() {
         bandId: 'band_rock',
         bandName: 'Rock Band',
         voicePart: 'Alto Sax',
-        date: '2026-11-20',
+        date: upcomingDate(),
       ));
       mockService.bandRoles['band_rock/band_leader'] = 'leader';
 
@@ -803,7 +812,7 @@ void main() {
         creatorUserId: 'test_creator',
         bandName: 'Target Band',
         voicePart: 'Trumpet',
-        date: '2026-11-25',
+        date: upcomingDate(),
       );
       mockService.requests.add(targetReq);
       mockService.responseCounts['req_target_24'] = 2;
@@ -834,8 +843,8 @@ void main() {
 
       final mockService = MockCardsFirebaseService();
       mockService.requests.addAll([
-        SubRequest(id: 'iso_1', subRequestId: 'iso_1', bandId: 'freelance', creatorUserId: 'creator_iso', bandName: 'Band A', voicePart: 'Flute', date: '2026-11-20'),
-        SubRequest(id: 'iso_2', subRequestId: 'iso_2', bandId: 'freelance', creatorUserId: 'creator_iso', bandName: 'Band B', voicePart: 'Oboe', date: '2026-11-20'),
+        SubRequest(id: 'iso_1', subRequestId: 'iso_1', bandId: 'freelance', creatorUserId: 'creator_iso', bandName: 'Band A', voicePart: 'Flute', date: upcomingDate()),
+        SubRequest(id: 'iso_2', subRequestId: 'iso_2', bandId: 'freelance', creatorUserId: 'creator_iso', bandName: 'Band B', voicePart: 'Oboe', date: upcomingDate()),
       ]);
       mockService.responseCounts['iso_1'] = 5;
       mockService.responseCounts['iso_2'] = 1;
@@ -865,7 +874,7 @@ void main() {
         creatorUserId: 'creator_del',
         bandName: 'Delete Me Band',
         voicePart: 'Bass',
-        date: '2026-11-20',
+        date: upcomingDate(),
       ));
 
       final appState = MockCardsAppState(mockService, activeUserId: 'creator_del');
@@ -895,7 +904,7 @@ void main() {
         creatorUserId: 'creator_del',
         bandName: 'Confirm Delete Band',
         voicePart: 'Bass',
-        date: '2026-11-20',
+        date: upcomingDate(),
       ));
 
       final appState = MockCardsAppState(mockService, activeUserId: 'creator_del');
@@ -929,9 +938,9 @@ void main() {
 
       final mockService = MockCardsFirebaseService();
       mockService.requests.addAll([
-        SubRequest(id: 'grp_r1', subRequestId: 'grp_r1', requestGroupId: 'brass_group', bandName: 'Brass Quintet', voicePart: 'Trumpet 1', location: 'Gothenburg', date: '2026-11-20'),
-        SubRequest(id: 'grp_r2', subRequestId: 'grp_r2', requestGroupId: 'brass_group', bandName: 'Brass Quintet', voicePart: 'French Horn', location: 'Gothenburg', date: '2026-11-20'),
-        SubRequest(id: 'grp_r3', subRequestId: 'grp_r3', requestGroupId: 'brass_group', bandName: 'Brass Quintet', voicePart: 'Tuba', location: 'Gothenburg', date: '2026-11-20'),
+        SubRequest(id: 'grp_r1', subRequestId: 'grp_r1', requestGroupId: 'brass_group', bandName: 'Brass Quintet', voicePart: 'Trumpet 1', location: 'Gothenburg', date: upcomingDate()),
+        SubRequest(id: 'grp_r2', subRequestId: 'grp_r2', requestGroupId: 'brass_group', bandName: 'Brass Quintet', voicePart: 'French Horn', location: 'Gothenburg', date: upcomingDate()),
+        SubRequest(id: 'grp_r3', subRequestId: 'grp_r3', requestGroupId: 'brass_group', bandName: 'Brass Quintet', voicePart: 'Tuba', location: 'Gothenburg', date: upcomingDate()),
       ]);
 
       final appState = MockCardsAppState(mockService);
@@ -962,8 +971,8 @@ void main() {
 
       final mockService = MockCardsFirebaseService();
       mockService.requests.addAll([
-        SubRequest(id: 'slot_a', subRequestId: 'slot_a', requestGroupId: 'grp_pair', bandName: 'Pair Band', voicePart: 'Alto Sax', location: 'Stockholm', date: '2026-11-20'),
-        SubRequest(id: 'slot_b', subRequestId: 'slot_b', requestGroupId: 'grp_pair', bandName: 'Pair Band', voicePart: 'Electric Guitar', location: 'Stockholm', date: '2026-11-20'),
+        SubRequest(id: 'slot_a', subRequestId: 'slot_a', requestGroupId: 'grp_pair', bandName: 'Pair Band', voicePart: 'Alto Sax', location: 'Stockholm', date: upcomingDate()),
+        SubRequest(id: 'slot_b', subRequestId: 'slot_b', requestGroupId: 'grp_pair', bandName: 'Pair Band', voicePart: 'Electric Guitar', location: 'Stockholm', date: upcomingDate()),
       ]);
 
       final appState = MockCardsAppState(mockService, activeUserId: 'candidate_user_99');
@@ -1127,7 +1136,7 @@ void main() {
       final req1 = SubRequest(
         id: 'req_single_1',
         subRequestId: 'req_single_1',
-        creatorUserId: 'user_active',
+        creatorUserId: 'other_publisher',
         bandId: 'band_100',
         bandName: 'Band One',
         role: 'Drummer',
@@ -1160,7 +1169,7 @@ void main() {
       final reqA = SubRequest(
         id: 'req_A',
         subRequestId: 'req_A',
-        creatorUserId: 'same_band_creator',
+        creatorUserId: 'other_publisher',
         bandId: 'shared_band_1',
         bandName: 'Shared Band',
         role: 'Lead Guitarist',
@@ -1169,7 +1178,7 @@ void main() {
       final reqB = SubRequest(
         id: 'req_B',
         subRequestId: 'req_B',
-        creatorUserId: 'same_band_creator',
+        creatorUserId: 'other_publisher',
         bandId: 'shared_band_1',
         bandName: 'Shared Band',
         role: 'Keyboardist',
@@ -1204,7 +1213,7 @@ void main() {
       final reqA = SubRequest(
         id: 'req_A2',
         subRequestId: 'req_A2',
-        creatorUserId: 'same_band_creator2',
+        creatorUserId: 'other_publisher',
         bandId: 'shared_band_2',
         bandName: 'Shared Band Two',
         role: 'Lead Guitarist',
@@ -1213,7 +1222,7 @@ void main() {
       final reqB = SubRequest(
         id: 'req_B2',
         subRequestId: 'req_B2',
-        creatorUserId: 'same_band_creator2',
+        creatorUserId: 'other_publisher',
         bandId: 'shared_band_2',
         bandName: 'Shared Band Two',
         role: 'Keyboardist',
@@ -1244,10 +1253,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final mockService = MockCardsFirebaseService();
+      mockService.bandRoles['managed_band/creator_back'] = 'leader';
       final req = SubRequest(
         id: 'req_nav_back',
-        subRequestId: 'req_nav_back', bandId: 'freelance',
-        creatorUserId: 'creator_back',
+        subRequestId: 'req_nav_back', bandId: 'managed_band',
+        creatorUserId: 'other_publisher',
         bandName: 'Return Band',
         role: 'Cellist',
       );
@@ -1279,19 +1289,20 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final mockService = MockCardsFirebaseService();
+      mockService.bandRoles['managed_band/group_creator'] = 'leader';
       final slot1 = SubRequest(
         id: 'grp_slot_1',
-        subRequestId: 'grp_slot_1', bandId: 'freelance',
+        subRequestId: 'grp_slot_1', bandId: 'managed_band',
         requestGroupId: 'common_group_1',
-        creatorUserId: 'group_creator',
+        creatorUserId: 'other_publisher',
         bandName: 'Multi Slot Band',
         role: 'First Violin',
       );
       final slot2 = SubRequest(
         id: 'grp_slot_2',
-        subRequestId: 'grp_slot_2', bandId: 'freelance',
+        subRequestId: 'grp_slot_2', bandId: 'managed_band',
         requestGroupId: 'common_group_1',
-        creatorUserId: 'group_creator',
+        creatorUserId: 'other_publisher',
         bandName: 'Multi Slot Band',
         role: 'Second Violin',
       );

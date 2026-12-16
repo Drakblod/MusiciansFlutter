@@ -117,7 +117,7 @@ void main() {
   });
 
   group('Self-Response Prevention & Isolation Tests', () {
-    testWidgets('1. FindGigsScreen displays "Your Request" badge and prevents creator from applying', (tester) async {
+    testWidgets('1. Find Gigs hides self-published requests', (tester) async {
       tester.view.physicalSize = const Size(800, 2000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -153,16 +153,57 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Open the gig details bottom sheet
-      expect(find.text('The Rockers'), findsOneWidget);
-      await tester.tap(find.text('The Rockers'));
+      expect(find.text('No gigs in this list.'), findsOneWidget);
+      expect(find.text('The Rockers'), findsNothing);
+      expect(find.text('Manage Request'), findsNothing);
+      expect(find.text('Apply'), findsNothing);
+    });
+
+    testWidgets('Filter each position before grouping and hide own Other and New Member posts', (tester) async {
+      final mock = MockSelfResponseFirebaseService();
+      const me = 'creator_user_1';
+      mock.setUserId(me);
+      final date = DateTime.now().add(const Duration(days: 3)).toIso8601String();
+      for (final request in [
+        SubRequest(
+          id: 'my_slot', requestGroupId: 'mixed', creatorUserId: me,
+          bandName: 'Shared Band', voicePart: 'Guitar', date: date,
+        ),
+        SubRequest(
+          id: 'their_slot', requestGroupId: 'mixed', creatorUserId: 'other',
+          bandName: 'Shared Band', voicePart: 'Drums', date: date,
+        ),
+        SubRequest(
+          id: 'my_other', requestType: 'Other', userId: me,
+          bandName: 'Legacy listing', date: date,
+        ),
+        SubRequest(
+          id: 'my_member', requestType: 'New Member', creatorUserId: me,
+          bandName: 'My member search',
+        ),
+        SubRequest(
+          id: 'their_member', requestType: 'New Member', creatorUserId: 'other',
+          bandName: 'Other member search',
+        ),
+      ]) {
+        mock.addMockSubRequest(request);
+      }
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: MockSelfResponseAppState(mock, mockUserId: me),
+        child: const MaterialApp(home: FindGigsScreen()),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Shared Band'), findsOneWidget);
+      expect(find.text('Substitute · Drums'), findsOneWidget);
+      expect(find.textContaining('Guitar'), findsNothing);
+      expect(find.text('Legacy listing'), findsNothing);
+      await tester.tap(find.text('New Member\nRequests'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-
-      // Verify that "Manage Request" action is shown instead of "Apply"
-      expect(find.text('Manage Request'), findsWidgets);
-      expect(find.text('Your Request'), findsNothing);
-      expect(find.text('Apply'), findsNothing);
+      await tester.pump();
+      expect(find.text('Other member search'), findsOneWidget);
+      expect(find.text('My member search'), findsNothing);
     });
 
     testWidgets('2. FindGigsScreen displays "Apply" button for candidate and allows applying', (tester) async {

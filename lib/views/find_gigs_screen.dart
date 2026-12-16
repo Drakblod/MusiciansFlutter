@@ -474,6 +474,9 @@ class _FindGigsScreenState extends State<FindGigsScreen>
           }
         }
 
+        // Filter individual positions before grouping, without changing Applied.
+        if (isCreatorOfSubRequest(gig, currentUserId)) continue;
+
         // For upcoming feeds, skip closed/assigned/filled/archived
         if (st == 'closed' || st == 'assigned' || st == 'filled' || st == 'archived') continue;
 
