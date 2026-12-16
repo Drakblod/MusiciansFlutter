@@ -238,7 +238,10 @@ class SafetySettingsPage extends StatefulWidget {
 }
 
 class _SafetySettingsPageState extends State<SafetySettingsPage> {
-  static const supportUrl = String.fromEnvironment('MODERATION_SUPPORT_URL');
+  static const supportUrl = String.fromEnvironment(
+    'MODERATION_SUPPORT_URL',
+    defaultValue: 'mailto:musiciansapp.support@gmail.com',
+  );
   Future<Map<String, dynamic>>? _blocks;
   Future<Map<String, dynamic>>? _role;
   String? _uid;
@@ -296,10 +299,15 @@ class _SafetySettingsPageState extends State<SafetySettingsPage> {
           if (validContact)
             ListTile(
               title: const Text('Contact support'),
+              subtitle: contact.scheme == 'mailto' ? Text(contact.path) : null,
               leading: const Icon(Icons.support_agent),
               onTap: () async {
-                final opened = await launchUrl(contact);
-                if (!opened && context.mounted) {
+                try {
+                  if (await launchUrl(contact)) return;
+                } catch (_) {
+                  // The address stays visible if the device has no mail app.
+                }
+                if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('Could not open the support contact.'),

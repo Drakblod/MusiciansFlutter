@@ -4,7 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/widgets/user_safety_actions.dart';
+// ignore: depend_on_referenced_packages
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+
+class _SupportLauncher extends Fake
+    with MockPlatformInterfaceMixin
+    implements UrlLauncherPlatform {
+  final opened = <String>[];
+  bool available = true;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(url);
+    return available;
+  }
+}
 
 class SafetyServiceFake extends Fake implements FirebaseService {
   final calls = <(String, Map<String, dynamic>)>[];
@@ -78,6 +95,30 @@ Future<void> mount(
 }
 
 void main() {
+  testWidgets('Contact support opens the support mailbox on a narrow screen', (
+    tester,
+  ) async {
+    const email = 'musiciansapp.support@gmail.com';
+    final original = UrlLauncherPlatform.instance;
+    final launcher = _SupportLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = original);
+
+    await mount(tester, SafetyServiceFake(), const SafetySettingsPage());
+    expect(find.text(email), findsOneWidget);
+    await tester.tap(find.text('Contact support'));
+    await tester.pumpAndSettle();
+    expect(launcher.opened, ['mailto:$email']);
+    expect(find.text('Could not open the support contact.'), findsNothing);
+
+    launcher.available = false;
+    await tester.tap(find.text('Contact support'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not open the support contact.'), findsOneWidget);
+    expect(find.text(email), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'a message report retains its exact target and confirms after receipt',
     (tester) async {
