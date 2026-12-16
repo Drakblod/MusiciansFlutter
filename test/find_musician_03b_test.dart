@@ -1390,6 +1390,12 @@ void main() {
       await tester.pumpWidget(createWidgetUnderTest(eventId: null));
       await pumpUiTransitions(tester);
 
+      final paid = find.byKey(const ValueKey('paid-gig'));
+      expect(tester.widget<Switch>(paid).value, isFalse);
+      await tester.ensureVisible(paid);
+      await tester.pump();
+      await tester.tap(paid);
+      await pumpUiTransitions(tester);
       expect(find.text('Payment Details'), findsOneWidget);
       await tester.enterText(
         find.widgetWithText(TextField, 'e.g. Travel expenses included, payment after invoice, hotel included'),
@@ -1416,6 +1422,8 @@ void main() {
 
       expect(mockService.savedBatchRequests, isNotEmpty);
       final publishedReq = mockService.savedBatchRequests.first;
+      expect(publishedReq.isPaid, isTrue);
+      expect(publishedReq.payAmount, isNull);
       expect(publishedReq.payDetails, equals('Travel expenses included, hotel paid'));
 
       // Serialization test
@@ -1424,7 +1432,8 @@ void main() {
       final fromJsonReq = SubRequest.fromJson(json, 'sub_test_id');
       expect(fromJsonReq.payDetails, equals('Travel expenses included, hotel paid'));
 
-      // Reopen with initialRequest containing payDetails
+      // Remount to restore the saved values rather than reuse the existing state.
+      await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(createWidgetUnderTest(eventId: null, initialRequest: fromJsonReq));
       await pumpUiTransitions(tester);
 

@@ -591,6 +591,13 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(find.text('Paid Gig'), findsOneWidget);
+      expect(find.text('Payment'), findsNothing);
+      final paid = find.byKey(const ValueKey('paid-gig'));
+      expect(tester.widget<Switch>(paid).value, isFalse);
+      await tester.ensureVisible(paid);
+      await tester.pump();
+      await tester.tap(paid);
+      await pumpUiTransitions(tester);
       expect(find.text('Payment'), findsOneWidget);
       expect(find.text('Amount'), findsNothing);
       expect(find.text('SEK '), findsOneWidget);
@@ -631,6 +638,18 @@ void main() {
       );
       await pumpUiTransitions(tester);
 
+      final paid = find.byKey(const ValueKey('paid-gig'));
+      expect(tester.widget<Switch>(paid).value, isFalse);
+      await tester.ensureVisible(paid);
+      await tester.pump();
+      await tester.tap(paid);
+      await pumpUiTransitions(tester);
+      final amount = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.prefixText == 'SEK ',
+      );
+      expect(tester.widget<TextField>(amount).controller!.text, isEmpty);
+      await tester.enterText(amount, '1500');
+      await pumpUiTransitions(tester);
       confirmRequestLocations(tester);
       await tester.tap(find.text('PUBLISH MULTIPLE REQUEST'));
       await pumpUiTransitions(tester);

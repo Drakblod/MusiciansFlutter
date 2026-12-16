@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
+import 'package:musicians_flutter/widgets/privacy_policy_link.dart';
 import 'package:musicians_flutter/widgets/user_safety_actions.dart';
 // ignore: depend_on_referenced_packages
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -96,6 +97,48 @@ Future<void> mount(
 }
 
 void main() {
+  testWidgets('No policy link without a public HTTPS URL', (tester) async {
+    for (final url in ['', 'http://example.test', 'https://', 'javascript:void(0)', 'https://me@example.test']) {
+      await mount(tester, SafetyServiceFake(), PrivacyPolicyLink(url: url));
+      expect(find.text('Privacy Policy'), findsNothing);
+    }
+  });
+
+  testWidgets('Help & Support uses the configured policy when available', (tester) async {
+    const url = String.fromEnvironment('PRIVACY_POLICY_URL');
+    final original = UrlLauncherPlatform.instance;
+    final launcher = _SupportLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = original);
+    await mount(tester, SafetyServiceFake(), const SafetySettingsPage());
+    final button = find.text('Privacy Policy');
+    if (url.isEmpty) {
+      expect(button, findsNothing);
+      return;
+    }
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(launcher.opened, [url]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Policy opens via the browser and reports a launch failure', (tester) async {
+    const url = 'https://example.test/privacy';
+    final original = UrlLauncherPlatform.instance;
+    final launcher = _SupportLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = original);
+    await mount(tester, SafetyServiceFake(), const PrivacyPolicyLink(url: url));
+    await tester.tap(find.text('Privacy Policy'));
+    await tester.pumpAndSettle();
+    expect(launcher.opened, [url]);
+    launcher.available = false;
+    await tester.tap(find.text('Privacy Policy'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not open the privacy policy.'), findsOneWidget);
+  });
+
   testWidgets('Contact support opens the support mailbox on a narrow screen', (
     tester,
   ) async {

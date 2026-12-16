@@ -341,6 +341,17 @@ void main() {
       }
     }
 
+    testWidgets('Login only offers a configured privacy policy at 320 px', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await mount(tester, state, const LoginScreen());
+      const url = String.fromEnvironment('PRIVACY_POLICY_URL');
+      expect(find.text('Privacy Policy'), url.isEmpty ? findsNothing : findsOneWidget);
+      expect(find.text('Register here'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Forgot Password reuses email, validates and sends once', (
       tester,
     ) async {

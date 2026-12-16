@@ -458,6 +458,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Two automatic pins survive editing the first part before publication', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = MockAppStateForCreate01Test();
+      await tester.pumpWidget(createTestWrapper(
+        appState: state,
+        child: const CreateEventPage(bandId: 'band_1'),
+      ));
+      await pumpUiTransitions(tester);
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pump();
+        await tester.tap(target);
+        await pumpUiTransitions(tester);
+      }
+      final address = find.widgetWithText(TextFormField, 'Address');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Two shows');
+      await tester.enterText(address, 'Torget 1, Solna');
+      await pumpUiTransitions(tester);
+      await tap(find.text('Add Another Event Part'));
+      await tester.enterText(address, 'Kungsgatan 63, Stockholm');
+      await pumpUiTransitions(tester);
+      expect(find.textContaining('use the pencil'), findsOneWidget);
+      await tap(find.text('Done'));
+      expect(find.byTooltip('Edit Event'), findsNWidgets(2));
+      await tap(find.byTooltip('Edit Event').first);
+      expect(tester.widget<TextFormField>(address).controller!.text, 'Torget 1, Solna');
+      await tester.enterText(address, 'Askrikevägen 2 A, Lidingö');
+      await pumpUiTransitions(tester);
+      await tap(find.text('Save Changes'));
+      await tap(find.text('Publish Event'));
+      final saved = state.mockFirebase.savedBandEvents.single;
+      final parts = BandEvent.fromJson(saved.toJson(), saved.id!).rehearsals;
+      expect(parts.map((p) => p.city), ['Lidingö', 'Stockholm']);
+      expect(parts.map((p) => p.location), ['Askrikevägen 2 A, Lidingö', 'Kungsgatan 63, Stockholm']);
+      expect(parts.map((p) => p.locationPrecision), ['city', 'city']);
+      expect(parts.first.latitude, isNotNull);
+      expect(parts.last.latitude, 59.3293);
+      expect(parts.first.latitude, isNot(parts.last.latitude));
+      expect(parts.first.id, isNot(parts.last.id));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Schedule pins follow each part through publish, reopen and an address change', (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;

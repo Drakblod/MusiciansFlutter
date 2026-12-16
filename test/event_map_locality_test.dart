@@ -6,6 +6,9 @@ void main() {
   test('Event pins recognize local variants without guessing an incomplete or conflicting city', () {
     for (final (address, city) in [
       ('Askrikevägen 2, Lidingö', 'Lidingö'),
+      ('Askrikevägen 2 A, Lidingö', 'Lidingö'),
+      ('Askrikevägen 2 A 181 28 Lidingö', 'Lidingö'),
+      ('Kungsgatan 63 B, Stockholm', 'Stockholm'),
       ('Askrikevägen 2, 181 28 Lidingo, Sweden', 'Lidingö'),
       ('Askrikevägen 2, Lidingö stad', 'Lidingö'),
       ('Askrikevägen 2, Lidingo\u0308', 'Lidingö'),
@@ -19,6 +22,8 @@ void main() {
       expect(pin?.locationLabel, city, reason: address);
       expect(pin?.precision, LocationPrecision.city);
     }
+    expect(LocationService.resolveEventCity('Askrikevägen 2 A'), isNull);
+    expect(LocationService.resolveEventCity('Askrikevägen 2 A, Lidingö, Stockholm'), isNull);
     expect(LocationService.resolveEventCity('Askrikevägen 2, Liding'), isNull);
     expect(LocationService.resolveEventCity('Kungsgatan 63, Stockholmstad, Norway'), isNull);
     expect(LocationService.resolveEventCity('Askrikevägen 2, Lidingö, Stockholm'), isNull);

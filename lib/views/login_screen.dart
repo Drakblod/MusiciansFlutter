@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../utils/login_feedback.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/password_dialog.dart';
+import '../widgets/privacy_policy_link.dart';
 import '../widgets/animated_tap_detector.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -246,6 +247,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ],
                 ),
+                const PrivacyPolicyLink(),
               ],
             ),
           ),

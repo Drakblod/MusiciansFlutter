@@ -25,8 +25,8 @@ import 'package:musicians_flutter/utils/sub_request_map_target.dart';
 import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
 
 const _mapPinHeading = 'Map View Pin Location';
-const _addressMapHelp = 'Show this request in Map View. If the exact address '
-    'location is unavailable, the pin may show an approximate city location.';
+const _addressMapHelp = 'Include the street number and city. If only the city is recognized, '
+    'the pin is approximate. You can adjust it in Manage Requests after publishing.';
 
 class _MockFindMusicianService extends Fake implements FirebaseService {
   final Map<String, BandEvent> events = {};
@@ -425,6 +425,13 @@ void main() {
     testWidgets('11. Payment Details maps to the existing payDetails field', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 
+      final paid = find.byKey(const ValueKey('paid-gig'));
+      expect(tester.widget<Switch>(paid).value, isFalse);
+      await tester.ensureVisible(paid);
+      await tester.pump();
+      await tester.tap(paid);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Payment Details'), findsOneWidget);
 
       await tester.enterText(
@@ -922,6 +929,12 @@ void main() {
       final published = appState.mockService.savedBatchRequests;
       expect(published.map((request) => request.location), everyElement('Torggatan 14, Ljusdal'));
       expect(published.map((request) => request.showOnMapView), [true, false]);
+      for (final request in published) {
+        expect(request.isPaid, isFalse);
+        expect(request.payAmount, isNull);
+        expect(request.payAmountMinor, isNull);
+        expect(request.payDetails, isNull);
+      }
       expect(published.map((request) => request.extraFields['resolveMapLocationOnPublish']), [true, null]);
       expect(find.byType(AlertDialog), findsNothing);
       expect(tester.takeException(), isNull);
@@ -1235,6 +1248,9 @@ void main() {
       expect(appState.mockService.publishCalls, equals(1));
       final published = appState.mockService.savedBatchRequests.first;
       expect(published.requestType, equals('Other'));
+      expect(published.isPaid, isFalse);
+      expect(published.payAmount, isNull);
+      expect(published.payDetails, isNull);
       expect(published.role, equals('Other'));
       expect(published.description, equals('Need sound engineer for concert'));
       expect(published.location, equals('Konserthuset, Stockholm'));

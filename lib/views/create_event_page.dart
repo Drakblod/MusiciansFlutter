@@ -832,9 +832,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white),
                       ),
                       Text(
-                        needsCity
-                            ? 'Enter the full city name, e.g. Askrikevägen 2, Lidingö, or use Set Map Pin.'
-                            : 'Include the street number. If the exact address is unavailable, use Set Map Pin as a backup.',
+                        initialPin != null
+                            ? 'Map View will use the selected pin for this address.'
+                            : needsCity
+                                ? 'Enter the full city name or use Set Map Pin. Otherwise this part will be saved without a pin.'
+                                : 'Include the street number and city. If only the city is recognized, the pin is approximate. Use Set Map Pin to choose the exact spot.',
                         style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
                       ),
                       TextButton(
@@ -871,6 +873,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                 hintText: 'Details for this part only',
               ),
             ),
+          if (!isEditing && _rehearsals.isNotEmpty)
+            const Text('Tap Done to finish this part. Then use the pencil to edit any part before publishing.'),
           const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.end,
@@ -2220,7 +2224,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                     ),
                       ] else
-                        const Text('Fill in the first event or tap Done to use the suggested date and times. Payment, members and RSVP settings will appear below.'),
+                        const Text('Tap Done to use the suggested date and times and show payment, members and RSVP settings.'),
                     const SizedBox(height: 16),
                     _buildAddScheduleEventButton(),
                     const SizedBox(height: 16),

@@ -408,7 +408,7 @@ enum _FavoritesState { idle, loading, ready, failed }
 class _FindSubScreenState extends State<_FindSubForm> {
   final _messageController = TextEditingController();
   final _locationController = TextEditingController();
-  final _amountController = TextEditingController(text: '1.500');
+  final _amountController = TextEditingController();
   final _payDetailsController = TextEditingController();
   final _newMemberDescriptionController = TextEditingController();
   final _newMemberLocationController = TextEditingController();
@@ -437,7 +437,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
   DateTime _selectedDate = DateTime.now().add(const Duration(days: 4));
   TimeOfDay _startTime = const TimeOfDay(hour: 18, minute: 0);
   TimeOfDay _endTime = const TimeOfDay(hour: 21, minute: 0);
-  bool _isPaid = true;
+  bool _isPaid = false;
+  int? get _paymentAmount => _isPaid
+      ? ThousandsSeparatorInputFormatter.parse(_amountController.text)
+      : null;
   bool _isSubmitting = false;
   String? _mapPublishError;
   bool _isLoading = true;
@@ -1187,8 +1190,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
         Text(
           cityOnly
               ? 'Show this request in Map View. Confirm your city to show an approximate pin. No street address is shown.'
-              : 'Show this request in Map View. If the exact address location is '
-                  'unavailable, the pin may show an approximate city location.',
+              : 'Include the street number and city. If only the city is recognized, '
+                  'the pin is approximate. You can adjust it in Manage Requests after publishing.',
           style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
         ),
       ],
@@ -1325,7 +1328,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
       final parentOrEventId = _canonicalMultipleEventParentId ?? widget.eventId ?? 'event';
       final safeEventId = parentOrEventId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
       final groupId = _existingRequestGroupId ?? ('req_group_${safeBandId}_${safeEventId}_${now.millisecondsSinceEpoch}');
-      final payAmount = _isPaid ? (ThousandsSeparatorInputFormatter.parse(_amountController.text) ?? 0) : 0;
       final bandName = _bandName ?? appState.activeBandName ?? 'Freelance Gig';
       final pubId = 'pub_${groupId}_${now.millisecondsSinceEpoch}';
 
@@ -1382,7 +1384,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             locationStatus: canonLoc.status,
             showOnMapView: slot.showOnMapView,
             isPaid: _isPaid,
-            payAmount: _isPaid ? payAmount : null,
+            payAmount: _paymentAmount,
             currency: 'SEK',
             payDetails: _isPaid && _payDetailsController.text.trim().isNotEmpty ? _payDetailsController.text.trim() : null,
             searchSource: slot.searchSource,
@@ -3329,6 +3331,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             children: [
               _formSectionHeading('Paid Gig'),
               Switch(
+                key: const ValueKey('paid-gig'),
                 value: _isPaid,
                 activeColor: AppTheme.primaryAccent,
                 onChanged: (val) {
@@ -3365,7 +3368,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   fontWeight: FontWeight.bold,
                   fontSize: 16,
                 ),
-                hintText: '1.500',
+                hintText: 'e.g. 1.500',
                 hintStyle: GoogleFonts.inter(color: Colors.white30),
                 filled: true,
                 fillColor: const Color(0xFF1E1A3A),
@@ -3901,7 +3904,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
       final evTitle = title.isNotEmpty
           ? title
           : (sec.event.title.isNotEmpty ? sec.event.title : effectiveBandName);
-      final payAmount = _isPaid ? (ThousandsSeparatorInputFormatter.parse(_amountController.text) ?? 0) : 0;
       final now = DateTime.now();
       final groupId = 'req_group_other_${now.millisecondsSinceEpoch}';
       final pubId = 'pub_other_${now.millisecondsSinceEpoch}';
@@ -3927,7 +3929,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         eventId: evId,
         eventTitle: evTitle,
         isPaid: _isPaid,
-        payAmount: _isPaid ? payAmount : null,
+        payAmount: _paymentAmount,
         currency: 'SEK',
         payDetails: _isPaid && _payDetailsController.text.trim().isNotEmpty ? _payDetailsController.text.trim() : null,
         searchSource: _otherSource,

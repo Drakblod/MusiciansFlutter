@@ -200,7 +200,8 @@ class LocationService {
     if (parts.isNotEmpty) {
       final first = parts.first;
       final streetNumber = RegExp(
-        r'\s+\d{1,5}\p{L}?(?:\s+((?:\d{3}\s?\d{2}\s+)?\p{L}.*))?$',
+        // A house suffix may be separated by a space (e.g. 2 A).
+        r'\s+\d{1,5}(?:\s?\p{L}(?=\s|$))?(?:\s+((?:\d{3}\s?\d{2}\s+)?\p{L}.*))?$',
         unicode: true,
       ).firstMatch(first);
       if (streetNumber != null && !postcode.hasMatch(first)) {

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../providers/app_state.dart';
 import '../services/storage_media_service.dart';
 import '../utils/private_file_download.dart';
+import 'privacy_policy_link.dart';
 
 class ReportAction extends StatelessWidget {
   const ReportAction({
@@ -317,6 +318,7 @@ class _SafetySettingsPageState extends State<SafetySettingsPage> {
                 }
               },
             ),
+          const Align(alignment: Alignment.centerLeft, child: PrivacyPolicyLink()),
           const Divider(),
           const ListTile(title: Text('Blocked users')),
           FutureBuilder<Map<String, dynamic>>(

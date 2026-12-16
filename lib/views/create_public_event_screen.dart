@@ -870,8 +870,10 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
         Semantics(header: true, child: _buildFieldLabel('Map View Pin Location')),
         const SizedBox(height: 4),
         Text(
-          'Include the street number and city for a street pin. '
-          'If the exact address is unavailable, Map View may show an approximate city location.',
+          _showOnMap && pin?.precision == LocationPrecision.exact
+              ? 'Map View will use the selected pin for this address.'
+              : 'Include the street number and city. If only the city is recognized, '
+                  'the pin is approximate. With Show in Map View on, use Set map pin to choose the exact spot.',
           style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
         ),
         RequestMapVisibilityField(
