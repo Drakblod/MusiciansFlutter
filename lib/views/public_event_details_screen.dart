@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../config/feature_toggles.dart';
+import '../models/canonical_location.dart';
 import '../models/public_calendar_event.dart';
 import '../providers/app_state.dart';
 import '../repositories/public_event_repository.dart';
+import '../services/location_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
@@ -235,6 +238,14 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
         activeEvent.createdBy!.isNotEmpty &&
         currentUserId == activeEvent.createdBy;
     final canManage = isCreator;
+    final canOpenMap = FeatureToggles.enableMapView &&
+        !activeEvent.isMock &&
+        activeEvent.id.trim().isNotEmpty &&
+        activeEvent.status == PublicEventStatus.published &&
+        activeEvent.locationStatus != LocationResolutionStatus.unresolved.name &&
+        activeEvent.locationStatus != LocationResolutionStatus.failed.name &&
+        LocationService.isValidCoordinate(activeEvent.latitude, activeEvent.longitude) &&
+        activeEvent.calendarExpiration?.isAfter(DateTime.now()) == true;
 
     return PopScope(
       canPop: false,
@@ -551,6 +562,14 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
                                       color: AppTheme.textSecondary,
                                     ),
                                   ),
+                                  if (canOpenMap)
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.map_outlined, size: 16),
+                                      label: const Text('Open in Map View'),
+                                      onPressed: () => Navigator.pushNamed(
+                                        context, '/gig-map', arguments: activeEvent,
+                                      ),
+                                    ),
                                   OpenEventAddressButton(address: activeEvent.address, city: activeEvent.city),
                                 ],
                               ),

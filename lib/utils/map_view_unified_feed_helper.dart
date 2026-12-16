@@ -451,6 +451,20 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
   return markers;
 }
 
+/// Only match a visible public projection, never a nearby pin or a private
+/// event that happens to have the same event ID.
+UnifiedMapMarkerItem? publicCalendarMarker(
+  Iterable<UnifiedMapMarkerItem> visible, String eventId,
+) {
+  if (eventId.trim().isEmpty) return null;
+  return visible.where((marker) {
+    final row = marker.primaryGig;
+    return row.extraFields['eventSource'] == 'public_calendar' &&
+        row.eventId == eventId &&
+        row.canonicalTargetId == 'event:public:$eventId';
+  }).firstOrNull;
+}
+
 /// Keep real coordinates, including when several entries share one building.
 List<UnifiedMapMarkerItem> markersAtSelection(
   List<UnifiedMapMarkerItem> visible, SubRequest selected,

@@ -124,7 +124,11 @@ class MyApp extends StatelessWidget {
     return MaterialPageRoute<void>(
       settings: settings,
       builder: (context) => enabled
-          ? const GigMapPage()
+          ? GigMapPage(
+              initialPublicEventId: target is PublicCalendarEvent
+                  ? target.id
+                  : null,
+            )
           : Scaffold(
               appBar: AppBar(title: Text(title)),
               body: Center(child: Text('$title currently unavailable.')),

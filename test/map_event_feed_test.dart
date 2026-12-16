@@ -9,6 +9,7 @@ import 'package:musicians_flutter/models/map_event_item.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/utils/map_event_activity_helper.dart';
+import 'package:musicians_flutter/utils/map_view_unified_feed_helper.dart';
 import 'package:musicians_flutter/views/gig_map_page.dart' show MapEventType;
 import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
@@ -103,6 +104,31 @@ void main() {
   setUp(() {
     mockFirebase = MockEventFeedFirebaseService();
     appState = MockAppState(mockFirebase);
+  });
+
+  test('Calendar selects by public event ID even with matching titles and coordinates', () {
+    SubRequest row(String id, {bool private = false}) => MapEventItem(
+      mapItemId: private ? 'event:band:b:$id' : 'event:public:$id',
+      eventId: id,
+      source: private ? 'private_band' : 'public_calendar',
+      title: 'Winter concert',
+      latitude: 59.3642,
+      longitude: 18.131,
+      startDateTime: '2026-12-20T19:00:00',
+      endDateTime: '2026-12-20T21:00:00',
+      status: 'published',
+    ).toSubRequest();
+
+    final markers = processUnifiedMapItems(
+      staffingAndPromoItems: [],
+      eventItems: [row('west'), row('east'), row('private', private: true)],
+      now: DateTime(2026, 12, 16),
+    );
+    expect(markers, hasLength(3));
+    expect(publicCalendarMarker(markers, 'east')?.primaryGig.id, 'event:public:east');
+    expect(publicCalendarMarker(markers, 'west')?.primaryGig.id, 'event:public:west');
+    expect(publicCalendarMarker(markers, 'private'), isNull);
+    expect(publicCalendarMarker(markers, 'missing'), isNull);
   });
 
   group('MAP-VIEW-FEED-02: MapEventItem Model & Conversion Tests', () {

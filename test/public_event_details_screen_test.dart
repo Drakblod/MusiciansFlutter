@@ -9,7 +9,10 @@ import 'package:firebase_core_platform_interface/test.dart';
 import 'package:firebase_database_platform_interface/src/pigeon/messages.pigeon.dart';
 import 'package:provider/provider.dart';
 
+import 'package:musicians_flutter/config/feature_toggles.dart';
+import 'package:musicians_flutter/main.dart' show MyApp;
 import 'package:musicians_flutter/models/public_calendar_event.dart';
+import 'package:musicians_flutter/views/gig_map_page.dart' show GigMapPage;
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/repositories/public_event_repository.dart';
@@ -463,12 +466,14 @@ void main() {
   Widget createDetailsTestWidget({
     PublicCalendarEvent? event,
     Object? routeArgument,
+    RouteFactory? mapRoute,
     PublicEventRepository? repository,
   }) {
     return ChangeNotifierProvider<AppState>(
       create: (_) => MockAppStateForDetailsTest(SpyingFirebaseService()),
       child: MaterialApp(
         onGenerateRoute: (settings) {
+          if (settings.name == '/gig-map') return mapRoute?.call(settings);
           if (settings.name == '/public-event-details') {
             final arg = settings.arguments is PublicCalendarEvent
                 ? settings.arguments as PublicCalendarEvent
@@ -516,6 +521,51 @@ void main() {
   }
 
   group('PublicEventDetailsScreen & Integration Tests', () {
+    for (final hasPin in [true, false]) {
+      testWidgets('Calendar routes the selected event to Map View only with a pin (pin: $hasPin)', (tester) async {
+        tester.view.physicalSize = const Size(380, 1200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final start = DateTime.now().add(const Duration(days: 3));
+        final event = testEvent.copyWith(
+          id: 'public-east',
+          createdBy: 'other-organizer',
+          isMock: false,
+          startDateTime: start,
+          endDateTime: start.add(const Duration(hours: 2)),
+          latitude: hasPin ? 59.3642 : null,
+          longitude: hasPin ? 18.131 : null,
+          locationStatus: hasPin ? 'resolved' : 'unresolved',
+        );
+        GigMapPage? destination;
+        await tester.pumpWidget(createDetailsTestWidget(
+          event: event,
+          mapRoute: (settings) {
+            final route = MyApp.buildDiscoveryRoute(settings) as MaterialPageRoute<void>;
+            // Inspect the routed widget without starting native map services.
+            return MaterialPageRoute<void>(builder: (context) {
+              destination = route.builder(context) as GigMapPage;
+              return const SizedBox.shrink();
+            });
+          },
+        ));
+        await pumpUiTransitions(tester);
+        await tester.tap(find.text('Open Details'));
+        await pumpUiTransitions(tester);
+        expect(find.text('Open in Google Maps'), findsOneWidget);
+        final shortcut = find.text('Open in Map View');
+        if (!hasPin || !FeatureToggles.enableMapView) {
+          expect(shortcut, findsNothing);
+          return;
+        }
+        await tester.ensureVisible(shortcut);
+        await tester.tap(shortcut);
+        await pumpUiTransitions(tester);
+        expect(destination?.initialPublicEventId, event.id);
+      });
+    }
+
     testWidgets('1. Renders all details fields, genres and price without a production demo badge', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;

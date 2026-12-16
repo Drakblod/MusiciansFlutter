@@ -466,6 +466,7 @@ class MapEventTypeHelper {
 
 class GigMapPage extends StatefulWidget {
   final SubRequestMapTarget? requestTarget;
+  final String? initialPublicEventId;
   final ILiveBroadcastService? liveBroadcastService;
   final LiveKitAudioController? liveKitAudioController;
   final MockRehearsalAudioController? mockRehearsalAudioController;
@@ -479,6 +480,7 @@ class GigMapPage extends StatefulWidget {
     this.mockRehearsalAudioController,
     this.showDemoData = FeatureFlags.enableMapDemoData,
     this.requestTarget,
+    this.initialPublicEventId,
   });
 
   @visibleForTesting
@@ -623,6 +625,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   }
 
   GoogleMapController? _mapController;
+  Timer? _calendarPinWait;
+  bool _openingCalendarPin = false;
   List<SubRequest> _allGigs = [];
   final Set<String> _appliedGigIds = {};
   bool _isLoading = true;
@@ -1364,6 +1368,9 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     _loadMapStylePref();
     _loadGuideBannerPref();
     _initNotePins();
+    if (widget.initialPublicEventId != null) {
+      _calendarPinWait = Timer(const Duration(seconds: 12), _calendarPinUnavailable);
+    }
     _fetchGigs();
     _subscribeFeedStream();
     WidgetsBinding.instance.addObserver(this);
@@ -1486,7 +1493,79 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   MapAddressSession _addresses = MapAddressSession();
   int _viewportGeneration = 0;
 
+  void _calendarPinUnavailable() {
+    if (!mounted || _calendarPinWait == null) return;
+    _calendarPinWait?.cancel();
+    _calendarPinWait = null;
+    if (ModalRoute.isCurrentOf(context) != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('This event is currently unavailable on the map.')),
+    );
+    _locateStreets();
+  }
+
+  void _selectMarker(UnifiedMapMarkerItem marker) {
+    // A user picking a different marker takes precedence over a delayed lookup.
+    final waiting = _calendarPinWait != null;
+    _calendarPinWait?.cancel();
+    _calendarPinWait = null;
+    setState(() {
+      _selectedGig = marker.primaryGig;
+      _selectedGroupMembers = marker.groupedGigs;
+      _selectedRehearsal = null;
+      _isAutoSelected = false;
+      _manuallyClosedTargetId = null;
+    });
+    if (waiting) _locateStreets();
+  }
+
+  // The controller and the authorized event feed can arrive in either order.
+  // Stop following the target after opening it so live updates never hijack pans.
+  Future<void> _openCalendarPin() async {
+    final controller = _mapController;
+    final id = widget.initialPublicEventId;
+    if (id == null ||
+        controller == null ||
+        _calendarPinWait == null ||
+        _openingCalendarPin) {
+      return;
+    }
+
+    UnifiedMapMarkerItem? findPin() {
+      final profile = context.read<AppState>().currentUserProfile;
+      return publicCalendarMarker(_unifiedMapItems(_getFilteredGigs(profile)), id);
+    }
+
+    final pin = findPin();
+    if (pin == null) return;
+    _openingCalendarPin = true;
+    try {
+      final session = _addresses;
+      await session.update([pin.primaryGig], () {});
+      if (!mounted || _calendarPinWait == null || session != _addresses) return;
+      final current = findPin();
+      if (current == null) return;
+      final gig = current.primaryGig;
+      final approximate = gig.extraFields['locationPrecision'] == 'city' &&
+          session.pointFor(gig) == null;
+      final zoom = approximate ? 11.0 : 16.0;
+      final center = _getCameraCenterForCrosshair(current.position, zoom);
+      try {
+        await controller.moveCamera(CameraUpdate.newLatLngZoom(center, zoom));
+      } on Exception {
+        _calendarPinUnavailable();
+        return;
+      }
+      if (!mounted || _calendarPinWait == null || session != _addresses) return;
+      final selected = findPin();
+      if (selected != null) _selectMarker(selected);
+    } finally {
+      _openingCalendarPin = false;
+    }
+  }
+
   Future<void> _locateStreets() async {
+    if (_calendarPinWait != null) return;
     final controller = _mapController;
     if (controller == null || _subscribedUserId == null || widget.showDemoData) return;
     final generation = ++_viewportGeneration;
@@ -1553,6 +1632,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         _eventGigs = converted;
         _isLoading = false;
       });
+      _openCalendarPin();
       _reconcileSelectedGigSafety();
       _locateStreets();
       _scheduleNextVisibilityBoundaryCheck();
@@ -1619,6 +1699,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
   @override
   void dispose() {
+    _calendarPinWait?.cancel();
     _addresses.dispose();
     _feedSubscription?.cancel();
     _feedSubscription = null;
@@ -2152,6 +2233,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   bool get _showsDemoRehearsals => _includesDemoRehearsals && _musicFilters.contains(MapMusicFilter.gigs);
 
   void _evaluateCrosshairTargeting(List<UnifiedMapMarkerItem> markerItems) {
+    if (_calendarPinWait != null) return;
     final markerGroups = <String, List<SubRequest>>{};
     final candidates = <MapTargetCandidate>[];
     for (final marker in markerItems) {
@@ -2304,15 +2386,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         icon: _getMarkerColor(primary),
         anchor: const Offset(0.321, 0.716),
         infoWindow: InfoWindow.noText,
-        onTap: () {
-          setState(() {
-            _selectedGig = primary;
-            _selectedGroupMembers = unified.groupedGigs;
-            _selectedRehearsal = null;
-            _isAutoSelected = false;
-            _manuallyClosedTargetId = null;
-          });
-        },
+        onTap: () => _selectMarker(unified),
       );
     }).toSet();
 
@@ -3628,6 +3702,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
               ),
               onMapCreated: (controller) {
                 _mapController = controller;
+                _openCalendarPin();
                 _locateStreets();
                 final appState = Provider.of<AppState>(context, listen: false);
                 _isWhiteMap = appState.isWhiteMapTheme;
