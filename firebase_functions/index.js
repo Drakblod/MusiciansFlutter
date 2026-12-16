@@ -24,7 +24,13 @@ const accountDeletion = require('./account_deletion');
 exports.userSafety = onCall({ region: 'europe-west1' }, request => userSafety.handler(admin, request));
 const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
 const { resolvePublicationLocation } = require('./sub_request_publication_location');
-exports.storageMedia = onRequest({region:'europe-west1', cors:true, timeoutSeconds:540},
+exports.storageMedia = onRequest({
+  region: 'europe-west1',
+  cors: true,
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 540,
+},
   require('./storage_media').handler(admin));
 exports.mutateBandEvent = onCall({
   region: 'europe-west1',
@@ -2416,7 +2422,12 @@ exports.onCollabSessionApplicationChanged = onValueWritten({
 /**
  * 1. getOrCreateDirectConversation
  */
-exports.getOrCreateDirectConversation = onCall({ region: 'europe-west1' }, async (request) => {
+exports.getOrCreateDirectConversation = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const uid1 = request.auth?.uid;
   if (!uid1) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
@@ -3927,7 +3938,12 @@ exports.onBandMemberWritten = onValueWritten({
  * Creates or retrieves a canonical conversation for a Session.
  * Only the authenticated creator of the Session may create its chat room.
  */
-exports.createSessionConversation = onCall({ region: 'europe-west1' }, async (request) => {
+exports.createSessionConversation = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const callerUid = request.auth?.uid;
   if (!callerUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
@@ -4060,7 +4076,12 @@ exports.updateSessionApplicationStatus = onCall({ region: 'europe-west1' }, asyn
 /**
  * Local emulator callable to exercise the test push sounds.
  */
-exports.sendTestPushNotification = onCall({ region: 'europe-west1' }, async (request) => {
+exports.sendTestPushNotification = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || '';
   if (process.env.FUNCTIONS_EMULATOR !== 'true' || !project.startsWith('demo-')) {
     throw new HttpsError('failed-precondition', 'Test pushes are only available in the Firebase Emulator Suite.');
@@ -4248,7 +4269,12 @@ exports.onBandFileUploaded = functions.region(databaseTriggerRegion).database
  *   - If other members exist, leadership is automatically transferred to an Admin or next member.
  *   - If no other members exist, the orphaned band is deleted.
  */
-exports.deleteUserAccount = onCall({ region: 'europe-west1' }, async (request) => {
+exports.deleteUserAccount = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const callerUid = request.auth?.uid;
   if (!callerUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
@@ -4548,7 +4574,12 @@ function sanitizeMapPinProjection(raw) {
  * Writes atomically to SubRequests/{generatedId} and publicMapPinFeed/{generatedId}.
  * Never writes to BandEvents/PublishedSubRequests or staffing notification feeds.
  */
-exports.createMapPin = onCall({ region: 'europe-west1' }, async (request) => {
+exports.createMapPin = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const callerUid = request.auth?.uid;
   if (!callerUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to create a map pin.');
@@ -4740,7 +4771,12 @@ exports.createMapPin = onCall({ region: 'europe-west1' }, async (request) => {
  * Enforces authentication, creator or band leader authorization, validates updated fields,
  * and updates SubRequests/{id} without writing to staffing indexes.
  */
-exports.updateMapPin = onCall({ region: 'europe-west1' }, async (request) => {
+exports.updateMapPin = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const callerUid = request.auth?.uid;
   if (!callerUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to update a map pin.');
