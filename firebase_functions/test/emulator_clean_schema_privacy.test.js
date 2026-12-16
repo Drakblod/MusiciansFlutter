@@ -68,11 +68,23 @@ for(const ruleFile of ['database.rules.json','database.transitional.rules.json']
     await call('applicant','respondToSubRequest',{subRequestId:request});
     assert.equal((await db.ref(`SubRequests/${request}/Responses/${ids.applicant}`).get()).exists(),true);
     const result=await call('leader','assignSubstitute',{subRequestId:request,candidateUserId:ids.applicant});
-    const conversations=(await db.ref(`userConversations/${ids.applicant}`).get()).val();
-    const entry=Object.entries(conversations||{}).find(([,v])=>v.conversationType==='agreement');
-    assert(entry,'Assignment creates indexed Agreement');
-    await assertSucceeds(client(ids.applicant).ref(`conversations/${entry[0]}`).get());
-    await assertFails(client(ids.outsider).ref(`conversations/${entry[0]}`).get());
+    let agreementId;
+    for (const [role, counterpart] of [['leader', 'applicant'], ['applicant', 'leader']]) {
+      const database = clients[role].database;
+      const inbox = (await assertSucceeds(get(ref(database, `userConversations/${ids[role]}`)))).val();
+      const entries = Object.entries(inbox || {}).filter(([, thread]) => thread.conversationType === 'agreement');
+      assert.equal(entries.length, 1, `${role} has exactly one Agreement in their inbox`);
+      const [[id, thread]] = entries;
+      agreementId ??= id;
+      assert.equal(id, agreementId, 'Both parties open the same Agreement');
+      assert.equal(thread.otherUserId, ids[counterpart]);
+      const conversation = (await assertSucceeds(get(ref(database, `conversations/${id}`)))).val();
+      const agreement = conversation?.Agreement ?? conversation?.agreement;
+      assert.equal(agreement?.SubRequestId ?? agreement?.subRequestId, request);
+      await assertSucceeds(get(ref(database, `conversations/${id}/messages`)));
+    }
+    await assertFails(get(ref(clients.outsider.database, `conversations/${agreementId}`)));
+    await assertFails(get(ref(clients.outsider.database, `conversations/${agreementId}/messages`)));
     for(const uid of Object.values(ids))for(const root of ['Bands','SubRequests','Agreements'])
       assert.equal((await db.ref(`users/${uid}/${root}`).get()).exists(),false,`legacy users/${root}`);
     for(const root of ['SubRequestResponses','Agreements','PublishedSubRequests','Notifications'])
