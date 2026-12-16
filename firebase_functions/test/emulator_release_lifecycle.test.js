@@ -153,12 +153,33 @@ for(const rules of ['database.rules.json','database.transitional.rules.json']) {
       assert.equal((await db.ref(`SubRequests/${one}/Status`).get()).val(),'published');
       assert.equal((await call(a,'assignSubstitute',{subRequestId:one,candidateUserId:uidB})).conversationId,assigned.conversationId);
       const picture=storageRef(b.storage,`publicMedia/profilePictures/${uidB}/avatar.jpg`);
-      await uploadBytes(picture,Buffer.from('public profile fixture'));await deleteObject(picture);
+      // A legacy client cannot publish a new image outside moderation.
+      const bytes=Buffer.from([255,216,255,217]);
+      await assert.rejects(uploadBytes(picture,bytes),e=>e.code==='storage/unauthorized');
+      await assert.rejects(deleteObject(picture),e=>e.code==='storage/unauthorized');
+      const upload=async(method,params,body)=>{
+        const url=new URL('http://127.0.0.1:5001/'+projectId+'/europe-west1/storageMedia');
+        url.search=new URLSearchParams(params);
+        const headers={authorization:'Bearer '+await b.auth.currentUser.getIdToken()};
+        if(body)headers['Content-Type']=Buffer.isBuffer(body)?'application/octet-stream':'application/json';
+        const response=await fetch(url,{method,headers,body:Buffer.isBuffer(body)?body:JSON.stringify(body)});
+        assert.equal(response.status,200,await response.clone().text());
+        return response;
+      };
+      const {id}=await (await upload('POST',{action:'begin'},{
+        kind:'profilePicture',fileName:'avatar.jpg',contentType:'image/jpeg',byteLength:bytes.length,
+      })).json();
+      await upload('PUT',{action:'part',id,index:'0'},bytes);
+      await upload('POST',{action:'finish',id});
+      const media=db.ref('storageMediaObjects/'+id);
+      assert.equal((await media.get()).val().state,'pending');
       await signOut(b.auth);await assertFails(read(b,`userEventReadModels/${uidB}/${band}/${event}`));
       await signInWithEmailAndPassword(b.auth,a.email,'local-test-password');
       await assertFails(read(b,`userEventReadModels/${uidB}/${band}/${event}`));
       await signOut(b.auth);await signInWithEmailAndPassword(b.auth,b.email,'local-test-password');
       await call(b,'deleteUserAccount',{});
+      assert.equal((await media.get()).exists(),false);
+      assert.equal((await server.storage().bucket().getFiles({prefix:'privateMedia/'+id+'/'}))[0].length,0);
       await assert.rejects(server.auth().getUser(uidB),e=>e.code==='auth/user-not-found');
       await call(a,'deleteBand',{bandId:band});assert(!(await db.ref(`Bands/${band}`).get()).exists());
       await call(a,'deleteUserAccount',{});await assert.rejects(server.auth().getUser(uidA),e=>e.code==='auth/user-not-found');

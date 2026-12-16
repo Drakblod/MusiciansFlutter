@@ -83,7 +83,14 @@ for(const rules of ['database.rules.json','database.transitional.rules.json'])de
   for(const invalid of [true,'x'.repeat(81),'Line\nBreak','A\u0001B','A\u0085B','A\u2028B','Leading  spaces','Non\u00a0breaking','/private/local.wav','C:\\private.wav']) {
    await assertFails(title.set(invalid));
   }
-  const replacement='https://example.test/uploads/replacement.wav';
+  // Existing external URLs survive title edits. New audio must use the moderated endpoint.
+  await assertFails(owner.ref(info).update({AudioSnippetUrl:'https://example.test/uploads/replacement.wav',AudioSnippetTitle:'Unreviewed'}));
+  assert.strictEqual((await db.ref(info+'/AudioSnippetUrl').get()).val(),url);
+  assert.strictEqual((await title.get()).val(),'Andra låten / Repris!');
+  const mediaId=prefix==='cpf'?'a'.repeat(32):'b'.repeat(32);
+  await db.ref('storageMediaObjects/'+mediaId).set({ownerId:id,kind:'profileAudio',state:'ready'});
+  // Catalogue projections accept HTTPS only. Validate the URL as data, never fetch it.
+  const replacement='https://europe-west1-musiciansapp-35f70.cloudfunctions.net/storageMedia?id='+mediaId;
   await assertSucceeds(owner.ref(info).update({AudioSnippetUrl:replacement,AudioSnippetTitle:'Second Take: Finale!'}));
   const replaced=await wait(projection,v=>v?.AudioSnippetUrl===replacement);
   assert.strictEqual(replaced.AudioSnippetTitle,'Second Take: Finale!');

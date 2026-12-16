@@ -20,7 +20,8 @@ describe('Production region preflight',()=>{
   it('uses emulator compatibility only for an explicit demo project and active hub',()=>{
     assert.equal(databaseRegion({GCLOUD_PROJECT:'demo-musicians-test',FUNCTIONS_EMULATOR:'true',FIREBASE_EMULATOR_HUB:'127.0.0.1:4400'}),'us-central1');
     const source=fs.readFileSync(path.join(__dirname,'../index.js'),'utf8');
-    assert.match(source,/exports\.checkEventReminders = functions\.region\('europe-west1'\)\.pubsub/);
+    // The existing scheduled job keeps its own region and runtime independently of RTDB.
+    assert.match(source,/exports\.checkEventReminders = functions\.region\('us-central1'\)\s*\.runWith\(\{ preserveExternalChanges: true \}\)\.pubsub\s*\.schedule\('every 1 hours'\)/);
     assert.match(source,/exports\.storageMedia = onRequest\(\{region:'europe-west1'/);
   });
 });

@@ -26,8 +26,11 @@ describe('Database Rules Syntax & Policy Compilation Tests', () => {
     assert.strictEqual(userConvRule['.read'], 'auth != null && auth.uid == $userId');
     assert.strictEqual(userConvRule['.write'], false);
 
-    // Legacy chat write access preserved in transitional phase
-    assert.strictEqual(rulesObj.rules.conversations['.write'], 'auth != null');
+    // A broad parent grant would bypass membership and moderation checks.
+    const chat = rulesObj.rules.conversations;
+    assert.strictEqual(chat['.write'], undefined);
+    assert.strictEqual(chat['$conversationId']['.write'], false);
+    assert(chat['$conversationId']['.read'].includes('participants'));
 
     // Event feed rules check
     assert.strictEqual(rulesObj.rules.publicMapEventFeed['.read'], 'auth != null');
