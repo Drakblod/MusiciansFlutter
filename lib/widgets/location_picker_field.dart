@@ -297,7 +297,9 @@ class LocationPickerFieldState extends State<LocationPickerField> {
     final confirmCityOnly = widget.effectiveCityOnly && !widget.showMapConfirmation;
     final knownCity = widget.addressTextOnly
         ? null
-        : widget.resolver.resolveKnownCity(widget.controller.text);
+        : confirmCityOnly
+            ? LocationService.resolveRecruitmentCity(widget.controller.text)
+            : widget.resolver.resolveKnownCity(widget.controller.text);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -435,7 +437,32 @@ class LocationPickerFieldState extends State<LocationPickerField> {
             ],
           ),
         ],
-        if (!hasCoords && knownCity != null) ...[
+        if (!hasCoords && confirmCityOnly) ...[
+          Text(
+            knownCity == null && widget.controller.text.trim().isNotEmpty
+                ? 'No matching city. Check the spelling and enter just the city name.'
+                : 'Enter a city, then tap Confirm city.',
+            style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textSecondary),
+          ),
+          if (knownCity != null) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  _useKnownCityCentroid(knownCity);
+                  FocusScope.of(context).unfocus();
+                },
+                icon: const Icon(Icons.check_circle_outline),
+                label: Text('Confirm city · ${knownCity.locationLabel}'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.secondaryAccent,
+                  minimumSize: const Size(0, 48),
+                ),
+              ),
+            ),
+          ],
+        ] else if (!hasCoords && knownCity != null) ...[
           const SizedBox(height: 4),
           InkWell(
             onTap: () => _useKnownCityCentroid(knownCity),
@@ -446,9 +473,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
                 Flexible(
                   flex: widget.wrapCitySuggestion ? 1 : 0,
                   child: Text(
-                    confirmCityOnly
-                        ? 'Confirm city · ${knownCity.locationLabel}'
-                        : 'Use approximate ${knownCity.locationLabel} centroid (${knownCity.latitude!.toStringAsFixed(2)}, ${knownCity.longitude!.toStringAsFixed(2)})',
+                    'Use approximate ${knownCity.locationLabel} centroid (${knownCity.latitude!.toStringAsFixed(2)}, ${knownCity.longitude!.toStringAsFixed(2)})',
                     style: GoogleFonts.inter(
                       fontSize: 11,
                       color: AppTheme.secondaryAccent,

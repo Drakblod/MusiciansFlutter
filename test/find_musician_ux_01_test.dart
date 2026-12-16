@@ -547,6 +547,97 @@ void main() {
       expect(published.longitude, equals(18.1));
     });
 
+    testWidgets('New Member confirms Solna and publishes an approximate pin on a narrow screen', (tester) async {
+      await _pumpFindSubScreen(tester, appState, size: const Size(360, 2400));
+      await tester.tap(find.text('Substitute').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('New Band Member').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final field = find.widgetWithText(TextFormField, 'City / Country');
+      expect(find.text('Enter a city, then tap Confirm city.'), findsOneWidget);
+      await tester.enterText(field, 'Solna, Sweden');
+      await tester.pump();
+      final confirm = find.text('Confirm city · Solna');
+      expect(confirm, findsOneWidget);
+      await tester.tap(confirm);
+      await tester.pump();
+      expect(find.text('City confirmed · Solna'), findsOneWidget);
+      expect(find.text('Approximate city pin available.'), findsOneWidget);
+      expect(find.text('Set on Map'), findsNothing);
+
+      final toggle = find.byType(RequestMapVisibilityField);
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(tester.widget<RequestMapVisibilityField>(toggle).enabled, isTrue);
+      final publish = find.text('PUBLISH NEW BAND MEMBER SEARCH');
+      await tester.tap(publish);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(appState.mockService.publishCalls, 1);
+      final saved = appState.mockService.savedBatchRequests.single;
+      expect(saved.city, 'Solna');
+      expect(saved.location, 'Solna');
+      expect(saved.showOnMapView, isTrue);
+      expect(saved.placeId, isNull);
+      expect(saved.locationPrecision, LocationPrecision.city);
+      expect([saved.latitude, saved.longitude], [59.4, 18.0]);
+
+      final reloaded = SubRequest.fromJson(saved.toJson(), 'solna-member');
+      final item = SubRequestMapTarget.forDiscovery(reloaded)!;
+      expect(isItemMatchingFilter(item: item, mainCategory: 'Sub & Member Search',
+          subCategory: 'New Members', instrumentQuery: ''), isTrue);
+      final marker = processUnifiedMapItems(
+        staffingAndPromoItems: [item],
+        eventItems: [],
+      ).single;
+      expect(marker.kind, MapItemKind.newMemberRequest);
+      expect(marker.position.latitude, closeTo(59.36, 0.001));
+      expect(marker.position.longitude, closeTo(18.001, 0.001));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Changing a confirmed city requires a new match before publication', (tester) async {
+      await _pumpFindSubScreen(tester, appState);
+      await tester.tap(find.text('Substitute').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('New Band Member').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final field = find.widgetWithText(TextFormField, 'City / Country');
+      await tester.enterText(field, '  solna , Sverige ');
+      await tester.pump();
+      await tester.tap(find.text('Confirm city · Solna'));
+      await tester.pump();
+      for (final input in ['Solnavägen 10', 'Solna, Norway', 'Unknownville']) {
+        await tester.enterText(field, input);
+        await tester.pump();
+        expect(find.textContaining('Confirm city ·'), findsNothing);
+        expect(find.textContaining('City confirmed ·'), findsNothing);
+        expect(find.text('Approximate city pin available.'), findsNothing);
+        expect(find.textContaining('No matching city'), findsOneWidget);
+      }
+      await tester.tap(find.text('PUBLISH NEW BAND MEMBER SEARCH'));
+      await tester.pump();
+      expect(appState.mockService.publishCalls, 0);
+      await tester.enterText(field, 'Lidingö, Sweden');
+      await tester.pump();
+      await tester.tap(find.text('Confirm city · Lidingö'));
+      await tester.pump();
+      await tester.tap(find.text('PUBLISH NEW BAND MEMBER SEARCH'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final saved = appState.mockService.savedBatchRequests.single;
+      expect(saved.city, 'Lidingö');
+      expect(saved.showOnMapView, isFalse);
+      expect(SubRequestMapTarget.forDiscovery(
+        SubRequest.fromJson(saved.toJson(), 'lidingo-member'),
+      ), isNull);
+    });
+
     testWidgets('15. Substitute retains exact confirmed venue behavior', (tester) async {
       await _pumpFindSubScreen(tester, appState);
 

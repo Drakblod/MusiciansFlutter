@@ -2187,7 +2187,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     onLocationChanged: (loc) => setState(() => section.canonicalLocation = loc),
                     cityPrecisionOnly: true,
                     label: 'City / Country',
-                    hint: 'Search for your city',
+                    hint: 'e.g. Solna, Sweden',
                     showMapConfirmation: false,
                   ),
                   _mapVisibilityHeading(cityOnly: true),

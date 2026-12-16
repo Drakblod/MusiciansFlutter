@@ -583,6 +583,11 @@ class SubRequest {
   static bool isNewMemberRecord(dynamic item) {
     if (item == null) return false;
 
+    // The publication feed uses "New Band Member" even when the editor
+    // stored "New Member". Feed projections need not include a Role.
+    bool isRecruitment(String normalized) =>
+        normalized == 'newmember' || normalized == 'newbandmember';
+
     if (item is SubRequest) {
       final mode = (item.extraFields['NotificationMode'] ?? item.extraFields['notificationMode'])?.toString().trim().toLowerCase();
       if (mode == 'map_pin') return false;
@@ -590,20 +595,20 @@ class SubRequest {
       final reqType = item.requestType?.trim();
       if (reqType != null && reqType.isNotEmpty) {
         final clean = reqType.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
-        if (clean == 'newmember') return true;
+        if (isRecruitment(clean)) return true;
         if (clean == 'substitute' || clean == 'sub' || clean == 'other') return false;
       }
 
       final role = item.role?.trim();
       if (role != null && role.isNotEmpty) {
         final cleanRole = role.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
-        if (cleanRole == 'newmember') return true;
+        if (isRecruitment(cleanRole)) return true;
       }
 
       final eventType = (item.extraFields['eventType'] ?? item.extraFields['EventType'])?.toString().trim();
       if (eventType != null && eventType.isNotEmpty) {
         final cleanEvent = eventType.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
-        if (cleanEvent == 'newmember') return true;
+        if (isRecruitment(cleanEvent)) return true;
       }
 
       return false;
@@ -616,21 +621,21 @@ class SubRequest {
       final rawReqType = (item['RequestType'] ?? item['requestType'])?.toString().trim();
       if (rawReqType != null && rawReqType.isNotEmpty) {
         final clean = rawReqType.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
-        if (clean == 'newmember') return true;
+        if (isRecruitment(clean)) return true;
         if (clean == 'substitute' || clean == 'sub' || clean == 'other') return false;
       }
 
       final rawRole = (item['Role'] ?? item['role'])?.toString().trim();
       if (rawRole != null && rawRole.isNotEmpty) {
         final cleanRole = rawRole.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
-        if (cleanRole == 'newmember') return true;
+        if (isRecruitment(cleanRole)) return true;
       }
 
       final extra = item['extraFields'] is Map ? item['extraFields'] as Map : null;
       final rawEvent = (item['EventType'] ?? item['eventType'] ?? (extra != null ? (extra['eventType'] ?? extra['EventType']) : null))?.toString().trim();
       if (rawEvent != null && rawEvent.isNotEmpty) {
         final cleanEvent = rawEvent.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
-        if (cleanEvent == 'newmember') return true;
+        if (isRecruitment(cleanEvent)) return true;
       }
 
       return false;

@@ -152,6 +152,28 @@ class LocationService {
     return (resolver ?? defaultResolver).findClosestKnownCity(lat, lng, maxDistanceKm: maxDistanceKm);
   }
 
+  /// Recruitment accepts a whole city name, optionally followed by Sweden.
+  /// Never infer a city from part of a street name or an unrelated country.
+  static CanonicalLocation? resolveRecruitmentCity(String label) {
+    const cities = {
+      ...DefaultLocationResolver._swedishCities,
+      // Public city point near Solna centrum, never a member's address.
+      'solna': (lat: 59.36, lng: 18.001, name: 'Solna'),
+    };
+    final parts = eventAddressKey(label).split(',');
+    if (parts.length > 2 ||
+        (parts.length == 2 && !const {'sweden', 'sverige', 'se'}.contains(parts.last))) {
+      return null;
+    }
+    final city = cities[parts.first];
+    if (city == null) return null;
+    return CanonicalLocation.city(
+      cityName: city.name,
+      latitude: city.lat,
+      longitude: city.lng,
+    );
+  }
+
   static String eventAddressKey(String value) => value
       .trim()
       .toLowerCase()

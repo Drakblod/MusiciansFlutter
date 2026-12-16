@@ -6,6 +6,7 @@ import 'package:musicians_flutter/main.dart';
 import 'package:musicians_flutter/models/canonical_location.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
 import 'package:musicians_flutter/utils/sub_request_map_target.dart';
+import 'package:musicians_flutter/utils/map_view_unified_feed_helper.dart';
 import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
 import 'package:musicians_flutter/widgets/show_sub_request_on_map_button.dart';
 
@@ -84,6 +85,29 @@ void main() {
     expect(map.initialCameraPosition.target, const LatLng(61.8286, 16.0958));
     expect(map.initialCameraPosition.zoom, lessThan(13));
     expect(map.markers.single.markerId.value, 'city');
+  });
+
+  testWidgets('a New Member pin uses the public city point and shows approximate location', (tester) async {
+    final request = SubRequest.fromJson({
+      'requestType': 'New Band Member', 'city': 'Lidingö', 'location': 'Lidingö',
+      'latitude': 59.4, 'longitude': 18.1, 'locationPrecision': 'city',
+      'showOnMapView': true,
+    }, 'recruitment');
+    expect(request.isNewMember, isTrue);
+    final projected = SubRequestMapTarget.forDiscovery(request)!;
+    expect(projected.locationPrecision, LocationPrecision.city);
+    for (final filter in ['New Members', 'Substitutes']) {
+      expect(isItemMatchingFilter(
+        item: projected, mainCategory: 'Sub & Member Search',
+        subCategory: filter, instrumentQuery: '',
+      ), filter == 'New Members');
+    }
+    await openMap(tester, request);
+    final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
+    expect(map.markers.single.position, const LatLng(59.3642, 18.1310));
+    expect(map.initialCameraPosition.target, map.markers.single.position);
+    expect(map.initialCameraPosition.zoom, lessThan(13));
+    expect(find.text('Approximate Location'), findsOneWidget);
   });
 
   test('saved coordinates for city-precision records cannot expose the exact point', () {

@@ -23,7 +23,12 @@ class SubRequestMapTarget {
     final id = requestId.isNotEmpty ? requestId : request.id?.trim() ?? '';
     if (id.isEmpty) return null;
 
-    final location = resolveLocation(
+    // Rounding can move a recruitment pin several km into another town.
+    // Use a shared public city point for a confirmed city, never a street pin.
+    final cityPoint = request.isNewMember && request.locationPrecision == LocationPrecision.city
+        ? LocationService.resolveRecruitmentCity(request.location ?? request.city ?? '')
+        : null;
+    final location = cityPoint ?? resolveLocation(
       address: request.location,
       cityLabel: request.city,
       latitude: request.latitude,
