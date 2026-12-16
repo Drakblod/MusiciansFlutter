@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap, LatLng;
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -457,6 +458,113 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Schedule pins follow each part through publish, reopen and an address change', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = MockAppStateForCreate01Test();
+      Future<void> open([BandEvent? event]) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(createTestWrapper(
+          appState: state,
+          child: CreateEventPage(bandId: 'band_1', existingEvent: event),
+        ));
+        await pumpUiTransitions(tester);
+      }
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pump();
+        await tester.tap(target);
+        await pumpUiTransitions(tester);
+      }
+      final address = find.widgetWithText(TextFormField, 'Address');
+      GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
+      const first = LatLng(59.36, 18.14);
+      const second = LatLng(59.334, 18.056);
+      Future<void> place(String street, LatLng point) async {
+        await tester.enterText(address, street);
+        await pumpUiTransitions(tester);
+        await tap(find.text('Set Map Pin'));
+        expect(map().markers, isEmpty);
+        map().onTap!(point);
+        await tester.pump();
+        await tap(find.text('Use this pin'));
+        expect(find.text('Change Map Pin'), findsOneWidget);
+      }
+
+      await open();
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Two nights');
+      await place('Askrikevägen 2, Lidingö', first);
+      await tap(find.text('Add Another Event Part'));
+      await place('Kungsgatan 63, Stockholm', second);
+      await tap(find.text('Publish Event'));
+      final saved = state.mockFirebase.savedBandEvents.single;
+      final reopened = BandEvent.fromJson(saved.toJson(), saved.id!);
+      expect(reopened.rehearsals.map((p) => p.locationPrecision), ['exact', 'exact']);
+      await open(reopened);
+      for (final (index, point) in [first, second].indexed) {
+        await tap(find.byIcon(Icons.edit_outlined).at(index));
+        await tap(find.text('Change Map Pin'));
+        expect(map().initialCameraPosition.target, point);
+        expect(map().markers.single.position, point);
+        map().onTap!(const LatLng(58.5, 17.1));
+        await tester.pump();
+        await tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Cancel')));
+        if (index == 1) {
+          await tester.enterText(address, 'Torget, Uppsala');
+          await pumpUiTransitions(tester);
+          await tap(find.text('Set Map Pin'));
+          expect(map().markers, isEmpty);
+          await tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Cancel')));
+        }
+        await tap(find.text('Save Changes'));
+      }
+      await tap(find.text('Publish Event'));
+      final parts = state.mockFirebase.savedBandEvents.last.rehearsals;
+      expect(parts.map((p) => p.id), reopened.rehearsals.map((p) => p.id));
+      expect(parts.first.location, 'Askrikevägen 2, Lidingö');
+      expect(parts.first.latitude, first.latitude);
+      expect(parts.first.longitude, first.longitude);
+      expect(parts.last.location, 'Torget, Uppsala');
+      expect(parts.last.locationPrecision, 'city');
+      expect(parts.last.city, 'Uppsala');
+      expect(parts.last.latitude, 59.8586);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Editing an old manager copy does not replace an unseen pin with a city', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = MockAppStateForCreate01Test();
+      final date = DateTime.now().add(const Duration(days: 6)).toIso8601String().split('T').first;
+      final event = BandEvent.fromJson({
+        'title': 'Older event',
+        'startDateTime': '${date}T19:00:00',
+        'endDateTime': '${date}T21:00:00',
+        'rehearsals': [
+          {'id': 'first', 'date': date, 'startTime': '19:00', 'endTime': '21:00',
+            'location': 'Askrikevägen 2, Lidingö'},
+        ],
+      }, 'older');
+      await tester.pumpWidget(createTestWrapper(
+        appState: state,
+        child: CreateEventPage(bandId: 'band_1', existingEvent: event),
+      ));
+      await pumpUiTransitions(tester);
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await pumpUiTransitions(tester);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Stage A');
+      await tester.tap(find.text('Save Changes'));
+      await pumpUiTransitions(tester);
+      await tester.tap(find.text('Publish Event'));
+      await pumpUiTransitions(tester);
+      final part = state.mockFirebase.savedBandEvents.single.rehearsals.single.toJson();
+      expect(part['venue'], 'Stage A');
+      expect(part.containsKey('latitude'), isFalse);
+      expect(part.containsKey('locationStatus'), isFalse);
+    });
+
     testWidgets('Adding a second date preserves the existing part and independent main description', (tester) async {
       tester.view.physicalSize = const Size(430, 920);
       tester.view.devicePixelRatio = 1;
@@ -489,12 +597,22 @@ void main() {
       await pumpUiTransitions(tester);
       await tap('Add Another Event Part');
       await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Second show');
+      final address = find.widgetWithText(TextFormField, 'Address');
+      await tester.enterText(address, 'Kungsgatan 63');
+      await tester.pump();
+      expect(find.textContaining('Enter the full city name'), findsOneWidget);
+      await tester.enterText(address, 'Kungsgatan 63, Stockholmstad');
+      await tester.pump();
+      expect(find.textContaining('Enter the full city name'), findsNothing);
       await pumpUiTransitions(tester);
       await tap('Publish Event');
       final saved = state.mockFirebase.savedBandEvents.single;
       final result = BandEvent.fromJson(saved.toJson(), saved.id!);
       expect(result.description, 'Both shows');
       expect(result.rehearsals.map((p) => p.description), ['First show', 'Second show']);
+      expect(result.rehearsals.last.location, 'Kungsgatan 63, Stockholmstad');
+      expect(result.rehearsals.last.city, 'Stockholm');
+      expect(result.rehearsals.last.latitude, 59.3293);
       expect(tester.takeException(), isNull);
     });
 

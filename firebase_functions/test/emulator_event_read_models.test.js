@@ -55,6 +55,48 @@ describe(`SANITIZED-EVENT-READ-MODEL-01 real rules and trigger: ${ruleFile}`,fun
   });
   after(async()=>{await env?.cleanup();await app?.delete();});
 
+  it('keeps individual pins in the editor and private map feed after a second save',async()=>{
+    const uid='leader_'+suffix, id='tour_pins', leader=client(uid);
+    const day=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+    const parts=[
+      {id:'night_a',location:'Askrikevägen 2, Lidingö',date:day(5),latitude:59.36,longitude:18.14,
+        locationPrecision:'exact',locationStatus:'resolved'},
+      {id:'night_b',location:'Kungsgatan 63, Stockholm',date:day(6),latitude:59.3293,longitude:18.0686,
+        city:'Stockholm',locationPrecision:'city',locationStatus:'resolved'},
+    ].map(p=>({...p,startTime:'19:00',endTime:'21:00',type:'Concert'}));
+    const managerPath='bandManagerEvents/'+bandId+'/'+id;
+    const savedPath='Bands/'+bandId+'/Events/'+id;
+    const feedPath=part=>'userMapEventFeed/'+uid+'/event:private:'+bandId+':'+id+':'+part.id;
+    const save=event=>mutate(db,uid,{action:'save',bandId,eventId:id,event});
+    await save({title:'Two dates',startDateTime:parts[0].date+'T19:00:00Z',rehearsals:parts});
+    assert.deepEqual((await db.ref(savedPath+'/rehearsals').get()).val(),parts);
+    await waitFor(managerPath,row=>row?.rehearsals?.length===2);
+    const edit=(await assertSucceeds(leader.ref(managerPath).once('value'))).val();
+    assert.deepEqual(edit.rehearsals,parts);
+    const member=client('member_'+suffix);
+    await assertFails(member.ref(managerPath).once('value'));
+    const shared=(await assertSucceeds(member.ref('bandMemberEvents/'+bandId+'/'+id).once('value'))).val();
+    assert(shared.rehearsals.every(p=>!('latitude' in p)&&!('longitude' in p)));
+    // A client still holding the old manager projection can rename the event
+    // without accidentally erasing the pin for either part.
+    const legacy=parts.map(({id,date,location,startTime,endTime,type})=>
+      ({id,date,location,startTime,endTime,type}));
+    await save({title:'Legacy edit',rehearsals:legacy});
+    assert.deepEqual((await db.ref(savedPath+'/rehearsals').get()).val(),parts);
+    await save({title:'Renamed',rehearsals:edit.rehearsals});
+    await waitFor(managerPath,row=>row?.title==='Renamed');
+    assert.deepEqual((await db.ref(savedPath+'/rehearsals').get()).val(),parts);
+    for(const part of parts){
+      const pin=await waitFor(feedPath(part),row=>row?.title==='Renamed');
+      for(const field of ['location','latitude','longitude','locationPrecision'])
+        assert.equal(pin[field],part[field]);
+    }
+    await save({rehearsals:[parts[0],{id:parts[1].id,date:parts[1].date,location:parts[1].location,
+      locationStatus:'unresolved'}]});
+    await waitFor(feedPath(parts[1]),row=>row===null);
+    assert.equal((await db.ref(feedPath(parts[0])+'/latitude').get()).val(),parts[0].latitude);
+  });
+
   it('separates active members, managers, targets and unrelated users',async()=>{
     const member=client(`member_${suffix}`),off=client(`off_${suffix}`),
       leader=client(`leader_${suffix}`),adminClient=client(`admin_${suffix}`),

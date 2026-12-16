@@ -152,20 +152,20 @@ class LocationService {
     return (resolver ?? defaultResolver).findClosestKnownCity(lat, lng, maxDistanceKm: maxDistanceKm);
   }
 
+  static const _mapCities = {
+    ...DefaultLocationResolver._swedishCities,
+    'solna': (lat: 59.36, lng: 18.001, name: 'Solna'),
+  };
+
   /// Recruitment accepts a whole city name, optionally followed by Sweden.
   /// Never infer a city from part of a street name or an unrelated country.
   static CanonicalLocation? resolveRecruitmentCity(String label) {
-    const cities = {
-      ...DefaultLocationResolver._swedishCities,
-      // Public city point near Solna centrum, never a member's address.
-      'solna': (lat: 59.36, lng: 18.001, name: 'Solna'),
-    };
     final parts = eventAddressKey(label).split(',');
     if (parts.length > 2 ||
         (parts.length == 2 && !const {'sweden', 'sverige', 'se'}.contains(parts.last))) {
       return null;
     }
-    final city = cities[parts.first];
+    final city = _mapCities[parts.first];
     if (city == null) return null;
     return CanonicalLocation.city(
       cityName: city.name,
@@ -179,6 +179,17 @@ class LocationService {
       .toLowerCase()
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAll(RegExp(r'\s*,\s*'), ',');
+
+  // Match whole locality names only. Keep the entered street label intact.
+  static String _eventCityKey(String value) {
+    final city = value.replaceFirst(RegExp(r'^\d{3}\s?\d{2}(?:\s+|$)'), '')
+        .replaceAll('o\u0308', 'ö');
+    return switch (city) {
+      'stockholmstad' || 'stockholm stad' || 'stockholms stad' => 'stockholm',
+      'lidingo' || 'lidingo stad' || 'lidingö stad' => 'lidingö',
+      _ => city,
+    };
+  }
 
   /// Matches an explicit locality to the offline city catalogue.
   static CanonicalLocation? resolveEventCity(String address, {String city = ''}) {
@@ -198,23 +209,23 @@ class LocationService {
           parts.insert(0, locality);
         }
       } else if (parts.length > 1 && !countries.contains(parts[1]) &&
-          !DefaultLocationResolver._swedishCities.containsKey(first)) {
+          !_mapCities.containsKey(_eventCityKey(first))) {
         parts.removeAt(0);
       } else if (parts.length == 1 && explicitCity.isNotEmpty &&
-          !DefaultLocationResolver._swedishCities.containsKey(first)) {
+          !_mapCities.containsKey(_eventCityKey(first))) {
         parts.clear();
       }
     }
 
     final addressLocalities = parts
-        .map((part) => part.replaceFirst(postcode, ''))
+        .map(_eventCityKey)
         .where((part) => part.isNotEmpty && !countries.contains(part))
         .toSet();
     final candidates = addressLocalities.isEmpty
-        ? explicitCity.where((part) => !countries.contains(part)).toSet()
+        ? explicitCity.map(_eventCityKey).where((part) => !countries.contains(part)).toSet()
         : addressLocalities;
     if (candidates.length != 1) return null;
-    final point = DefaultLocationResolver._swedishCities[candidates.single];
+    final point = _mapCities[candidates.single];
     return point == null
         ? null
         : CanonicalLocation.city(

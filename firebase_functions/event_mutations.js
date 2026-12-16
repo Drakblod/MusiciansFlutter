@@ -1,7 +1,7 @@
 'use strict';
 const {HttpsError}=require('firebase-functions/v2/https');
 const {createHash}=require('node:crypto');
-const {key,manualInvite,legacyCalendarEvent,eventPayment}=require('./event_read_models');
+const {key,manualInvite,legacyCalendarEvent,eventPayment,schedulePin}=require('./event_read_models');
 const {requireManager}=require('./membership_authority');
 const {eligible,scheduleObligations}=require('./event_readiness');
 const {effectiveRsvpDeadlineMs,isBeforeRsvpDeadline,stagedRsvpTimeline}=require('./rsvp_deadline');
@@ -52,6 +52,10 @@ function fields(input,previous={}) {
   if(Object.hasOwn(input,'rehearsals')){
     if(!Array.isArray(input.rehearsals)||input.rehearsals.length>100)
       throw new HttpsError('invalid-argument','Invalid Event schedule.');
+    // Older manager projections omitted every pin field. Preserve a pin on
+    // an unrelated edit only when both schedules identify the same part.
+    const previousParts=Object.values(previous.rehearsals??previous.Rehearsals??{});
+    const pinFields=['latitude','longitude','locationPrecision','locationStatus','city','placeId'];
     out.rehearsals=input.rehearsals.map((part,index)=>{
       if(!record(part))throw new HttpsError('invalid-argument','Invalid Event schedule item.');
       const safe={id:key(part.id)?part.id:String(index)};
@@ -62,6 +66,13 @@ function fields(input,previous={}) {
       for(const field of ['latitude','longitude'])if(typeof part[field]==='number'&&
         Number.isFinite(part[field])&&Math.abs(part[field])<=(field==='latitude'?90:180))
         safe[field]=part[field];
+      if(key(part.id)&&!pinFields.some(field=>Object.hasOwn(part,field))&&
+          input.rehearsals.filter(item=>item?.id===part.id).length===1){
+        const matches=previousParts.filter(item=>item?.id===part.id);
+        if(matches.length===1&&text(matches[0].location)===safe.location){
+          Object.assign(safe,schedulePin(matches[0]));
+        }
+      }
       return safe;
     });
   }

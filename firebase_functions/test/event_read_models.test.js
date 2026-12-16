@@ -58,12 +58,32 @@ describe('SANITIZED-EVENT-READ-MODEL-01 explicit projection policy',()=>{
     assert.equal(region({FUNCTIONS_EMULATOR:'true'}),'europe-west1');
     assert.equal(region({GCLOUD_PROJECT:'demo-musicians-test',FUNCTIONS_EMULATOR:'true',
       FIREBASE_EMULATOR_HUB:'127.0.0.1:4400'}),'us-central1');
-    assert.match(source,/exports\.mutateBandEvent = onCall\(\{region:'europe-west1'\}/);
+    const options=source.match(/exports\.mutateBandEvent\s*=\s*onCall\(\{([^{}]*)\}/);
+    assert(options,'missing mutateBandEvent options');
+    assert.match(options[1],/(?:^|,)\s*region\s*:\s*'europe-west1'\s*(?:,|$)/);
     for(const name of ['onBandEventReadModelWritten','onLegacyBandCalendarEventWritten']){
       assert.equal(source.split(`exports.${name} =`).length-1,1,`duplicate ${name} export`);
       assert.match(source,new RegExp(`exports\\.${name} = onValueWritten\\(\\{[\\s\\S]*?region:databaseTriggerRegion`));
     }
   });
+  it('only carries over an omitted pin for a unique, unchanged scheduled address',()=>{
+    const {fields}=require('../event_mutations');
+    const address={id:'first',location:'Askrikevägen 2, Lidingö'};
+    const pin={latitude:59.36,longitude:18.14,locationStatus:'resolved',locationPrecision:'exact'};
+    const saved={...address,...pin,privateComment:'do not copy'};
+    const edit=(parts,previous=[saved])=>fields({rehearsals:parts},{
+      title:'Two nights',startDateTime:'2030-01-01T20:00',rehearsals:previous,
+    }).rehearsals;
+    assert.deepEqual(edit([address]),[{...address,...pin}]);
+    for(const changed of [{...address,id:'second'},{...address,location:'Elsewhere'},
+      {...address,locationStatus:'unresolved'}]){
+      assert.deepEqual(edit([changed]),[changed]);
+    }
+    assert.deepEqual(edit([address],[saved,saved]),[address]);
+    assert.deepEqual(edit([address,address]),[address,address]);
+    assert.deepEqual(edit([address],[{...address,latitude:200,longitude:19}]),[address]);
+  });
+
   const band='band_one',id='event_one';
   const members={leader:{Role:'Leader',Status:'active'},member:{Role:'Member',Status:'on_hold'},
     removed:{Role:'Member',Status:'removed'},sub:{Role:'Member',Status:'active'}};

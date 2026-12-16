@@ -19,7 +19,20 @@ const stable = value => Array.isArray(value) ? value.map(stable) : record(value)
   Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])) : value;
 const equal = (a,b) => JSON.stringify(stable(a??null))===JSON.stringify(stable(b??null));
 
-function parts(source) {
+// Pin metadata belongs in the editor only. Keep the member and guest
+// projections unchanged, including when a pin has been explicitly disabled.
+function schedulePin(part) {
+  const out=selected(part,['locationStatus','locationPrecision','city','placeId']);
+  const lat=part.latitude??part.Latitude, lng=part.longitude??part.Longitude;
+  if(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&
+      (lat!==0||lng!==0)){
+    out.latitude=lat;
+    out.longitude=lng;
+  }
+  return out;
+}
+
+function parts(source,includePins=false) {
   const raw=source?.rehearsals ?? source?.Rehearsals;
   const entries=Array.isArray(raw) ? raw.map((value,index)=>[String(index),value]) :
     record(raw) ? Object.entries(raw).sort(([a],[b])=>a.localeCompare(b)) : [];
@@ -27,6 +40,7 @@ function parts(source) {
     if(!record(value))return [];
     const item={id:string(value.id,128)||id,
       ...selected(value,['title','date','startTime','endTime','location','venue','description','type'])};
+    if(includePins)Object.assign(item,schedulePin(value));
     return [item];
   });
 }
@@ -165,6 +179,7 @@ function project(bandId,eventId,bandName,event,members={},requests={}) {
   const schedule=scheduleResponseMap(event.ScheduleResponses??event.scheduleResponses);
   const excluded=excludedIds(event);
   const manager={...base};
+  if(base.rehearsals)manager.rehearsals=parts(event,true);
   const lockedAt=integer(event.lockedAt);if(lockedAt!==undefined)manager.lockedAt=lockedAt;
   Object.assign(manager,selected(event,['lockedBy','city','placeId','locationPrecision'],200));
   for(const field of ['latitude','longitude'])if(typeof event[field]==='number'&&
@@ -311,5 +326,5 @@ async function reconcileLegacyCalendar(db,bandId,eventId) {
   throw new Error('Legacy Calendar Event changed repeatedly');
 }
 
-module.exports={eventPayment,memberEvent,project,manualInvite,verifiedAssignments,reconcile,
+module.exports={schedulePin,eventPayment,memberEvent,project,manualInvite,verifiedAssignments,reconcile,
   reconcileBand,excludedIds,legacyCalendarEvent,reconcileLegacyCalendar,requestsFor,equal,key};

@@ -60,13 +60,24 @@ class _MapPinPickerRoute extends DialogRoute<CanonicalLocation> {
 
 Future<CanonicalLocation?> showRequestMapPinPicker(
   BuildContext context,
-  String address,
-) {
-  final city = LocationService.resolveKnownCity(LocationService.extractCityLabel(address));
-  final camera = city == null
+  String address, {
+  CanonicalLocation? initialPin,
+}) {
+  final city = LocationService.resolveEventCity(address) ??
+      LocationService.resolveKnownCity(LocationService.extractCityLabel(address));
+  LatLng? point;
+  if (initialPin != null &&
+      initialPin.precision == LocationPrecision.exact &&
+      initialPin.hasValidCoordinates &&
+      LocationService.eventAddressKey(initialPin.locationLabel) ==
+          LocationService.eventAddressKey(address)) {
+    point = LatLng(initialPin.latitude!, initialPin.longitude!);
+  }
+  final camera = point != null
+      ? CameraPosition(target: point, zoom: 17)
+      : city == null
       ? const CameraPosition(target: LatLng(62.5, 16.0), zoom: 4)
       : CameraPosition(target: LatLng(city.latitude!, city.longitude!), zoom: 14);
-  LatLng? point;
   final navigator = Navigator.of(context, rootNavigator: true);
   return navigator.push(_MapPinPickerRoute(
     context: context,

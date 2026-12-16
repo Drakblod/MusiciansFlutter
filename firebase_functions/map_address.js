@@ -4,7 +4,14 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const gate = require('./city_verification');
 const bucket = 'mapAddressRateState';
 const norm = v => String(v ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
-const locality = v => norm(v).split(',')[0].replace(/^\d{3}\s?\d{2}\s+/, '');
+// Keep the event editor's accepted spellings for the lookup only. The feed
+// and its access check continue to use the original address verbatim.
+const locality = v => {
+  const name = norm(v).split(',')[0].replace(/^\d{3}\s?\d{2}\s+/, '');
+  if (['stockholmstad','stockholm stad','stockholms stad'].includes(name)) return 'stockholm';
+  if (['lidingo','lidingo stad','lidingö stad'].includes(name)) return 'lidingö';
+  return name;
+};
 
 // Use only a numbered street and a matching locality from the visible row.
 // Never send venue names, user IDs, audience information or other event data.
@@ -18,7 +25,8 @@ function addressOf(row) {
   if (!city || !/^[\p{L}\p{M} .'-]+$/u.test(city) ||
       (row.city && locality(row.city) !== city)) return null;
   const street = norm(match[1]), number = match[2].replace(' ', '');
-  const query = [street + ' ' + number, town || city, country].filter(Boolean).join(', ');
+  const postalCode = town?.match(/^\d{3}\s?\d{2}\s+/)?.[0] || '';
+  const query = [street + ' ' + number, postalCode + city, country].filter(Boolean).join(', ');
   return {street, number, city, query};
 }
 

@@ -30,6 +30,15 @@ describe('Map View address display', () => {
     assert.equal(addressOf({...row,location:'Lidingö, Sweden'}),null);
     assert.deepEqual(matchPoint(payload,address,row),{latitude:59.36,longitude:18.14});
   });
+  it('normalizes event locality aliases without relaxing the rooftop check', () => {
+    const target = addressOf({...row, location:'Askrikevägen 2, 181 28 Lidingo, Sweden'});
+    assert.equal(target.query,'askrikevägen 2, 181 28 lidingö, sweden');
+    assert.deepEqual(matchPoint(payload,target,row),{latitude:59.36,longitude:18.14});
+    assert.equal(addressOf({...row, location:'Askrikevägen 2, Liding'}),null);
+    const stockholm = addressOf({location:'Kungsgatan 63, Stockholmstad', city:'Stockholm'});
+    assert.equal(stockholm.query,'kungsgatan 63, stockholm');
+    assert.equal(matchPoint(payload,stockholm,row),null);
+  });
   it('rejects partial, ambiguous, wrong house, street or locality, and city centroids', () => {
     for (const variant of [
       {...result,partial_match:true},

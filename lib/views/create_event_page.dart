@@ -22,7 +22,6 @@ import '../widgets/location_picker_field.dart';
 import '../widgets/open_event_address_button.dart';
 import '../widgets/request_map_visibility_field.dart';
 import '../config/feature_toggles.dart';
-import '../utils/event_address_map.dart';
 
 String? _substituteInstrument(UserProfile? profile, {String? savedInstrument}) {
   var hasBandleader = false;
@@ -530,17 +529,18 @@ class _CreateEventPageState extends State<CreateEventPage> {
     final endStr = _formatTimeOfDay(draft.end);
     final location = draft.location.text.trim();
     final description = draft.description.text.trim();
-    // A changed free-text location must not inherit an old pin.
-    final sameAddress =
-        LocationService.eventAddressKey(location) ==
-        LocationService.eventAddressKey(draft.source?.location ?? '');
-    final previousLocation =
-        !draft.clearPin &&
-            sameAddress &&
-            LocationService.isValidCoordinate(draft.source?.latitude, draft.source?.longitude)
-        ? draft.source
-        : null;
+    final previousLocation = draft.savedLocation;
+    // Before the pin fields reached the editor, an unchanged part could have
+    // an exact pin (or be hidden). Let the server preserve that choice by ID.
+    final keepUnseenPin = draft.editIndex != null &&
+        draft.source?.location == location &&
+        draft.source?.locationStatus == null &&
+        previousLocation == null &&
+        draft.selectedPin == null &&
+        !draft.visibilityChanged &&
+        location.isNotEmpty;
     final autoPin =
+        !keepUnseenPin &&
         FeatureToggles.enableMapView &&
         !draft.clearPin &&
         previousLocation == null &&
@@ -571,7 +571,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
           ? previousLocation?.city
           : null,
       placeId: pin == null ? previousLocation?.placeId : pin.placeId,
-      locationStatus: locationStatus,
+      locationStatus: keepUnseenPin ? null : locationStatus,
     );
     final index = draft.editIndex;
     if (index == null) {
@@ -584,7 +584,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
     if (missingPin) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('No map pin was added. Check the address or set the pin manually.'),
+          content: Text('City not recognized. Edit this part and enter the full city name or use Set Map Pin.'),
         ),
       );
     }
@@ -810,15 +810,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
                 if (address.isEmpty) {
                   return const SizedBox.shrink();
                 }
-                final hasPin =
-                    draft.selectedPin != null ||
-                    (!draft.clearPin &&
-                        LocationService.eventAddressKey(address) ==
-                            LocationService.eventAddressKey(draft.source?.location ?? '') &&
-                        LocationService.isValidCoordinate(
-                          draft.source?.latitude,
-                          draft.source?.longitude,
-                        ));
+                final initialPin = draft.exactPin;
+                final needsCity = initialPin == null && draft.savedLocation == null &&
+                    LocationService.resolveEventCity(address) == null;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -827,18 +821,27 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       title: const Text('Show in Map View'),
                       value: !draft.clearPin,
                       onChanged: (show) => update(() {
+                        draft.visibilityChanged = true;
                         draft.clearPin = !show;
                         if (!show) draft.selectedPin = null;
                       }),
                     ),
-                    if (!draft.clearPin && eventLocationMapUri(address) != null) ...[
-                      const Text(
-                        'Include the street number. If the exact address is unavailable, use Set Map Pin as a backup.',
-                        style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                    if (!draft.clearPin && !RegExp(r'[\r\n]|://|\bwww\.|@', caseSensitive: false).hasMatch(address)) ...[
+                      Text(
+                        'Map View Pin Location',
+                        style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white),
+                      ),
+                      Text(
+                        needsCity
+                            ? 'Enter the full city name, e.g. Askrikevägen 2, Lidingö, or use Set Map Pin.'
+                            : 'Include the street number. If the exact address is unavailable, use Set Map Pin as a backup.',
+                        style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
                       ),
                       TextButton(
                         onPressed: () async {
-                          final pin = await showRequestMapPinPicker(context, address);
+                          final pin = await showRequestMapPinPicker(
+                            context, address, initialPin: initialPin,
+                          );
                           if (pin == null ||
                               !context.mounted ||
                               _draft != draft ||
@@ -849,7 +852,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                             draft.clearPin = false;
                           });
                         },
-                        child: Text(hasPin ? 'Change Map Pin' : 'Set Map Pin'),
+                        child: Text(initialPin != null ? 'Change Map Pin' : 'Set Map Pin'),
                       ),
                     ],
                   ],
@@ -2268,6 +2271,30 @@ class _ScheduleDraft {
   bool touched;
   CanonicalLocation? selectedPin;
   bool clearPin;
+  bool visibilityChanged = false;
+
+  // The picker and the save path must agree about which address owns the pin.
+  EventRehearsal? get savedLocation {
+    final part = source;
+    if (clearPin || part == null ||
+        LocationService.eventAddressKey(location.text) != LocationService.eventAddressKey(part.location) ||
+        !LocationService.isValidCoordinate(part.latitude, part.longitude)) {
+      return null;
+    }
+    return part;
+  }
+
+  CanonicalLocation? get exactPin {
+    if (selectedPin != null) return selectedPin;
+    final part = savedLocation;
+    if (part == null || part.locationPrecision == 'city') return null;
+    return CanonicalLocation.exact(
+      locationLabel: part.location,
+      latitude: part.latitude!,
+      longitude: part.longitude!,
+      placeId: part.placeId,
+    );
+  }
 
   _ScheduleDraft({
     required this.date,
