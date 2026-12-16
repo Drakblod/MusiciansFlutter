@@ -287,6 +287,7 @@ class _SafetySettingsPageState extends State<SafetySettingsPage> {
         ((contact.scheme == 'https' && contact.hasAuthority) ||
             (contact.scheme == 'mailto' && contact.path.isNotEmpty));
     return Scaffold(
+      backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: AppBar(title: const Text('Help & Support')),
       body: ListView(
         children: [
@@ -475,6 +476,7 @@ class _ModerationPageState extends State<_ModerationPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).colorScheme.surface,
     appBar: AppBar(
       title: const Text('Moderation queue'),
       actions: [

@@ -87,6 +87,7 @@ Future<void> mount(
     ChangeNotifierProvider<AppState>.value(
       value: state,
       child: MaterialApp(
+        theme: ThemeData.dark().copyWith(scaffoldBackgroundColor: Colors.transparent),
         home: Scaffold(body: Center(child: child)),
       ),
     ),
@@ -105,6 +106,13 @@ void main() {
     addTearDown(() => UrlLauncherPlatform.instance = original);
 
     await mount(tester, SafetyServiceFake(), const SafetySettingsPage());
+    final page = find.descendant(
+      of: find.byType(SafetySettingsPage),
+      matching: find.byType(Scaffold),
+    );
+    final surface = tester.widget<Scaffold>(page).backgroundColor!;
+    expect(surface.a, 1.0);
+    expect(ThemeData.estimateBrightnessForColor(surface), Brightness.dark);
     expect(find.text(email), findsOneWidget);
     await tester.tap(find.text('Contact support'));
     await tester.pumpAndSettle();
