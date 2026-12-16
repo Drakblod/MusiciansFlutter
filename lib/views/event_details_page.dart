@@ -59,6 +59,7 @@ class EventDetailsPage extends StatefulWidget {
   final String bandId;
   final String eventId;
   final BandEvent? initialEvent;
+  final String? initialScheduleItemId;
   final bool? isFromNewEvents;
   final DateTime Function()? clock;
   final String? notificationNotice;
@@ -68,6 +69,7 @@ class EventDetailsPage extends StatefulWidget {
     required this.bandId,
     required this.eventId,
     this.initialEvent,
+    this.initialScheduleItemId,
     this.isFromNewEvents,
     this.clock,
     this.notificationNotice,
@@ -256,7 +258,8 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
     final items = _buildScheduleItems(event, currentUserId);
     final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
-    String? firstUnanswered;
+    final targetId = widget.initialScheduleItemId;
+    String? initialExpansion;
     for (final item in items) {
       final id = item.scheduleItemId;
       if (!item.isMain && !responseIds.contains(id)) continue;
@@ -270,14 +273,17 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         controller.text = savedComment;
       }
       _savedComments[id] = savedComment;
-      if (classifyEventResponse(item.status) == EventResponseStatus.noAnswer) {
-        firstUnanswered ??= id;
+      // A map pin refers to one performance. Never prompt for another
+      // date when that performance was answered or has since been removed.
+      if ((targetId == null || targetId == id) &&
+          classifyEventResponse(item.status) == EventResponseStatus.noAnswer) {
+        initialExpansion ??= id;
       }
     }
 
     if (!_hasInitializedExpansion) {
       _hasInitializedExpansion = true;
-      _expandedScheduleItemId = firstUnanswered;
+      _expandedScheduleItemId = initialExpansion;
     }
   }
 
@@ -1791,7 +1797,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                   }
                 },
                 child: Container(
-                  height: 48,
+                  constraints: const BoxConstraints(minHeight: 48),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
                     color: AppTheme.cardBackground,
@@ -1804,9 +1810,12 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                       children: [
                         const Icon(Icons.check_circle_outline, color: AppTheme.success, size: 20),
                         const SizedBox(width: 8),
-                        Text(
-                          "Finalize Event & Lock RSVPs",
-                          style: GoogleFonts.inter(color: AppTheme.success, fontWeight: FontWeight.bold, fontSize: 14),
+                        Flexible(
+                          child: Text(
+                            "Finalize Event & Lock RSVPs",
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.inter(color: AppTheme.success, fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
                         ),
                       ],
                     ),

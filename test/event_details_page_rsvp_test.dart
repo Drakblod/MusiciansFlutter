@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:musicians_flutter/models/band.dart';
 import 'package:musicians_flutter/models/band_event.dart';
+import 'package:musicians_flutter/models/map_event_item.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
@@ -15,6 +16,9 @@ import 'package:musicians_flutter/views/event_results_page.dart';
 import 'package:musicians_flutter/views/manage_events_screen.dart';
 import 'package:musicians_flutter/widgets/animated_tap_detector.dart';
 import 'package:musicians_flutter/widgets/compact_recipient_details.dart';
+import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
+
+import 'support/bounded_ui_pump.dart' show pumpUiTransitions;
 
 class MockEventDetailsFirebaseService extends FirebaseService {
   BandEvent? mockEvent;
@@ -212,6 +216,88 @@ void main() {
         ),
       ),
     );
+  }
+
+  for (final scenario in ['member', 'leader', 'answered', 'removed']) {
+    testWidgets('Map preview to Band Room keeps the selected date ($scenario)', (tester) async {
+      tester.view.physicalSize = const Size(360, 1050);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime.now();
+      String date(int day) =>
+          now.add(Duration(days: day)).toIso8601String().split('T').first;
+      final leader = scenario == 'leader';
+      final uid = leader ? 'leader_1' : 'user_1';
+      final reply = {uid: {'status': 'YES', 'timestamp': now.toIso8601String()}};
+      final service = MockEventDetailsFirebaseService()
+        ..mockMembers = [BandMember(userId: uid, role: leader ? 'Leader' : 'Member')]
+        ..mockEvent = BandEvent.fromJson({
+          'title': 'Winter stage',
+          'createdBy': 'leader_1',
+          'startDateTime': '${date(7)}T19:00:00',
+          'endDateTime': '${date(8)}T15:30:00',
+          'requireResponse': true,
+          'rehearsals': [
+            {'id': 'west', 'title': 'Opening', 'date': date(7), 'startTime': '19:00'},
+            if (scenario != 'removed')
+              {'id': 'east', 'title': 'Finale', 'date': date(8), 'startTime': '14:00'},
+          ],
+          'ScheduleResponses': {
+            if (leader) 'west': reply,
+            if (leader || scenario == 'answered') 'east': reply,
+          },
+        }, 'evt_1');
+      final state = MockEventDetailsAppState(service, testUserId: uid);
+      final pin = MapEventItem(
+        mapItemId: 'event:private:band_1:evt_1:east',
+        eventId: 'evt_1', bandId: 'band_1', bandName: 'Test Band',
+        source: 'band_event', title: 'Winter stage', schedulePartId: 'east',
+        schedulePartTitle: 'Finale', eventType: 'Concert', date: date(8),
+        startTime: '14:00', endTime: '15:30', venue: 'East Hall',
+        location: 'East Road 12', description: 'Bring the blue folder.',
+      );
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+        create: (_) => state,
+        child: MaterialApp(home: Scaffold(
+          body: MapPinDetailsCard(gig: pin.toSubRequest(), appState: state),
+        )),
+      ));
+      await tester.pumpAndSettle();
+      void checkPreview() {
+        expect(find.text('Winter stage: Finale'), findsOneWidget);
+        expect(find.textContaining('East Hall'), findsOneWidget);
+        expect(find.textContaining('East Road 12'), findsOneWidget);
+        expect(find.text('Bring the blue folder.'), findsOneWidget);
+        expect(find.textContaining('14:00'), findsOneWidget);
+        expect(find.textContaining('15:30'), findsOneWidget);
+        expect(find.textContaining('RSVP'), findsNothing);
+        expect(find.byType(Dialog), findsNothing);
+      }
+      checkPreview();
+      await tester.tap(find.text('View Event Details'));
+      await tester.pumpAndSettle();
+      checkPreview();
+      await tester.tap(find.text('Open in Band Room'));
+      await pumpUiTransitions(tester);
+      expect(find.byType(EventDetailsPage), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      if (scenario == 'member') {
+        expect(find.descendant(
+          of: find.byKey(const ValueKey('east')), matching: find.text('Save RSVP'),
+        ), findsOneWidget);
+      } else {
+        expect(find.text('Save RSVP'), findsNothing);
+      }
+      if (leader) {
+        expect(find.text('YES'), findsNWidgets(2));
+        expect(find.text('View RSVP Results'), findsOneWidget);
+        expect(find.textContaining('RSVP needed'), findsNothing);
+      } else {
+        expect(find.text('RSVP needed'), findsWidgets);
+      }
+    });
   }
 
   group('EventDetailsPage RSVP Display Tests', () {

@@ -1229,7 +1229,10 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                 TextButton.icon(
                   onPressed: () => Navigator.push(context, MaterialPageRoute(
                     builder: (_) => EventDetailsPage(
-                      bandId: slot.bandId!, eventId: slot.eventId!),
+                      bandId: slot.bandId!,
+                      eventId: slot.eventId!,
+                      initialScheduleItemId: slot.extraFields['schedulePartId']?.toString(),
+                    ),
                   )),
                   icon: const Icon(Icons.event),
                   label: const Text('Open in Band Room'),
