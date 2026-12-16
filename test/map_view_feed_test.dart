@@ -1,6 +1,7 @@
 import 'package:musicians_flutter/utils/map_pin_details_helper.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
@@ -679,16 +680,19 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData.dark(),
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: 320,
-                child: MapPinDetailsCard(
-                  gig: gig,
-                  appState: appState,
-                  onClose: () {},
+        ChangeNotifierProvider<AppState>.value(
+          value: appState,
+          child: MaterialApp(
+            theme: ThemeData.dark(),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 320,
+                  child: MapPinDetailsCard(
+                    gig: gig,
+                    appState: appState,
+                    onClose: () {},
+                  ),
                 ),
               ),
             ),
@@ -698,6 +702,8 @@ void main() {
 
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(find.byIcon(Icons.flag_outlined).hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.close).hitTestable(), findsOneWidget);
     });
 
     test('17. Legacy casing and coordinate variants parse safely', () {

@@ -757,14 +757,6 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (!isCreator && currentUserId != null && !isEventProjection)
-              Align(
-                alignment: Alignment.centerRight,
-                child: ReportAction(
-                  kind: isStaffingCard ? 'request' : 'map_pin',
-                  itemId: widget.gig.subRequestId ?? widget.gig.id,
-                ),
-              ),
             // 1. Band name and Genres / Band Types on same row (wrapping cleanly) + Close button
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -821,6 +813,13 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (!isCreator && currentUserId != null && !isEventProjection)
+                  ReportAction(
+                    kind: isStaffingCard ? 'request' : 'map_pin',
+                    itemId: widget.gig.subRequestId ?? widget.gig.id,
+                    compact: true,
+                    tooltip: isStaffingCard ? 'Report request' : 'Report map pin',
+                  ),
                 if (widget.onClose != null)
                   GestureDetector(
                     onTap: widget.onClose,
