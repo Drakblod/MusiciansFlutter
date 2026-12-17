@@ -433,7 +433,7 @@ class _AddEventFormState extends State<_AddEventForm> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to save event: $e'),
+            content: Text('Failed to save event. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );

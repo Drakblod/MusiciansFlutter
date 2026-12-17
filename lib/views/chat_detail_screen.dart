@@ -108,7 +108,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to send message: $e'),
+            content: Text('Failed to send message. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -578,7 +578,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                     if (snapshot.hasError) {
                       return Center(
                         child: Text(
-                          'Error loading messages: ${snapshot.error}',
+                          'Error loading messages. Please try again.',
                           style: GoogleFonts.inter(color: AppTheme.danger),
                         ),
                       );

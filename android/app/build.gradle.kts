@@ -22,6 +22,12 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
+        val mapsKey = providers.environmentVariable("MUSICIANS_MAPS_ANDROID_KEY")
+            .orElse(providers.gradleProperty("MUSICIANS_MAPS_ANDROID_KEY")).orNull
+        require(!mapsKey.isNullOrBlank()) {
+            "Set MUSICIANS_MAPS_ANDROID_KEY in your environment or user Gradle properties."
+        }
+        manifestPlaceholders["musiciansMapsKey"] = mapsKey
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

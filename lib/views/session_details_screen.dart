@@ -152,7 +152,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to submit request: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to submit request. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {
@@ -177,7 +177,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to cancel request: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to cancel request. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {
@@ -199,7 +199,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to update request: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to update request. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {
@@ -242,7 +242,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to delete session: $e'), backgroundColor: AppTheme.danger),
+            SnackBar(content: Text('Failed to delete session. Please try again.'), backgroundColor: AppTheme.danger),
           );
         }
       } finally {
@@ -282,7 +282,7 @@ class _SessionDetailsScreenState extends State<SessionDetailsScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to close session: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to close session. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {

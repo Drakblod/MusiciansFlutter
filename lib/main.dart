@@ -1,9 +1,9 @@
 import 'config/feature_flags.dart';
 import 'config/feature_toggles.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:provider/provider.dart';
 import 'package:firebase_core/firebase_core.dart';
 
@@ -59,42 +59,54 @@ import 'views/push_sound_admin_screen.dart';
 import 'views/notification_center_screen.dart';
 import 'views/manage_events_screen.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-
-  // Custom error handler to present errors on screen in release mode
-  FlutterError.onError = (FlutterErrorDetails details) {
-    FlutterError.presentError(details);
-    runApp(ErrorApp(error: details.toString()));
-  };
-
-  PlatformDispatcher.instance.onError = (error, stack) {
-    runApp(ErrorApp(error: "$error\n$stack"));
-    return true;
-  };
-
-  try {
-    if (kIsWeb) {
-      await Firebase.initializeApp(
-        options: const FirebaseOptions(
-          apiKey: "AIzaSyDsIItykulJQ-Nw0lg_DCZvCUxyD_Z1HYo",
-          authDomain: "musiciansapp-35f70.firebaseapp.com",
-          databaseURL: "https://musiciansapp-35f70-default-rtdb.europe-west1.firebasedatabase.app",
-          projectId: "musiciansapp-35f70",
-          storageBucket: "musiciansapp-35f70.firebasestorage.app",
-          messagingSenderId: "674065132924",
-          appId: "1:674065132924:web:e4e3bd93847249b68488f9",
-        ),
-      );
-    } else {
-      await Firebase.initializeApp();
-    }
-  } catch (e, stack) {
-    debugPrint("Firebase initialization error: $e");
-    runApp(ErrorApp(error: "Firebase Init Error: $e\n$stack"));
-    return;
+void main() {
+  if (kDebugMode) {
+    _startApp();
+  } else {
+    guardRuntimeErrors(_startApp);
   }
-  runApp(const MyApp());
+}
+
+// Web does not dispatch all uncaught futures to PlatformDispatcher.onError.
+// Keep binding initialization and runApp in the same zone.
+void guardRuntimeErrors(VoidCallback start) {
+  runZonedGuarded(start, (_, _) => _showRuntimeError());
+}
+
+void _startApp() {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!kDebugMode) {
+    // Don't tear down a signed-in session for an isolated widget or async error.
+    FlutterError.onError = (_) {
+      FlutterError.presentError(
+        const FlutterErrorDetails(exception: 'A Flutter operation failed.'),
+      );
+    };
+    ErrorWidget.builder = safeBuildError;
+    PlatformDispatcher.instance.onError = (_, _) {
+      _showRuntimeError();
+      return true;
+    };
+  }
+  runApp(const AppStartup(initialize: _initializeFirebase, child: MyApp()));
+}
+
+Future<void> _initializeFirebase() async {
+  if (kIsWeb) {
+    await Firebase.initializeApp(
+      options: const FirebaseOptions(
+        apiKey: "AIzaSyDsIItykulJQ-Nw0lg_DCZvCUxyD_Z1HYo",
+        authDomain: "musiciansapp-35f70.firebaseapp.com",
+        databaseURL: "https://musiciansapp-35f70-default-rtdb.europe-west1.firebasedatabase.app",
+        projectId: "musiciansapp-35f70",
+        storageBucket: "musiciansapp-35f70.firebasestorage.app",
+        messagingSenderId: "674065132924",
+        appId: "1:674065132924:web:e4e3bd93847249b68488f9",
+      ),
+    );
+  } else {
+    await Firebase.initializeApp();
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -143,7 +155,8 @@ class MyApp extends StatelessWidget {
       child: MaterialApp(
         navigatorKey: navigatorKey,
         navigatorObservers: [appRouteObserver],
-        title: 'Musicians Only',
+        title: 'Musicians',
+        scaffoldMessengerKey: appMessengerKey,
         builder: (context, child) {
           if (child == null) return const SizedBox.shrink();
 
@@ -440,53 +453,84 @@ class AuthGate extends StatelessWidget {
   }
 }
 
-class ErrorApp extends StatelessWidget {
-  final String error;
-  const ErrorApp({super.key, required this.error});
+final appMessengerKey = GlobalKey<ScaffoldMessengerState>();
+bool _runtimeErrorVisible = false;
+
+void _showRuntimeError() {
+  if (_runtimeErrorVisible) return;
+  final messenger = appMessengerKey.currentState;
+  if (messenger == null) return;
+  _runtimeErrorVisible = true;
+  messenger.showSnackBar(
+    const SnackBar(content: Text('Something went wrong. Please try again.')),
+  ).closed.whenComplete(() => _runtimeErrorVisible = false);
+}
+
+Widget safeBuildError(FlutterErrorDetails _) =>
+    ErrorWidget.withDetails(message: 'This part of the screen could not load.');
+
+class AppStartup extends StatefulWidget {
+  const AppStartup({super.key, required this.initialize, required this.child});
+
+  final Future<void> Function() initialize;
+  final Widget child;
+
+  @override
+  State<AppStartup> createState() => _AppStartupState();
+}
+
+class _AppStartupState extends State<AppStartup> {
+  late Future<void> _attempt = Future.sync(widget.initialize);
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
-        backgroundColor: Color(0xFF1E0B36),
-        body: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.all(24.0),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "Initialization/Runtime Error Details:",
-                    style: GoogleFonts.inter(
-                      color: Colors.redAccent,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.black45,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.redAccent.withOpacity(0.3)),
-                    ),
-                    child: Text(
-                      error,
-                      style: GoogleFonts.inter(
-                        color: Colors.white70,
-                        fontSize: 14,
-                        
+    final current = _attempt;
+    return FutureBuilder<void>(
+      future: current,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const ColoredBox(color: Color(0xFF1E0B36));
+        }
+        if (!snapshot.hasError) return widget.child;
+        if (kDebugMode) {
+          debugPrint('Startup failed: ${snapshot.error}\n${snapshot.stackTrace}');
+        }
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData.dark(),
+          home: Scaffold(
+            backgroundColor: const Color(0xFF1E0B36),
+            body: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Musicians could not start. Please try again.',
+                        textAlign: TextAlign.center,
                       ),
-                    ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: () {
+                          if (identical(current, _attempt)) {
+                            final next = Future<void>.sync(widget.initialize);
+                            setState(() {
+                              _attempt = next;
+                            });
+                          }
+                        },
+                        child: const Text('Try again'),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

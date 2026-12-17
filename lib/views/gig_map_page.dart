@@ -2704,7 +2704,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         } catch (e) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Could not join live stream: $e')),
+              SnackBar(content: Text('Could not join live stream. Please try again.')),
             );
           }
         }
@@ -2826,7 +2826,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Failed to delete pin: $e'),
+                      content: Text('Failed to delete pin. Please try again.'),
                       backgroundColor: Colors.redAccent,
                     ),
                   );
@@ -3331,7 +3331,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                       } catch (e) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('File picker notice: $e')),
+                            SnackBar(content: Text('Could not open the file picker. Please try again.')),
                           );
                         }
                       }
@@ -3524,7 +3524,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                                   if (ctx.mounted) {
                                     setSheetState(() {
                                       isPublishing = false;
-                                      uploadErrorMessage = 'Failed to upload audio file: $e';
+                                      uploadErrorMessage = 'Failed to upload audio file. Please try again.';
                                     });
                                   }
                                   return;
@@ -3583,13 +3583,13 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                                 if (ctx.mounted) {
                                   setSheetState(() {
                                     isPublishing = false;
-                                    uploadErrorMessage = 'Failed to save pin: $e';
+                                    uploadErrorMessage = 'Failed to save pin. Please try again.';
                                   });
                                 }
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: Text('Failed to publish pin: $e'),
+                                      content: Text('Failed to publish pin. Please try again.'),
                                       backgroundColor: Colors.redAccent,
                                     ),
                                   );

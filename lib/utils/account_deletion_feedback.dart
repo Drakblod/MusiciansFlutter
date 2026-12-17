@@ -9,8 +9,8 @@ String accountDeletionMessage(Object error) {
       return 'An upload or another change is still finishing. '
           'Wait for it to finish, then tap Delete again.';
     }
-    if (error.message case final String message when message.isNotEmpty) {
-      return message;
+    if (error.code == 'unauthenticated') {
+      return 'Please sign in again before deleting your account.';
     }
   }
   return 'Account deletion could not be completed. Please try again.';

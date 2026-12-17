@@ -299,7 +299,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to update band: $e'),
+            content: Text('Failed to update band. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -446,7 +446,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text("Failed to remove member: $e"),
+              content: Text("Failed to remove member. Please try again."),
               backgroundColor: AppTheme.danger,
             ),
           );
@@ -521,7 +521,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
       if (mounted) {
         Navigator.pop(context); // Dismiss loader
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to open chat: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to open chat. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     }
@@ -662,7 +662,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
         Navigator.pop(context); // Dismiss loader
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error loading profile: $e'),
+            content: Text('Error loading profile. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -748,7 +748,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Failed to update status: $e"),
+            content: Text("Failed to update status. Please try again."),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -1922,7 +1922,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
                                     });
                                     ScaffoldMessenger.of(dialogCtx).showSnackBar(
                                       SnackBar(
-                                        content: Text('Error deleting band: $e'),
+                                        content: Text('Error deleting band. Please try again.'),
                                         backgroundColor: AppTheme.danger,
                                       ),
                                     );

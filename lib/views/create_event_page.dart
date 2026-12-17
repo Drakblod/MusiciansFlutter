@@ -330,7 +330,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Permission check failed: $e'),
+            content: Text('Permission check failed. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -1706,7 +1706,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Failed to create event: $e"),
+            content: Text("Failed to create event: Please try again."),
             backgroundColor: AppTheme.danger,
           ),
         );

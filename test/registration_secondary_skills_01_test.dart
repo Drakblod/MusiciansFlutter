@@ -497,7 +497,9 @@ void main() {
     await settle(tester);
     expect(find.byType(RegisterScreen), findsOneWidget);
     expect(find.text('Registered'), findsNothing);
-    expect(find.textContaining('save failed'), findsOneWidget);
+    expect(find.text('Unable to create your account right now. Please try again.'),
+        findsOneWidget);
+    expect(find.textContaining('save failed'), findsNothing);
   });
   testWidgets('removable secondary chip updates registration draft only', (tester) async {
     await size(tester);

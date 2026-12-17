@@ -335,7 +335,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Failed to delete event: $e'),
+              content: Text('Failed to delete event. Please try again.'),
               backgroundColor: AppTheme.danger,
             ),
           );

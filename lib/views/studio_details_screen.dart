@@ -56,7 +56,7 @@ class _StudioDetailsScreenState extends State<StudioDetailsScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to delete studio: $e'), backgroundColor: AppTheme.danger),
+            SnackBar(content: Text('Failed to delete studio. Please try again.'), backgroundColor: AppTheme.danger),
           );
         }
       } finally {

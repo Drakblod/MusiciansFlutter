@@ -231,7 +231,7 @@ class _FindCollabsScreenState extends State<FindCollabsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to send collaboration request: $e'),
+            content: Text('Failed to send collaboration request. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );

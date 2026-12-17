@@ -216,7 +216,7 @@ class _NotificationPanelContentState extends State<NotificationPanelContent> {
       if (mounted) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text('Failed to mark all as read: $e'),
+            content: Text('Failed to mark all as read. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );

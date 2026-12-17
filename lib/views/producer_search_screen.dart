@@ -86,7 +86,7 @@ class _ProducerSearchScreenState extends State<ProducerSearchScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to load musicians: $e'),
+            content: Text('Failed to load musicians. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -207,7 +207,7 @@ class _ProducerSearchScreenState extends State<ProducerSearchScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to send request: $e'),
+            content: Text('Failed to send request. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );

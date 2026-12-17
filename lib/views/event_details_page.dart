@@ -1608,7 +1608,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                       } catch (e) {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text("Failed to unlock event: $e"), backgroundColor: AppTheme.danger),
+                            SnackBar(content: Text("Failed to unlock event. Please try again."), backgroundColor: AppTheme.danger),
                           );
                         }
                       }
@@ -1800,7 +1800,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                     } catch (e) {
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text("Failed to finalize event: $e"), backgroundColor: AppTheme.danger),
+                          SnackBar(content: Text("Failed to finalize event. Please try again."), backgroundColor: AppTheme.danger),
                         );
                       }
                     }

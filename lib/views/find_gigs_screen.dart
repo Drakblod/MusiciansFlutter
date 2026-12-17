@@ -662,7 +662,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to apply: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to apply. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     }
@@ -1044,7 +1044,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                                       if (context.mounted) {
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           SnackBar(
-                                            content: Text('Failed to apply: $e'),
+                                            content: Text('Failed to apply. Please try again.'),
                                             backgroundColor: AppTheme.danger,
                                           ),
                                         );

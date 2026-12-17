@@ -119,7 +119,7 @@ class _ListingDetailsPageState extends State<ListingDetailsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not start conversation: $e'),
+            content: Text('Could not start conversation. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );

@@ -584,7 +584,7 @@ class _CreateSessionScreenState extends State<CreateSessionScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save session: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to save session. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {

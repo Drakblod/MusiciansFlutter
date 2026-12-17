@@ -20,3 +20,19 @@ String loginFailureMessage(Object error) {
   }
   return 'Unable to sign in right now. Please try again.';
 }
+
+String registrationFailureMessage(Object error) {
+  if (error is FirebaseAuthException) {
+    switch (error.code) {
+      case 'weak-password':
+        return 'Please choose a stronger password.';
+      case 'email-already-in-use':
+        return 'This email is already in use. Try signing in instead.';
+      case 'invalid-email':
+      case 'network-request-failed':
+      case 'too-many-requests':
+        return loginFailureMessage(error);
+    }
+  }
+  return 'Unable to create your account right now. Please try again.';
+}

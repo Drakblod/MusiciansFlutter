@@ -783,7 +783,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
         try { Navigator.pop(context); } catch (_) {}
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to upload file: $e'),
+            content: Text('Failed to upload file. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -1881,7 +1881,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
       if (mounted) {
         Navigator.pop(context); // Dismiss loader
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to open chat: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to open chat. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     }
@@ -2024,7 +2024,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
         Navigator.pop(context); // Dismiss loader
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error loading profile: $e'),
+            content: Text('Error loading profile. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -2876,7 +2876,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text("Failed to remove member: $e"),
+              content: Text("Failed to remove member. Please try again."),
               backgroundColor: AppTheme.danger,
             ),
           );
@@ -2962,7 +2962,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Failed to update status: $e"),
+            content: Text("Failed to update status. Please try again."),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -3100,7 +3100,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Failed to delete post: $e'),
+              content: Text('Failed to delete post. Please try again.'),
               backgroundColor: AppTheme.danger,
             ),
           );
@@ -3280,7 +3280,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: Text('Failed to post: $e'),
+                                      content: Text('Failed to post. Please try again.'),
                                       backgroundColor: AppTheme.danger,
                                     ),
                                   );
@@ -3422,7 +3422,7 @@ class AddMemberDialogContentState extends State<AddMemberDialogContent> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Failed to add $name: $e"),
+            content: Text("Failed to add $name. Please try again."),
             backgroundColor: AppTheme.danger,
           ),
         );

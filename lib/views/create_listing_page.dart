@@ -111,7 +111,7 @@ class _CreateListingPageState extends State<CreateListingPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not access camera/photo library: $e'),
+            content: Text('Could not access camera/photo library. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );
@@ -250,7 +250,7 @@ class _CreateListingPageState extends State<CreateListingPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to create listing: $e'),
+            content: Text('Failed to create listing. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );

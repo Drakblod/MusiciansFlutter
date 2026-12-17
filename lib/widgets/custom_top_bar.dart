@@ -324,7 +324,7 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text('Error checking bands: $e'),
+                            content: Text('Error checking bands. Please try again.'),
                             backgroundColor: AppTheme.danger,
                           ),
                         );
@@ -570,7 +570,7 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Error loading band details: $e'),
+                                content: Text('Error loading band details. Please try again.'),
                                 backgroundColor: AppTheme.danger,
                               ),
                             );

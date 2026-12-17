@@ -1,11 +1,11 @@
 {
-    "name": "musicians_flutter",
-    "short_name": "musicians_flutter",
+    "name": "Musicians",
+    "short_name": "Musicians",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Musicians",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

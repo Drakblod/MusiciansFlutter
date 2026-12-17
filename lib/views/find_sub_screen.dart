@@ -1091,7 +1091,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to cancel request: ' + e.toString()), backgroundColor: AppTheme.danger),
+            SnackBar(content: Text('Failed to cancel request. Please try again.'), backgroundColor: AppTheme.danger),
           );
         }
       } finally {
@@ -1429,7 +1429,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     } catch (e) {
       if (mounted && !_handleMapPublishError(e)) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to publish requests: ' + e.toString()), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to publish requests. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {
@@ -1513,7 +1513,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to assign candidate: ' + e.toString()), backgroundColor: AppTheme.danger),
+            SnackBar(content: Text('Failed to assign candidate. Please try again.'), backgroundColor: AppTheme.danger),
           );
         }
       } finally {
@@ -1595,7 +1595,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to revoke assignment: ' + e.toString()), backgroundColor: AppTheme.danger),
+            SnackBar(content: Text('Failed to revoke assignment. Please try again.'), backgroundColor: AppTheme.danger),
           );
         }
       } finally {
@@ -3248,7 +3248,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                                 if (!mounted) return;
                                 ScaffoldMessenger.of(context).hideCurrentSnackBar();
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Failed to add favorite: $e'), backgroundColor: AppTheme.danger),
+                                  SnackBar(content: Text('Failed to add favorite. Please try again.'), backgroundColor: AppTheme.danger),
                                 );
                               }
                             },
@@ -3587,7 +3587,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to publish: ' + e.toString()), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to publish. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {
@@ -3962,7 +3962,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     } catch (e) {
       if (mounted && !_handleMapPublishError(e)) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to publish: ' + e.toString()), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to publish. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {

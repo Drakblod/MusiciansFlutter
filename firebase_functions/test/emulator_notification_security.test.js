@@ -239,6 +239,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         [`${feedPaths[2]}/${subject.uid}`]: 'row',
         [legacy]: { type: 'event_invite' },
       });
+      assert.deepEqual(await get(db, legacy), { type: 'event_invite' });
       let sendStarted, finishSend;
       const started = new Promise(resolve => { sendStarted = resolve; });
       const hold = new Promise(resolve => { finishSend = resolve; });
@@ -270,7 +271,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       }
       await assert.rejects(adminApp.auth().getUser(subject.uid), e => e.code === 'auth/user-not-found');
       for (const tree of feedPaths) assert.equal(await get(db, `${tree}/${subject.uid}`), null);
-      assert.deepEqual(await get(db, legacy), { type: 'event_invite' });
+      assert.equal(await get(db, legacy), null);
       assert.equal(await get(db, `${registry}/owners/${subject.uid}`), null);
       for (const row of [sameInstallation, newInstallation]) {
         const fence = await get(db, `${registry}/installations/${row.installation}`);
@@ -310,6 +311,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       }
       assert.deepEqual(await delivery.recipients(db, [subject.uid]), []);
       assert.equal(await delivery.publish(db, {}, subject.uid, 'event_invite', 'after-deletion', {}), null);
+      assert.equal(await get(db, legacy), null);
       for (const tree of feedPaths) assert.equal(await get(db, `${tree}/${subject.uid}`), null);
       for (const row of [sameInstallation, adopted, transferred]) {
         await successor.call('unregisterNotificationInstallation', { ...row, sequence: 3 });

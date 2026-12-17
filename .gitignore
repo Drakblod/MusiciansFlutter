@@ -58,3 +58,6 @@ cleanup_manifest_*.json
 
 # RTDB Backups
 rtdb_backup_*.json
+
+# Generated for local web builds and GitHub Pages
+/web/maps_config.js

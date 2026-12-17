@@ -330,7 +330,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to upload profile picture: $e'),
+            content: Text('Failed to upload profile picture. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );

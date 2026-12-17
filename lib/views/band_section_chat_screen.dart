@@ -112,7 +112,7 @@ class _BandSectionChatScreenState extends State<BandSectionChatScreen> {
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to send message: $e'),
+            content: Text('Failed to send message. Please try again.'),
             backgroundColor: AppTheme.danger,
           ),
         );

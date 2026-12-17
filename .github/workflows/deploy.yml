@@ -32,9 +32,15 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Configure Maps for the website
+        env:
+          MUSICIANS_MAPS_WEB_KEY: ${{ secrets.MUSICIANS_MAPS_WEB_KEY }}
+        run: python3 tool/configure_web_maps.py
+
       - name: Build Web App
         run: |
           flutter build web --release --base-href "/MusiciansFlutter/"
+          cmp -s web/maps_config.js build/web/maps_config.js
           # Create .nojekyll in build directory to prevent Jekyll processing
           touch build/web/.nojekyll
 

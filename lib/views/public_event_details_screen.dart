@@ -157,7 +157,7 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Failed to delete event: $e'),
+              content: Text('Failed to delete event. Please try again.'),
               backgroundColor: AppTheme.danger,
               behavior: SnackBarBehavior.floating,
             ),

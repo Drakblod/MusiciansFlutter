@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/app_state.dart';
+import '../models/user_profile.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
@@ -12,6 +13,13 @@ import '../config/feature_flags.dart';
 import '../config/feature_toggles.dart';
 import '../controllers/global_create_event_launcher.dart';
 import '../widgets/band_required_prompt.dart';
+
+String homeDisplayName(UserProfile? profile) {
+  final displayName = profile?.displayName?.trim();
+  if (displayName != null && displayName.isNotEmpty) return displayName;
+  final nickname = profile?.nickname?.trim();
+  return nickname == null || nickname.isEmpty ? 'Musician' : nickname;
+}
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -469,7 +477,7 @@ class HomeScreen extends StatelessWidget {
 
     final appState = Provider.of<AppState>(context);
     final profile = appState.currentUserProfile;
-    final userName = profile?.displayName ?? profile?.nickname ?? 'AlexHill';
+    final userName = homeDisplayName(profile);
 
     // 1. Define all possible action items on the home screen
     final List<HomeActionItem> actionItems = [
@@ -1519,7 +1527,7 @@ class _ExperimentalHomeViewContentState extends State<ExperimentalHomeViewConten
 
     final appState = Provider.of<AppState>(context);
     final profile = appState.currentUserProfile;
-    final userName = profile?.displayName ?? profile?.nickname ?? 'AlexHill';
+    final userName = homeDisplayName(profile);
 
     final List<HomeActionItem> allActions = [
       HomeActionItem(

@@ -289,7 +289,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not access camera or gallery: $e'),
+            content: Text('Could not access camera or gallery. Please try again.'),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -559,7 +559,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Failed to save event: $e',
+              'Failed to save event. Please try again.',
               style: GoogleFonts.inter(color: Colors.white),
             ),
             backgroundColor: Colors.redAccent,

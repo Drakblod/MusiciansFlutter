@@ -449,7 +449,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Failed to apply: $e'),
+                              content: Text('Failed to apply. Please try again.'),
                               backgroundColor: AppTheme.danger,
                             ),
                           );

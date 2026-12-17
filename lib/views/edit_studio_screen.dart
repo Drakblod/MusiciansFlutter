@@ -116,7 +116,7 @@ class _EditStudioScreenState extends State<EditStudioScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save studio: $e'), backgroundColor: AppTheme.danger),
+          SnackBar(content: Text('Failed to save studio. Please try again.'), backgroundColor: AppTheme.danger),
         );
       }
     } finally {
