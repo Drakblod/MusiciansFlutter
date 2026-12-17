@@ -562,6 +562,46 @@ void main() {
       expect(published.longitude, equals(18.1));
     });
 
+    testWidgets('New Member opts into the official pin without copying a street to the request', (tester) async {
+      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band',
+        address: 'Torget 7, Solna', rehearsalLocation: 'Private street 9',
+        membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')});
+      await _pumpFindSubScreen(tester, appState, size: const Size(360, 2400));
+      await tester.tap(find.text('Substitute').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('New Band Member').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final field = find.widgetWithText(TextFormField, 'City / Country');
+      expect(find.text('Enter a city, then tap Confirm city.'), findsOneWidget);
+      await tester.enterText(field, 'Solna, Sweden');
+      await tester.pump();
+      final confirm = find.text('Confirm city · Solna');
+      expect(confirm, findsOneWidget);
+      await tester.tap(confirm);
+      await tester.pump();
+      expect(find.text('City confirmed · Solna'), findsOneWidget);
+      expect(find.textContaining('Official Band Address (Torget 7, Solna)'), findsOneWidget);
+      expect(find.text('Approximate city pin available.'), findsNothing);
+      final toggle = find.byType(RequestMapVisibilityField);
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(tester.widget<RequestMapVisibilityField>(toggle).enabled, isTrue);
+      final publish = find.text('PUBLISH NEW BAND MEMBER SEARCH');
+      await tester.tap(publish);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(appState.mockService.publishCalls, 1);
+      final saved = appState.mockService.savedBatchRequests.single;
+      expect(saved.extraFields['useBandMapAddress'], isTrue);
+      expect(saved.toJson().toString(), isNot(contains('Torget 7')));
+      expect(saved.toJson().toString(), isNot(contains('Private street')));
+      expect(SubRequest.fromJson(saved.toJson(), 'new').usesBandMapAddress, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('New Member confirms Solna and publishes an approximate pin on a narrow screen', (tester) async {
       await _pumpFindSubScreen(tester, appState, size: const Size(360, 2400));
       await tester.tap(find.text('Substitute').first);

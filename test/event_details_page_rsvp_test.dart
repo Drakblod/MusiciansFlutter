@@ -14,7 +14,6 @@ import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/event_details_page.dart';
 import 'package:musicians_flutter/views/event_results_page.dart';
 import 'package:musicians_flutter/views/manage_events_screen.dart';
-import 'package:musicians_flutter/widgets/animated_tap_detector.dart';
 import 'package:musicians_flutter/widgets/compact_recipient_details.dart';
 import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 
@@ -291,8 +290,10 @@ void main() {
         expect(find.text('Save RSVP'), findsNothing);
       }
       if (leader) {
-        expect(find.text('YES'), findsNWidgets(2));
-        expect(find.text('View RSVP Results'), findsOneWidget);
+        expect(find.text('YES'), findsNothing);
+        expect(find.text('RSVP RESULTS'), findsOneWidget);
+        expect(find.text('View RSVP Results'), findsNothing);
+        expect(find.byType(EventResultsPage), findsOneWidget);
         expect(find.textContaining('RSVP needed'), findsNothing);
       } else {
         expect(find.text('RSVP needed'), findsWidgets);
@@ -558,32 +559,25 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('BAND MANAGER ACTIONS'), findsOneWidget);
-      expect(find.text('View RSVP Results'), findsOneWidget);
+      expect(find.text('View RSVP Results'), findsNothing);
+      expect(find.text('RSVP RESULTS'), findsOneWidget);
+      expect(find.text('Save RSVP'), findsNothing);
       expect(find.text('Edit Event'), findsOneWidget);
       expect(find.text('Finalize Event & Lock RSVPs'), findsOneWidget);
       expect(find.text('Find Substitute(s)'), findsOneWidget);
 
-      // Tap View RSVP Results and verify navigation
-      final resultsAction = tester.widget<AnimatedTapDetector>(find.ancestor(
-        of: find.text('View RSVP Results'),
-        matching: find.byType(AnimatedTapDetector),
-      ).first);
-      resultsAction.onTap();
+      await pumpUiTransitions(tester);
+      final results = tester.widget<EventResultsPage>(find.byType(EventResultsPage));
+      expect(results.embedded, isTrue);
+      expect(results.eventId, event.id);
+      expect(find.textContaining('YES ('), findsOneWidget);
+      await tester.ensureVisible(find.text('My RSVP'));
+      await tester.tap(find.text('My RSVP'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-
-      expect(find.byType(EventResultsPage), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (w) => w.runtimeType.toString() == 'CustomTopBar' && (w as dynamic).title == 'RSVP RESULTS',
-        ),
-        findsOneWidget,
-      );
-
-      // Pump the route transition without waiting for ambient animations.
-      Navigator.of(tester.element(find.byType(EventResultsPage))).pop();
+      expect(find.text('Save RSVP'), findsOneWidget);
+      await tester.tap(find.text('My RSVP'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Save RSVP'), findsNothing);
       final finalize = find.text('Finalize Event & Lock RSVPs');
       final delete = find.text('Delete Event');
       expect(tester.getTopLeft(delete).dy, greaterThan(tester.getBottomLeft(finalize).dy));

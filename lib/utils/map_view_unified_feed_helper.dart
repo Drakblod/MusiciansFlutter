@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../models/sub_request.dart';
 import '../views/gig_map_page.dart' show MapEventType, MapCategory, MapEventTypeHelper;
@@ -309,6 +310,7 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
   List<SubRequest> liveBroadcastItems = const [],
   List<SubRequest> mockItems = const [],
   LatLng? Function(SubRequest)? addressPoint,
+  double zoom = 12.5,
   DateTime? now,
 }) {
   final current = now ?? DateTime.now();
@@ -382,7 +384,8 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
 
   for (final item in itemsFilteredOfParentEvents) {
     final kind = classifyMapItem(item);
-    if (kind == MapItemKind.staffingRequest || kind == MapItemKind.newMemberRequest) {
+    // New Member postings are separate positions even on older shared group IDs.
+    if (kind == MapItemKind.staffingRequest || (kind == MapItemKind.newMemberRequest && !item.usesBandMapAddress)) {
       final groupId = item.requestGroupId?.trim();
       if (groupId != null && groupId.isNotEmpty) {
         final ownerScope = (item.bandId ?? item.creatorUserId ?? '').trim();
@@ -448,7 +451,45 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
 
   // Sort final marker list deterministically by ID
   markers.sort((a, b) => a.id.compareTo(b.id));
+  _separateRecruitmentPins(markers, zoom);
   return markers;
+}
+
+// Fan out coincident recruitment markers in display pixels. The original city,
+// resolved building, saved coordinates and other marker types stay untouched.
+void _separateRecruitmentPins(List<UnifiedMapMarkerItem> markers, double zoom) {
+  final groups = <LatLng, List<int>>{};
+  for (var i = 0; i < markers.length; i++) {
+    final marker = markers[i];
+    if (marker.primaryGig.usesBandMapAddress) {
+      groups.putIfAbsent(marker.position, () => []).add(i);
+    }
+  }
+  for (final entry in groups.entries) {
+    final ids = entry.value;
+    if (ids.length < 2) continue;
+    final centre = entry.key;
+    // At regional zoom keep the group close to its actual town.
+    final degreesPerPixel = 360 / (256 * math.pow(2, math.max(10, zoom)));
+    final radius = 26 * degreesPerPixel / math.sin(math.pi / ids.length);
+    final latitudeScale = math.cos(centre.latitude * math.pi / 180);
+    for (var j = 0; j < ids.length; j++) {
+      final marker = markers[ids[j]];
+      final angle = 2 * math.pi * j / ids.length;
+      markers[ids[j]] = UnifiedMapMarkerItem(
+        id: marker.id,
+        primaryGig: marker.primaryGig,
+        groupedGigs: marker.groupedGigs,
+        kind: marker.kind,
+        originalPosition: marker.originalPosition,
+        isLive: marker.isLive,
+        position: LatLng(
+          centre.latitude + radius * latitudeScale * math.sin(angle),
+          centre.longitude + radius * math.cos(angle),
+        ),
+      );
+    }
+  }
 }
 
 /// Only match a visible public projection, never a nearby pin or a private

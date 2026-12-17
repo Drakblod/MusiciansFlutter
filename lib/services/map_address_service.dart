@@ -9,7 +9,7 @@ import '../utils/event_address_map.dart';
 import 'location_service.dart';
 
 typedef AddressLookup = Future<LatLng?> Function(SubRequest row);
-typedef _AddressKey = (String, String, double, double);
+typedef _AddressKey = (String?, String, String, double, double);
 
 /// Display-only points. Never write provider coordinates back to a request.
 class MapAddressSession {
@@ -23,6 +23,11 @@ class MapAddressSession {
 
   static _AddressKey? _key(SubRequest row) {
     final event = row.extraFields['isEventProjection'] == true;
+    if (row.usesBandMapAddress && row.hasValidCoordinates &&
+        row.locationPrecision == LocationPrecision.city && row.location != null) {
+      // Share a lookup only across eligible roles in this band and city.
+      return (row.bandId, row.location!, row.city ?? '', row.latitude!, row.longitude!);
+    }
     if (row.isNewMember ||
         row.locationPrecision != LocationPrecision.city ||
         (!event && (!row.hasApproximateMapAddress || row.showOnMapView != true)) ||
@@ -30,7 +35,7 @@ class MapAddressSession {
         eventLocationMapUri(row.location) == null) {
       return null;
     }
-    return (row.location!, row.city ?? '', row.latitude!, row.longitude!);
+    return (null, row.location!, row.city ?? '', row.latitude!, row.longitude!);
   }
 
   static Future<LatLng?> lookupPoint(SubRequest row) async {
@@ -76,7 +81,10 @@ class MapAddressSession {
 
   // A temporary provider failure also returns no point. An explicit refresh
   // should let the user try again without re-querying successful matches.
-  void retryUnresolved() => _points.removeWhere((_, point) => point == null);
+  void retryUnresolved() {
+    // Official addresses can change in Edit Band while a request is live.
+    _points.removeWhere((key, point) => point == null || key.$1 != null);
+  }
 
   // Replace queued work on camera/filter changes. A shared street needs only
   // one lookup even when multiple instruments were advertised.

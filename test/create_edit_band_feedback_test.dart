@@ -705,12 +705,12 @@ void main() {
 
       final rehearsalLocFinder = find.text('Rehearsal Location (if any)');
       final scheduleFinder = find.text('Regular Rehearsal Day & Time (if any)');
-      final mapViewFinder = find.text('Map View Location (if other than Rehearsal Location)');
+      final mapViewFinder = find.text('Official Band Address');
 
       expect(rehearsalLocFinder, findsOneWidget);
       expect(scheduleFinder, findsOneWidget);
       expect(mapViewFinder,
-          FeatureToggles.enableMapAuthoringInForms ? findsOneWidget : findsNothing);
+          FeatureToggles.enableMapView ? findsOneWidget : findsNothing);
       expect(find.byType(SpinningGlobeIcon),
           FeatureToggles.enableMapView && FeatureToggles.showMapInTopBar
               ? findsOneWidget
@@ -720,10 +720,9 @@ void main() {
       final scheduleY = tester.getTopLeft(scheduleFinder).dy;
 
       expect(rehearsalLocY, lessThan(scheduleY), reason: 'Rehearsal Location must be above Schedule');
-      if (FeatureToggles.enableMapAuthoringInForms) {
+      if (FeatureToggles.enableMapView) {
         final mapViewY = tester.getTopLeft(mapViewFinder).dy;
-        expect(scheduleY, lessThan(mapViewY),
-            reason: 'Schedule must be above Map View location');
+        expect(mapViewY, lessThan(rehearsalLocY));
       }
     });
 

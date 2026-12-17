@@ -1440,7 +1440,7 @@ void main() {
       expect(json['SearchSource'], equals('search_all'));
     });
 
-    testWidgets('26. Existing Event RSVP behavior is unchanged', (tester) async {
+    testWidgets('26. Leader sees results first and can still open personal RSVP', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1468,6 +1468,10 @@ void main() {
       ));
       await pumpUiTransitions(tester);
 
+      expect(find.text('RSVP RESULTS'), findsOneWidget);
+      expect(find.text('YOUR RESPONSE'), findsNothing);
+      await tester.tap(find.text('My RSVP'));
+      await pumpUiTransitions(tester);
       expect(find.text('YOUR RESPONSE'), findsOneWidget);
       expect(find.text('YES'), findsOneWidget);
       expect(find.text('NO'), findsOneWidget);

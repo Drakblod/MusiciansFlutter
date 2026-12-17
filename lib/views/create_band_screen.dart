@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../models/band.dart';
 import '../models/city_location.dart';
 import '../widgets/city_location_picker_field.dart';
+import '../widgets/official_band_address_field.dart';
 import '../models/user_profile.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
@@ -623,6 +624,16 @@ class _CreateBandScreenState extends State<CreateBandScreen> {
               ),
               const SizedBox(height: 20),
 
+              if (FeatureToggles.enableMapView) ...[
+                OfficialBandAddressField(controller: _mapViewLocationController),
+                const SizedBox(height: 12),
+              ],
+              CityLocationPickerField(label: 'City / Country', requiredSelection: true,
+                purpose:'band',
+                targetId:()=>_nameController.text.trim().replaceAll(' ','_'),
+                onChanged: (city) => setState(() => _cityLocation = city)),
+              const SizedBox(height: 20),
+
               // About
               Text(
                 'About',
@@ -764,11 +775,6 @@ class _CreateBandScreenState extends State<CreateBandScreen> {
               ),
               const SizedBox(height: 20),
 
-              CityLocationPickerField(requiredSelection: true,
-                purpose:'band',
-                targetId:()=>_nameController.text.trim().replaceAll(' ','_'),
-                onChanged: (city) => setState(() => _cityLocation = city)),
-              const SizedBox(height: 20),
 
               // Rehearsal Location (if any)
               Text.rich(
@@ -935,23 +941,6 @@ class _CreateBandScreenState extends State<CreateBandScreen> {
               const SizedBox(height: 20),
 
               if (FeatureToggles.enableMapAuthoringInForms) ...[
-                // Map View Location (if other than Rehearsal Location)
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: 'Map View Location',
-                        style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-                      TextSpan(
-                        text: ' (if other than Rehearsal Location)',
-                        style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.normal, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-
                 // Klickbar ruta: "What is Map View?"
                 Semantics(
                   button: true,
@@ -999,14 +988,6 @@ class _CreateBandScreenState extends State<CreateBandScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                TextFormField(
-                  controller: _mapViewLocationController,
-                  style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                  decoration: const InputDecoration(
-                    hintText: 'Enter FULL address for Map View Pin (Street, City, Country)',
-                  ),
-                ),
-                const SizedBox(height: 12),
 
                 // Map Location & Media Permission Disclaimer Container
                 Container(

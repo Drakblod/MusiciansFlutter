@@ -683,6 +683,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   Timer? get visibilityBoundaryTimerForTesting => _visibilityBoundaryTimer;
 
   // MAP-02 Automatic Crosshair Targeting State
+  double _pinLayoutZoom = 12.5;
   CameraPosition _currentCameraPosition = const CameraPosition(
     target: LatLng(59.3293, 18.0686),
     zoom: 12.5,
@@ -2373,6 +2374,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       staffingAndPromoItems: staffingAndPromoItems,
       eventItems: eventItems,
       addressPoint: _addresses.pointFor,
+      zoom: _pinLayoutZoom,
       now: DateTime.now(),
     );
   }
@@ -3733,6 +3735,9 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                 _evaluateCrosshairTargeting(markerItems);
               },
               onCameraIdle: () {
+                if ((_pinLayoutZoom - _currentCameraPosition.zoom).abs() > 0.01) {
+                  setState(() => _pinLayoutZoom = _currentCameraPosition.zoom);
+                }
                 _locateStreets();
                 final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
                 if (widget.showDemoData && _mapController != null) {

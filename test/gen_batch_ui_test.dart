@@ -195,7 +195,8 @@ void main() {
 
       expect(foundIfAny, isTrue, reason: 'Should find (if any) label');
       expect(foundCityCountry, isFalse, reason: 'The old free-text location label is replaced by the city picker');
-      expect(find.text('City / Location'), findsOneWidget);
+      expect(find.text('Official Band Address'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField,'City / Country'), findsOneWidget);
     });
 
     testWidgets('GEN-05: EditProfileScreen enforces relative section order Skills/Talents < Genres/Band Types < Level', (tester) async {

@@ -999,6 +999,9 @@ function buildSanitizedFeedItem(subRequest) {
     longitude: lng,
     locationPrecision: isCityPrecision ? 'city' : (subRequest.LocationPrecision || subRequest.locationPrecision || 'exact'),
     ...(mapAddressResolved ? { mapAddressResolved: true } : {}),
+    // The address stays in the band's metadata, never in the recruitment feed.
+    ...(isNewMember && subRequest.useBandMapAddress === true && subRequest.showOnMapView === true
+      ? { useBandMapAddress: true } : {}),
     ...mapVisibilityFields(subRequest),
     payAmount: subRequest.PayAmount ?? subRequest.payAmount ?? null,
     payAmountMinor: subRequest.PayAmountMinor ?? subRequest.payAmountMinor ?? null,
@@ -1245,6 +1248,7 @@ exports.publishSubRequestGroup = onCall({
     const keepSavedVisibility = existing && (slot.showOnMapView === undefined ||
       membershipAuthority.normalize(existing.Status ?? existing.status) !== 'draft');
     const mapVisibility = mapVisibilityFields(keepSavedVisibility ? existing : { showOnMapView: slot.showOnMapView });
+    const useBandMapAddress = (keepSavedVisibility ? existing : slot).useBandMapAddress === true;
     const resolveMapLocation = slot.resolveMapLocationOnPublish === true;
     delete slot.resolveMapLocationOnPublish;
     delete slot.mapAddressResolved;
@@ -1265,6 +1269,14 @@ exports.publishSubRequestGroup = onCall({
         }
         locationResolvedSlot.mapAddressResolved = true;
       }
+    }
+    // Only the authorized manager publication path can opt in. Old and
+    // standalone requests retain their city-only behavior.
+    delete locationResolvedSlot.useBandMapAddress;
+    if (!bandless && !ownScope && isNewMemberRequest(slot) &&
+        mapVisibility.showOnMapView === true &&
+        useBandMapAddress) {
+      locationResolvedSlot.useBandMapAddress = true;
     }
     delete locationResolvedSlot.showOnMapView;
     delete locationResolvedSlot.mapVisibilityRevision;

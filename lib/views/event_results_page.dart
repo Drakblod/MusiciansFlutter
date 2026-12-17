@@ -90,12 +90,14 @@ class EventResultsPage extends StatefulWidget {
   final String bandId;
   final String eventId;
   final BandEvent? initialEvent;
+  final bool embedded;
 
   const EventResultsPage({
     super.key,
     required this.bandId,
     required this.eventId,
     this.initialEvent,
+    this.embedded = false,
   });
 
   @override
@@ -229,50 +231,55 @@ class _EventResultsPageState extends State<EventResultsPage> {
         _errorMessage='Event results are no longer available.';});return;}
       _subscribeToEvent();
 
-      // Resolve band name safely
-      if (appState.activeBandId == widget.bandId &&
-          appState.activeBandName != null &&
-          appState.activeBandName!.trim().isNotEmpty) {
-        _bandName = appState.activeBandName!.trim();
-      }
-      try {
-        final band = await appState.firebaseService.getBandInfoAsync(widget.bandId);
-        if (band?.name != null && band!.name!.trim().isNotEmpty) {
-          _bandName = band.name!.trim();
+      if (!widget.embedded) {
+        // Resolve band name safely
+        if (appState.activeBandId == widget.bandId &&
+            appState.activeBandName != null &&
+            appState.activeBandName!.trim().isNotEmpty) {
+          _bandName = appState.activeBandName!.trim();
         }
-      } catch (e) {
-        debugPrint('[EventResultsPage] Error fetching band info: $e');
+        try {
+          final band = await appState.firebaseService.getBandInfoAsync(widget.bandId);
+          if (band?.name != null && band!.name!.trim().isNotEmpty) {
+            _bandName = band.name!.trim();
+          }
+        } catch (e) {
+          debugPrint('[EventResultsPage] Error fetching band info: $e');
+        }
       }
 
       // Load band members (current roster)
       final members = await appState.firebaseService.getBandMembersAsync(widget.bandId);
       _members = members;
 
-      // Load band events for occurrence switcher & event fallback
-      final allEvents = await appState.firebaseService.getManagerBandEventsListAsync(widget.bandId);
-      if (_event == null) {
-        final found = allEvents.where((e) => e.id == widget.eventId);
-        if (found.isNotEmpty) {
-          _event = found.first;
+      // An inline result must always describe the event being finalized.
+      if (!widget.embedded) {
+        // Load band events for occurrence switcher & event fallback
+        final allEvents = await appState.firebaseService.getManagerBandEventsListAsync(widget.bandId);
+        if (_event == null) {
+          final found = allEvents.where((e) => e.id == widget.eventId);
+          if (found.isNotEmpty) {
+            _event = found.first;
+          }
         }
-      }
 
-      // Check linked occurrences
-      final current = _event;
-      if (current != null) {
-        final parentId = current.parentEventId;
-        if (parentId != null && parentId.isNotEmpty) {
-          final linked = allEvents.where((e) => e.parentEventId == parentId && e.id != parentId).toList();
-          linked.sort((a, b) => (a.subEventSequence ?? 0).compareTo(b.subEventSequence ?? 0));
-          _linkedSubEvents = linked;
-        } else {
-          final children = allEvents.where((e) => e.parentEventId == current.id).toList();
-          if (children.isNotEmpty) {
-            final linked = children;
+        // Check linked occurrences
+        final current = _event;
+        if (current != null) {
+          final parentId = current.parentEventId;
+          if (parentId != null && parentId.isNotEmpty) {
+            final linked = allEvents.where((e) => e.parentEventId == parentId && e.id != parentId).toList();
             linked.sort((a, b) => (a.subEventSequence ?? 0).compareTo(b.subEventSequence ?? 0));
             _linkedSubEvents = linked;
           } else {
-            _linkedSubEvents = [];
+            final children = allEvents.where((e) => e.parentEventId == current.id).toList();
+            if (children.isNotEmpty) {
+              final linked = children;
+              linked.sort((a, b) => (a.subEventSequence ?? 0).compareTo(b.subEventSequence ?? 0));
+              _linkedSubEvents = linked;
+            } else {
+              _linkedSubEvents = [];
+            }
           }
         }
       }
@@ -617,6 +624,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embedded) return _buildBody();
     return GradientScaffold(
       appBar: const CustomTopBar(
         title: 'RSVP RESULTS',
@@ -627,7 +635,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
   }
 
   Widget _buildBody() {
-    if (_isLoading && _event == null) {
+    if (_isLoading && (widget.embedded || _event == null)) {
       return const Center(
         child: CircularProgressIndicator(color: AppTheme.primaryAccent),
       );
@@ -674,12 +682,9 @@ class _EventResultsPageState extends State<EventResultsPage> {
     final hasSchedule = event.rehearsals.isNotEmpty;
     final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
     final showOverviewMetadata = event.rehearsals.length <= 1;
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
+    final content = <Widget>[
           // Linked Occurrences Switcher if multiple parts exist
-          if (_linkedSubEvents.length > 1)
+          if (!widget.embedded && _linkedSubEvents.length > 1)
             Container(
               margin: const EdgeInsets.only(bottom: 16),
               child: Column(
@@ -727,7 +732,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
               ),
             ),
 
-          if (event.isLocked && !showOverviewMetadata)
+          if (!widget.embedded && event.isLocked && !showOverviewMetadata)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Align(
@@ -736,27 +741,28 @@ class _EventResultsPageState extends State<EventResultsPage> {
               ),
             ),
 
-          BandEventOverviewCard(
-            event: event,
-            bandName: _bandName,
-            trailing: event.isLocked && showOverviewMetadata ? _buildFinalizedBadge() : null,
-            legacyDescription: hasSchedule || event.description.trim().isEmpty
-                ? null
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 12),
-                      Text('Description / Details', style: GoogleFonts.inter(
-                        fontSize: 12, fontWeight: FontWeight.w600,
-                        color: AppTheme.primaryAccent,
-                      )),
-                      const SizedBox(height: 4),
-                      Text(event.description, style: GoogleFonts.inter(
-                        fontSize: 13, color: Colors.white70,
-                      )),
-                    ],
-                  ),
-          ),
+          if (!widget.embedded)
+            BandEventOverviewCard(
+              event: event,
+              bandName: _bandName,
+              trailing: event.isLocked && showOverviewMetadata ? _buildFinalizedBadge() : null,
+              legacyDescription: hasSchedule || event.description.trim().isEmpty
+                  ? null
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 12),
+                        Text('Description / Details', style: GoogleFonts.inter(
+                          fontSize: 12, fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryAccent,
+                        )),
+                        const SizedBox(height: 4),
+                        Text(event.description, style: GoogleFonts.inter(
+                          fontSize: 13, color: Colors.white70,
+                        )),
+                      ],
+                    ),
+            ),
 
           // Render Results for Schedule Items (Single Event or Multi-Schedule)
           ...scheduleItems.map((item) {
@@ -787,9 +793,11 @@ class _EventResultsPageState extends State<EventResultsPage> {
             final isSubsActive = _activeGroupKey == subsKey;
 
             return Container(
-              key: responseKey is String
-                  ? ValueKey<String>(responseKey)
-                  : ValueKey<int>(item.index),
+              key: widget.embedded
+                  ? ValueKey(('result', responseKey))
+                  : responseKey is String
+                      ? ValueKey<String>(responseKey)
+                      : ValueKey<int>(item.index),
               margin: const EdgeInsets.only(bottom: 14),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -800,36 +808,37 @@ class _EventResultsPageState extends State<EventResultsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    itemHeader,
-                    style: GoogleFonts.outfit(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      letterSpacing: 0.5,
+                  if (!widget.embedded || scheduleItems.length > 1)
+                    Text(
+                      itemHeader,
+                      style: GoogleFonts.outfit(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                        letterSpacing: 0.5,
+                      ),
                     ),
-                  ),
-                  if (hasSchedule && item.dateTime.isNotEmpty) ...[
+                  if (!widget.embedded && hasSchedule && item.dateTime.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
                       item.dateTime,
                       style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],
-                  if (event.isLocked && hasSchedule)
+                  if (!widget.embedded && event.isLocked && hasSchedule)
                     FinalizedBandEventFields(
                       venue: item.venue,
                       address: item.location,
                       description: item.description,
                     ),
-                  if (!event.isLocked && venueAddress != null) ...[
+                  if (!widget.embedded && !event.isLocked && venueAddress != null) ...[
                     const SizedBox(height: 4),
                     Text(
                       venueAddress,
                       style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],
-                  if (!event.isLocked && item.description.trim().isNotEmpty) ...[
+                  if (!widget.embedded && !event.isLocked && item.description.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
                       'Description / Details',
@@ -929,9 +938,12 @@ class _EventResultsPageState extends State<EventResultsPage> {
               ),
             );
           }),
-        ],
-      ),
-    );
+    ];
+    if (widget.embedded) return Column(children: content);
+    return SafeArea(child: ListView(
+      padding: const EdgeInsets.all(20),
+      children: content,
+    ));
   }
 
   Widget _buildFinalizedBadge() {

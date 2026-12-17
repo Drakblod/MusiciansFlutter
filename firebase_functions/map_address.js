@@ -70,10 +70,23 @@ async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch) 
   }
   const row = await visibleRow(db, uid, id, source);
   if (!row || row.locationPrecision !== 'city' || row.location !== address ||
-      (row.city || '') !== city || (source === 'request'
-        ? row.showOnMapView !== true || row.mapAddressResolved !== true || isNewMember(row)
-        : row.source !== source)) return null;
-  const target = addressOf(row);
+      (row.city || '') !== city) return null;
+  let target;
+  if (source === 'request' && isNewMember(row)) {
+    // Derive the band only from the viewer-authorized feed. Never accept an
+    // address or band ID from the caller as the lookup target.
+    const band = row.bandId;
+    if (row.showOnMapView !== true || row.useBandMapAddress !== true ||
+        typeof band !== 'string' || !band || /[.#$/\[\]\x00-\x1f\x7f]/.test(band) ||
+        !city) return null;
+    const official = (await db.ref('Bands/' + band + '/Address').get()).val();
+    target = addressOf({location:official, city});
+  } else {
+    if (source === 'request'
+      ? row.showOnMapView !== true || row.mapAddressResolved !== true
+      : row.source !== source) return null;
+    target = addressOf(row);
+  }
   if (!target) return null;
   const lease = await gate.reserveRate(db, uid, Date.now(), bucket);
   try {

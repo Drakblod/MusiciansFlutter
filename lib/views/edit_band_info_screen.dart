@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../models/band.dart';
 import '../models/city_location.dart';
 import '../widgets/city_location_picker_field.dart';
+import '../widgets/official_band_address_field.dart';
 import '../models/user_profile.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
@@ -273,7 +274,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
         location: _cityLocation?.label,
         publicLocation: _cityLocation,
         rehearsalLocation: _rehearsalLocationController.text.trim(),
-        address: FeatureToggles.enableMapAuthoringInForms
+        address: FeatureToggles.enableMapView
             ? _mapViewLocationController.text.trim()
             : widget.band.address,
         rehearsalDayOfWeek: _hasRegularRehearsal ? _rehearsalDay : null,
@@ -1235,6 +1236,19 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
               ),
               const SizedBox(height: 20),
 
+              if (FeatureToggles.enableMapView) ...[
+                OfficialBandAddressField(controller: _mapViewLocationController),
+                const SizedBox(height: 12),
+              ],
+              CityLocationPickerField(label: 'City / Country', initialLocation: _cityLocation,
+                purpose:'band',targetId:()=>widget.band.id??'',
+                onChanged: (city) => setState(() => _cityLocation = city)),
+              if (_cityLocation == null && widget.band.location?.trim().isNotEmpty == true)
+                Text('Previous location (unverified): ${widget.band.location}',
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),
+              const SizedBox(height: 20),
+
               // About
               Text(
                 'About',
@@ -1376,14 +1390,6 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
               ),
               const SizedBox(height: 20),
 
-              CityLocationPickerField(initialLocation: _cityLocation,
-                purpose:'band',targetId:()=>widget.band.id??'',
-                onChanged: (city) => setState(() => _cityLocation = city)),
-              if (_cityLocation == null && widget.band.location?.trim().isNotEmpty == true)
-                Text('Previous location (unverified): ${widget.band.location}',
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),
-              const SizedBox(height: 20),
 
               // Rehearsal Location (if any)
               Text.rich(
@@ -1550,23 +1556,6 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
               const SizedBox(height: 20),
 
               if (FeatureToggles.enableMapAuthoringInForms) ...[
-                // Map View Location (if other than Rehearsal Location)
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: 'Map View Location',
-                        style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-                      TextSpan(
-                        text: ' (if other than Rehearsal Location)',
-                        style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.normal, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-
                 // Klickbar ruta: "What is Map View?"
                 Semantics(
                   button: true,
@@ -1614,14 +1603,6 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                TextFormField(
-                  controller: _mapViewLocationController,
-                  style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                  decoration: const InputDecoration(
-                    hintText: 'Enter FULL address for Map View Pin (Street, City, Country)',
-                  ),
-                ),
-                const SizedBox(height: 12),
 
                 // Map Location & Media Permission Disclaimer Container
                 Container(

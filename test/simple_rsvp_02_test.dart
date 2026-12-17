@@ -320,18 +320,27 @@ void main() {
       expect(find.text('EVENT 1'), findsNothing);
       expect(find.text('EVENT 1 · Load-in & Line Check'), findsOneWidget);
 
+      // This fixture has manager access. Its own RSVP is opt-in in Event Details.
+      expect(find.text('RSVP RESULTS'), findsOneWidget);
+      expect(find.text('YES'), findsNothing);
+      await tester.ensureVisible(find.text('My RSVP'));
+      await tester.tap(find.text('My RSVP'));
+      await tester.pump();
+
       // Check RSVP buttons inside the active accordion item
       expect(find.text('YES'), findsWidgets);
       expect(find.text('NO'), findsWidgets);
       expect(find.text('UNCERTAIN'), findsWidgets);
 
       // Select YES on Event 1 (accordion item 0)
+      await tester.ensureVisible(find.text('YES').first);
       await tester.tap(find.text('YES').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
       // Tap Save RSVP
       expect(find.text('Save RSVP'), findsWidgets);
+      await tester.ensureVisible(find.text('Save RSVP').first);
       await tester.tap(find.text('Save RSVP').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -406,6 +415,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
+
+      // This fixture has manager access. Its own RSVP is opt-in in Event Details.
+      expect(find.text('RSVP RESULTS'), findsOneWidget);
+      expect(find.text('YES'), findsNothing);
+      await tester.ensureVisible(find.text('My RSVP'));
+      await tester.tap(find.text('My RSVP'));
+      await tester.pump();
 
       // The approved schedule UI exposes each saved response instead of a global banner.
       expect(find.text('YES'), findsOneWidget);

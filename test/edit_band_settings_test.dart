@@ -1,3 +1,4 @@
+import 'package:musicians_flutter/config/feature_toggles.dart';
 import 'support/bounded_ui_pump.dart';
 import 'band_musical_role_test.dart' show chooseMusicalRole, inMusicalRolePicker;
 import 'dart:async';
@@ -491,11 +492,17 @@ void main() {
       await tester.pumpWidget(createSettingsTestWidget(const CreateBandScreen(), appState));
       await pumpUiTransitions(tester);
 
-      final labelFinder = find.textContaining('Map View Location');
+      final labelFinder = find.text('Official Band Address');
       final helperFinder = find.textContaining(expectedHelperText);
-      final inputFinder = find.widgetWithText(TextFormField, 'Enter FULL address for Map View Pin (Street, City, Country)');
+      final inputFinder = find.widgetWithText(TextFormField, 'Street No. required for Map View Pin Location');
 
       expect(labelFinder, findsOneWidget);
+      expect(find.textContaining('Use a public address'), findsOneWidget);
+      if (!FeatureToggles.enableMapAuthoringInForms) {
+        expect(helperFinder, findsNothing);
+        expect(inputFinder, findsOneWidget);
+        return;
+      }
       expect(helperFinder, findsOneWidget);
       expect(inputFinder, findsOneWidget);
 
@@ -504,7 +511,7 @@ void main() {
       final inputY = tester.getTopLeft(inputFinder).dy;
 
       expect(labelY, lessThan(helperY), reason: 'Label must be above explanatory text');
-      expect(helperY, lessThan(inputY), reason: 'Explanatory text must be above input field');
+      expect(inputY, lessThan(helperY), reason: 'Address is now under Band Name');
 
       // Tap helper box to open dialog and verify context-specific copy is displayed
       await tester.tap(helperFinder);
@@ -527,11 +534,17 @@ void main() {
       await tester.pumpWidget(createSettingsTestWidget(EditBandInfoScreen(band: band), appState));
       await pumpUiTransitions(tester);
 
-      final labelFinder = find.textContaining('Map View Location');
+      final labelFinder = find.text('Official Band Address');
       final helperFinder = find.textContaining(expectedHelperText);
-      final inputFinder = find.widgetWithText(TextFormField, 'Enter FULL address for Map View Pin (Street, City, Country)');
+      final inputFinder = find.widgetWithText(TextFormField, 'Street No. required for Map View Pin Location');
 
       expect(labelFinder, findsOneWidget);
+      expect(find.textContaining('Use a public address'), findsOneWidget);
+      if (!FeatureToggles.enableMapAuthoringInForms) {
+        expect(helperFinder, findsNothing);
+        expect(inputFinder, findsOneWidget);
+        return;
+      }
       expect(helperFinder, findsOneWidget);
       expect(inputFinder, findsOneWidget);
 
@@ -540,7 +553,7 @@ void main() {
       final inputY = tester.getTopLeft(inputFinder).dy;
 
       expect(labelY, lessThan(helperY), reason: 'Label must be above explanatory text');
-      expect(helperY, lessThan(inputY), reason: 'Explanatory text must be above input field');
+      expect(inputY, lessThan(helperY), reason: 'Address is now under Band Name');
 
       // Tap helper box to open dialog and verify context-specific copy is displayed
       await tester.tap(helperFinder);

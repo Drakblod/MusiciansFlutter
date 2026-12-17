@@ -107,6 +107,8 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
   String? _ownBandMusicalRole;
   Map<String, UserProfile> _cachedProfiles = {};
   bool _canManageEvent = false;
+  bool _managerCheckComplete = false;
+  bool _showPersonalRsvp = false;
   bool _isActiveEventMember = false;
   AppState? _observedAppState;
   String? _observedUid;
@@ -169,6 +171,8 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       _event = null;
       _eventResolved = true;
       _canManageEvent = false;
+      _showPersonalRsvp = false;
+      _managerCheckComplete = false;
       _isActiveEventMember = false;
       _ownBandMusicalRole = null;
       _cachedProfiles = {};
@@ -312,6 +316,11 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       final uid=appState.currentUserId;
       final selectedBand=appState.activeBandId;
       final canManage=await appState.firebaseService.canManageBandEventAsync(widget.bandId);
+      if (!mounted || uid != appState.currentUserId || selectedBand != appState.activeBandId) return;
+      setState(() {
+        _canManageEvent = canManage;
+        _managerCheckComplete = true;
+      });
       var isActiveMember = false;
       if (!canManage) {
         try {
@@ -359,7 +368,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       if (mounted && uid==appState.currentUserId && selectedBand==appState.activeBandId) {
         setState(() {
           _cachedProfiles = profiles;
-          _canManageEvent = canManage;
           _isActiveEventMember = isActiveMember;
           if (_event != null) {
             _syncDraftState(_event!);
@@ -367,6 +375,9 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         });
       }
     } catch (e) {
+      if (mounted && !_managerCheckComplete) {
+        setState(() => _managerCheckComplete = true);
+      }
       debugPrint("Error loading event member profiles: $e");
     }
   }
@@ -694,7 +705,8 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final hasSchedule = event.rehearsals.isNotEmpty;
     final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
     final legacyDetails = hasSchedule ? null : scheduleItems.single;
-    final canReplyToSchedule = event.requireResponse && !isRsvpDisabled &&
+    final personalRsvp = _managerCheckComplete && (!_isAdmin || _showPersonalRsvp);
+    final canReplyToSchedule = personalRsvp && event.requireResponse && !isRsvpDisabled &&
         currentUserId != null && !event.excludedMemberIds.contains(currentUserId);
 
     final needsScheduleResponse = scheduleItems.any((item) =>
@@ -825,8 +837,30 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                   : _buildLegacyDescription(legacyDetails.description),
             ),
 
-            // Schedule and RSVP
-            if (hasSchedule || event.requireResponse) ...[
+            if (_isAdmin) ...[
+              Text('RSVP RESULTS', style: GoogleFonts.outfit(
+                fontWeight: FontWeight.bold, color: AppTheme.primaryAccent,
+              )),
+              const SizedBox(height: 10),
+              EventResultsPage(
+                key: ValueKey((widget.bandId, widget.eventId)),
+                bandId: widget.bandId,
+                eventId: widget.eventId,
+                embedded: true,
+              ),
+              if (event.requireResponse && !event.excludedMemberIds.contains(currentUserId))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _showPersonalRsvp = !_showPersonalRsvp),
+                    icon: Icon(_showPersonalRsvp ? Icons.expand_less : Icons.expand_more),
+                    label: const Text('My RSVP'),
+                  ),
+                ),
+            ],
+
+            // Keep each part's details visible independently of the personal controls.
+            if (hasSchedule || (event.requireResponse && personalRsvp)) ...[
               if (!hasSchedule) ...[
                 if (rsvpClosed) ...[
                   Align(
@@ -1121,7 +1155,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                       border: Border.all(
                         color: isExpanded
                             ? AppTheme.primaryAccent
-                            : (savedStatusEnum != EventResponseStatus.noAnswer
+                            : (!personalRsvp || savedStatusEnum != EventResponseStatus.noAnswer
                                 ? const Color(0xFF2E2A4E)
                                 : Colors.amber.withOpacity(0.6)),
                         width: isExpanded ? 1.5 : 1.0,
@@ -1179,7 +1213,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                                     ],
                                   ),
                                 ),
-                                if (event.requireResponse) ...[
+                                if (event.requireResponse && personalRsvp) ...[
                                   const SizedBox(width: 8),
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -1480,44 +1514,6 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 ),
               ),
               const SizedBox(height: 10),
-
-              // View RSVP Results
-              AnimatedTapDetector(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => EventResultsPage(
-                        bandId: widget.bandId,
-                        eventId: widget.eventId,
-                        initialEvent: _event,
-                      ),
-                    ),
-                  );
-                },
-                child: Container(
-                  height: 48,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.primaryAccent, width: 1.5),
-                  ),
-                  child: Center(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.poll_outlined, color: AppTheme.primaryAccent, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          "View RSVP Results",
-                          style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
 
               // Edit Event
               AnimatedTapDetector(

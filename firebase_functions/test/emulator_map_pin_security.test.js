@@ -653,6 +653,20 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
         assert.strictEqual(member.location, 'Ljusdal');
         assert.deepStrictEqual(pointOf(member), [61.8, 16.1, 'city']);
         assert.strictEqual(member.mapAddressResolved, undefined);
+        assert.equal(member.useBandMapAddress, undefined);
+        await adminDb.ref('Bands/' + bandId + '/Address').set('Torggatan 14, Ljusdal');
+        for (const id of ['sax', 'drums']) {
+          await call('member_' + id, [slot(id, 'Ljusdal', {
+            RequestType:'New Member', City:'Ljusdal', VoicePart:id, Latitude:city.lat,
+            Longitude:city.lng, useBandMapAddress:true,
+          })], {bandId});
+          const visible = await publicRow(id);
+          assert.equal(visible.useBandMapAddress,true);
+          assert.equal(visible.bandId,bandId);
+          assert.equal(visible.location,'Ljusdal');
+          assert.equal(visible.locationPrecision,'city');
+          assert.equal(JSON.stringify(visible).includes('Torggatan'),false);
+        }
       } finally {
         await env.cleanup();
       }

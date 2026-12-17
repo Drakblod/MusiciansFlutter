@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:musicians_flutter/utils/map_view_unified_feed_helper.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -36,6 +37,42 @@ void main() {
     expect(session.pointFor(row.copyWith(location: 'Changed 2, Lidingö')), isNull);
     expect(row.locationPrecision, LocationPrecision.city);
     expect(row.latitude, 59.3642);
+  });
+
+  test('two eligible New Member pins share a band lookup and stay selectable at different zooms', () async {
+    final member = row.copyWith(
+      id: 'sax', subRequestId: 'sax', bandId: 'north', location: 'Lidingö', requestType: 'New Member',
+      requestGroupId: 'same', extraFields: {'useBandMapAddress': true},
+    );
+    final secondRole = member.copyWith(id: 'drums', subRequestId: 'drums');
+    var calls = 0;
+    final session = MapAddressSession(lookup: (item) async {
+      calls++;
+      return item.bandId == 'north' ? first : null;
+    });
+    final other = member.copyWith(id: 'other', subRequestId: 'other', bandId: 'south');
+    await session.update([member, secondRole, other], () {});
+    expect(calls, 2);
+    expect(session.pointFor(other), isNull);
+    expect(session.pointFor(member.copyWith(showOnMapView: false)), isNull);
+    expect(session.pointFor(member.copyWith(extraFields: {})), isNull);
+    List<UnifiedMapMarkerItem> pins(List<SubRequest> items, double zoom) =>
+        processUnifiedMapItems(staffingAndPromoItems: items, eventItems: [],
+            zoom: zoom, addressPoint: session.pointFor);
+    expect(pins([member], 13).single.position, first);
+    final pair = pins([member, secondRole], 13);
+    expect(pair.length, 2);
+    expect(pair.first.position, isNot(pair.last.position));
+    expect(markersAtSelection(pair, member).single.primaryGig.id, 'sax');
+    expect(markersAtSelection(pair, secondRole).single.primaryGig.id, 'drums');
+    expect((pair.first.position.longitude + pair.last.position.longitude) / 2,
+        closeTo(first.longitude, 0.000001));
+    expect(pins([secondRole, member], 13).first.position, pair.first.position);
+    final zoomed = pins([member, secondRole], 14);
+    expect((zoomed.first.position.longitude - first.longitude).abs(),
+        closeTo((pair.first.position.longitude - first.longitude).abs() / 2, 0.000001));
+    expect(member.latitude, row.latitude);
+    expect(session.pointFor(member), first);
   });
 
   test('city-only, new member, legacy private, exact and hidden pins never trigger lookup', () async {

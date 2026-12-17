@@ -187,6 +187,7 @@ class FindSubScreen extends StatelessWidget {
         eventId: eventId,
         bandId: band.id,
         bandName: band.name,
+        bandAddress: band.address,
         initialRequest: initialRequest,
       ),
     );
@@ -404,10 +405,12 @@ class _FindSubForm extends StatefulWidget {
   final String? bandId;
   final SubRequest? initialRequest;
 
+  final String? bandAddress;
   final String? bandName;
 
   const _FindSubForm({
     required this.bandName,
+    required this.bandAddress,
     this.eventId,
     this.bandId,
     this.initialRequest,
@@ -1195,11 +1198,16 @@ class _FindSubScreenState extends State<_FindSubForm> {
     ),
   );
 
+  bool get _hasBandAddress => widget.bandAddress?.trim().isNotEmpty == true;
+
   Widget _mapVisibilityHeading({bool cityOnly = false}) => Padding(
     padding: const EdgeInsets.only(top: 12),
     child: MapPinLocationInfo(
       message: cityOnly
-          ? 'Show this request in Map View. Confirm your city to show an approximate pin. No street address is shown.'
+          ? _hasBandAddress
+              ? 'Show the pin at the Official Band Address (${widget.bandAddress!.trim()}). '
+                  'If it cannot be matched in the confirmed city, the pin is approximate.'
+              : 'Show this request in Map View. Confirm your city to show an approximate pin. No street address is shown.'
           : MapPinLocationInfo.addressHelp,
     ),
   );
@@ -1237,7 +1245,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     valueListenable: section.locationController,
     builder: (context, _, _) => RequestMapVisibilityField(
       enabled: enabled,
-      location: _draftMapLocation(section, cityOnly: cityOnly),
+      location: cityOnly && _hasBandAddress ? null : _draftMapLocation(section, cityOnly: cityOnly),
       resolvesOnPublish: !cityOnly,
       cityOnly: cityOnly,
       scopeLabel: scopeLabel,
@@ -3613,8 +3621,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
       final finalLocLabel = cleanCityLabel.isNotEmpty ? cleanCityLabel : (newMemberLoc.isNotEmpty ? newMemberLoc : 'Stockholm');
       final effectiveBandName = _bandName ?? appState.activeBandName ?? 'Freelance Band';
       final now = DateTime.now();
-      final groupId = 'req_group_member_';
-      final pubId = 'pub_member_';
+      final groupId = 'req_group_member_${now.microsecondsSinceEpoch}';
+      final pubId = 'pub_member_${now.microsecondsSinceEpoch}';
 
       final req = SubRequest(
         role: 'New Member',
@@ -3641,7 +3649,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
         status: 'published',
         requestGroupId: groupId,
         createdAt: now.millisecondsSinceEpoch,
-        extraFields: {'PublicationId': pubId},
+        extraFields: {
+          'PublicationId': pubId,
+          if (_showNewMemberOnMap && _hasBandAddress) 'useBandMapAddress': true,
+        },
       );
 
       if (!mounted || await appState.resolveAuthorizedBand(widget.bandId, requireManager: true) == null || !mounted) return;

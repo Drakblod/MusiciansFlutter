@@ -23,6 +23,33 @@ describe('Map View address display', () => {
       remove:async()=>{},
     })};
   }
+  it('resolves a visible recruitment pin only through the owning band and confirmed city', async () => {
+    const member = {...row, location:row.city, requestType:'New Member', bandId:'north',
+      mapAddressResolved:false, useBandMapAddress:true};
+    const viewer = {auth:{uid:'alice'}, data:{...data,location:row.city,address:row.city,bandId:'south'}};
+    const rows = {'userSubRequestFeed/alice/slot':member, 'Bands/north/Address':row.location,
+      'Bands/south/Address':'Other 4, Stockholm', 'Bands/north/RehearsalLocation':row.location};
+    let calls = 0;
+    const resolve = (who = viewer) => resolveMapAddress(who,dbFor(rows),()=>'synthetic',
+      x=>x.requestType==='New Member',async url=>{
+        calls++;
+        assert.equal(url.searchParams.get('address'),address.query);
+        return {ok:true,json:async()=>payload};
+      });
+    assert.deepEqual(await resolve(),{latitude:59.36,longitude:18.14});
+    assert.equal(await resolve({...viewer,auth:{uid:'bob'}}),null);
+    member.showOnMapView = false;
+    assert.equal(await resolve(),null);
+    member.showOnMapView = true;
+    delete member.useBandMapAddress;
+    assert.equal(await resolve(),null);
+    member.useBandMapAddress = true;
+    for (const invalid of [null, 'Askrikevägen, Lidingö', 'Strandvägen 12, Stockholm']) {
+      rows['Bands/north/Address'] = invalid;
+      assert.equal(await resolve(),null);
+    }
+    assert.equal(calls,1);
+  });
   it('accepts a unique numbered rooftop, including linked locality and postcode', () => {
     assert.equal(address.city,'lidingö');
     assert.equal(addressOf({...row,location:'Askrikevägen 2'}).city,'lidingö');

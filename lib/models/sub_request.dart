@@ -648,6 +648,9 @@ class SubRequest {
   bool get isNewMember => SubRequest.isNewMemberRecord(this);
 
   /// An approximate map pin can accompany a street address in a staffing feed.
+  bool get usesBandMapAddress => isNewMember && showOnMapView == true &&
+      extraFields['useBandMapAddress'] == true && (bandId?.trim().isNotEmpty ?? false);
+
   bool get hasApproximateMapAddress => !isNewMember &&
       locationPrecision == LocationPrecision.city &&
       extraFields['mapAddressResolved'] == true;
