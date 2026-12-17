@@ -3560,7 +3560,7 @@ async function sendGroupMessage(senderUid, {conversationId, text, replyToText, r
 /**
  * 8. markBandSectionConversationRead
  */
-exports.markBandSectionConversationRead = onCall({ region: 'europe-west1' }, async (request) => {
+exports.markBandSectionConversationRead = onCall(messagesCallableRuntime, async (request) => {
   const callerUid = request.auth?.uid;
   if (!callerUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
