@@ -48,6 +48,8 @@ const cityBody = (data,keys) => data && typeof data === 'object' && !Array.isArr
   keys.every(key => Object.hasOwn(data,key));
 exports.resolveMapAddress = onCall({
   region: 'europe-west1', secrets: [cityPlacesKey], timeoutSeconds: 12,
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
 }, request => require('./map_address').resolveMapAddress(
   request, admin.database(), () => cityPlacesKey.value(), isNewMemberRequest,
 ));
