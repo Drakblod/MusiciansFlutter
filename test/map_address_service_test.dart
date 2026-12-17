@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:musicians_flutter/models/canonical_location.dart';
@@ -67,6 +68,53 @@ void main() {
     expect(session.pointFor(a), first);
     expect(session.pointFor(b), isNull);
     expect(b.locationPrecision, LocationPrecision.city);
+  });
+
+  test('street may be visible just beyond the city centre, distant cities are skipped', () {
+    final viewport = LatLngBounds(
+      southwest: const LatLng(59.371, 18.160),
+      northeast: const LatLng(59.374, 18.164),
+    );
+    expect(viewport.contains(LatLng(row.latitude!, row.longitude!)), isFalse);
+    expect(MapAddressSession.nearViewport(viewport, row), isTrue);
+    expect(MapAddressSession.nearViewport(viewport, row.copyWith(
+      latitude: 59.3293, longitude: 18.0686,
+    )), isFalse);
+    expect(MapAddressSession.nearViewport(viewport, row.copyWith(
+      requestType: 'New Member',
+    )), isFalse);
+  });
+
+  test('an unavailable row does not prevent resolving another address', () async {
+    final other = row.copyWith(id: 'b', location: 'Stockholmsvägen 50, Lidingö');
+    final session = MapAddressSession(lookup: (r) async {
+      if (r == row) {
+        throw FirebaseFunctionsException(code: 'permission-denied', message: 'Unavailable');
+      }
+      return second;
+    });
+    await session.update([row, other], () {});
+    expect(session.pointFor(row), isNull);
+    expect(session.pointFor(other), second);
+  });
+
+  test('refresh retries an unresolved address and keeps good matches', () async {
+    var count = 0;
+    final session = MapAddressSession(lookup: (r) async {
+      count++;
+      return r == row ? first : count == 2 ? null : second;
+    });
+    final other = row.copyWith(id: 'b', location: 'Stockholmsvägen 50, Lidingö');
+    final rows = [row, other];
+    await session.update(rows, () {});
+    await session.update(rows, () {});
+    expect(count, 2);
+    expect(session.pointFor(other), isNull);
+    session.retryUnresolved();
+    await session.update(rows, () {});
+    expect(count, 3);
+    expect(session.pointFor(row), first);
+    expect(session.pointFor(other), second);
   });
 
   test('discard a late lookup on account change or close', () async {

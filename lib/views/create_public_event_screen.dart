@@ -83,7 +83,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   });
 
   Future<void> _selectAddressPin(String address) async {
-    final pin = await showRequestMapPinPicker(context, address);
+    final pin = await showRequestMapPinPicker(context, address, initialPin: _eventPin);
     if (!mounted || pin == null || _addressMapQuery != address) return;
     setState(() => _canonicalLocation = pin);
   }
@@ -867,14 +867,10 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 12),
-        Semantics(header: true, child: _buildFieldLabel('Map View Pin Location')),
-        const SizedBox(height: 4),
-        Text(
-          _showOnMap && pin?.precision == LocationPrecision.exact
-              ? 'Map View will use the selected pin for this address.'
-              : 'Include the street number and city. If only the city is recognized, '
-                  'the pin is approximate. With Show in Map View on, use Set map pin to choose the exact spot.',
-          style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+        MapPinLocationInfo(
+          message: pin?.precision == LocationPrecision.exact
+              ? MapPinLocationInfo.selected
+              : MapPinLocationInfo.addressHelp,
         ),
         RequestMapVisibilityField(
           enabled: _showOnMap,
@@ -891,7 +887,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           TextButton(
             onPressed: _isSaving ? null : () => _selectAddressPin(address),
             child: Text(pin?.precision == LocationPrecision.exact
-                ? 'Change map pin' : 'Set map pin'),
+                ? 'Change Map Pin' : 'Set Map Pin'),
           ),
       ],
     );

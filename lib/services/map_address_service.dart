@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -52,6 +54,30 @@ class MapAddressSession {
 
   LatLng? pointFor(SubRequest row) => _points[_key(row)];
 
+  // The stored point is the city centre, which can be outside the viewport
+  // even when the street is visible. Include nearby centres, not the full feed.
+  static bool nearViewport(LatLngBounds bounds, SubRequest row) {
+    if (_key(row) == null) return false;
+    final lat = row.latitude!, lng = row.longitude!;
+    if (bounds.contains(LatLng(lat, lng))) return true;
+    final sw = bounds.southwest, ne = bounds.northeast;
+    final dy = lat - lat.clamp(sw.latitude, ne.latitude);
+    final insideLongitude = sw.longitude <= ne.longitude
+        ? lng >= sw.longitude && lng <= ne.longitude
+        : lng >= sw.longitude || lng <= ne.longitude;
+    double distance(double edge) => ((lng - edge + 180) % 360 - 180).abs();
+    final dx = insideLongitude
+        ? 0.0
+        : math.min(distance(sw.longitude), distance(ne.longitude)) *
+            math.cos(lat * math.pi / 180);
+    const marginDegrees = 5 / 111.32; // 5 km around the visible area.
+    return dx * dx + dy * dy <= marginDegrees * marginDegrees;
+  }
+
+  // A temporary provider failure also returns no point. An explicit refresh
+  // should let the user try again without re-querying successful matches.
+  void retryUnresolved() => _points.removeWhere((_, point) => point == null);
+
   // Replace queued work on camera/filter changes. A shared street needs only
   // one lookup even when multiple instruments were advertised.
   Future<void> update(Iterable<SubRequest> visible, void Function() redraw) async {
@@ -71,8 +97,16 @@ class MapAddressSession {
         LatLng? point;
         try {
           point = await _lookup(row).timeout(const Duration(seconds: 8));
+        } on FirebaseFunctionsException catch (error) {
+          _pending.remove(key);
+          // A stale or inaccessible row must not block other addresses.
+          if (error.code == 'permission-denied' ||
+              error.code == 'not-found' ||
+              error.code == 'invalid-argument') {
+            continue;
+          }
+          break;
         } catch (_) {
-          // Offline or throttled. Keep city precision and retry on next idle.
           _pending.remove(key);
           break;
         }

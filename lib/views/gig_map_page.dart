@@ -1578,7 +1578,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     if (!mounted || generation != _viewportGeneration) return;
     final profile = context.read<AppState>().currentUserProfile;
     final visible = _getFilteredGigs(profile).where((row) =>
-        bounds.contains(LatLng(row.latitude!, row.longitude!)));
+        MapAddressSession.nearViewport(bounds, row));
     await _addresses.update(visible, () => setState(() {}));
   }
 
@@ -3958,7 +3958,10 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                                 padding: EdgeInsets.zero,
                                 icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 16),
                                 tooltip: 'Refresh Map',
-                                onPressed: _fetchGigs,
+                                onPressed: () {
+                                  _addresses.retryUnresolved();
+                                  _fetchGigs();
+                                },
                               ),
                             ),
                           ],

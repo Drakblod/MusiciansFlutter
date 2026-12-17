@@ -305,13 +305,13 @@ void main() {
       await tester.tap(toggle);
       await pumpUiTransitions(tester);
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
-      expect(find.text('Set map pin'), findsNothing);
+      expect(find.text('Set Map Pin'), findsNothing);
       await tester.enterText(address, 'Strandvägen 12, Stockholm');
       await pumpUiTransitions(tester);
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
       await tester.tap(toggle);
       await pumpUiTransitions(tester);
-      expect(find.text('Set map pin'), findsOneWidget);
+      expect(find.text('Set Map Pin'), findsOneWidget);
       expect(find.byType(GoogleMap), findsNothing);
     });
 
@@ -391,7 +391,7 @@ void main() {
           'e.g. Stockholm Live Showcase, Jazz Jam'), 'Public pin test');
       await tester.enterText(address, 'Strandvägen 12, Stockholm');
       await pumpUiTransitions(tester);
-      await tapVisible(find.text('Set map pin'));
+      await tapVisible(find.text('Set Map Pin'));
       final usePin = find.widgetWithText(FilledButton, 'Use this pin');
       expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
       const position = LatLng(59.333, 18.082);
@@ -409,7 +409,7 @@ void main() {
       expect(saved.latitude, position.latitude);
       expect(saved.longitude, position.longitude);
       await open(saved);
-      expect(find.text('Change map pin'), findsOneWidget);
+      expect(find.text('Change Map Pin'), findsOneWidget);
       await tester.enterText(address, '  Strandvägen 12, Stockholm  ');
       await tapVisible(find.text('Save Changes'));
       final sameAddress = await readSaved();
@@ -420,7 +420,7 @@ void main() {
       await open(sameAddress);
       await tester.enterText(address, 'Stockholmsvägen 14');
       await pumpUiTransitions(tester);
-      expect(find.text('Change map pin'), findsNothing);
+      expect(find.text('Change Map Pin'), findsNothing);
       await tapVisible(find.text('Save Changes'));
       final updated = await readSaved();
       expect(updated.address, 'Stockholmsvägen 14');

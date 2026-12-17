@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap, LatLng;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,8 +26,7 @@ import 'package:musicians_flutter/utils/sub_request_map_target.dart';
 import 'package:musicians_flutter/widgets/request_map_visibility_field.dart';
 
 const _mapPinHeading = 'Map View Pin Location';
-const _addressMapHelp = 'Include the street number and city. If only the city is recognized, '
-    'the pin is approximate. You can adjust it in Manage Requests after publishing.';
+const _addressMapHelp = MapPinLocationInfo.addressHelp;
 
 class _MockFindMusicianService extends Fake implements FirebaseService {
   final Map<String, BandEvent> events = {};
@@ -819,7 +819,7 @@ void main() {
       expect(find.text('Set on Map'), findsNothing);
       final mapSwitch = find.byType(RequestMapVisibilityField);
       await tester.ensureVisible(mapSwitch);
-      expect(find.text('Set map pin'), findsNothing);
+      expect(find.text('Set Map Pin'), findsNothing);
       expect(tester.widget<RequestMapVisibilityField>(mapSwitch).enabled, isFalse);
       expect(appState.mockService.publishCalls, 0);
       await tester.ensureVisible(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
@@ -842,6 +842,45 @@ void main() {
       expect(published.longitude, isNull);
       expect(published.placeId, isNull);
       expect(published.locationStatus, LocationResolutionStatus.unresolved);
+    });
+
+    testWidgets('Set Map Pin is optional, follows the address and publishes only the chosen pin', (tester) async {
+      await _pumpFindSubScreen(tester, appState);
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(target);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+      await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type'));
+      await tap(find.text('Concert').last);
+      final address = find.widgetWithText(TextFormField, 'Address');
+      await tester.enterText(address, 'Askrikevägen 2A, Lidingö');
+      await tester.pump();
+      expect(find.text('Set Map Pin'), findsNothing);
+      await tap(find.byType(RequestMapVisibilityField));
+      expect(find.byType(GoogleMap), findsNothing);
+      Future<void> choose(LatLng position) async {
+        await tap(find.text('Set Map Pin'));
+        tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(position);
+        await tester.pump();
+        await tap(find.text('Use this pin'));
+        expect(find.text('Change Map Pin'), findsOneWidget);
+      }
+      await choose(const LatLng(59.37, 18.16));
+      await tester.enterText(address, 'Kungsgatan 63, Stockholm');
+      await tester.pump();
+      expect(find.text('Change Map Pin'), findsNothing);
+      await choose(const LatLng(59.333, 18.056));
+      await tap(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
+      final saved = appState.mockService.savedBatchRequests.single;
+      expect(saved.location, 'Kungsgatan 63, Stockholm');
+      expect(saved.latitude, 59.333);
+      expect(saved.longitude, 18.056);
+      expect(saved.locationPrecision, LocationPrecision.exact);
+      expect(saved.extraFields, isNot(contains('resolveMapLocationOnPublish')));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Map opt-in publishes a new Substitute with one click and no dialog', (tester) async {

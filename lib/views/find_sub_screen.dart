@@ -108,6 +108,17 @@ class EventStaffingSection {
   final TextEditingController locationController;
   final TextEditingController venueController;
   CanonicalLocation? canonicalLocation;
+  CanonicalLocation? manualPin;
+
+  CanonicalLocation? get currentPin {
+    final pin = manualPin;
+    return pin != null && locationController.text.trim() == pin.locationLabel ? pin : null;
+  }
+
+  void _invalidatePin() {
+    if (manualPin != null && currentPin == null) manualPin = null;
+  }
+
   DateTime selectedDate;
   TimeOfDay startTime;
   TimeOfDay endTime;
@@ -125,9 +136,12 @@ class EventStaffingSection {
     required this.selectedDate,
     required this.startTime,
     required this.endTime,
-  });
+  }) {
+    locationController.addListener(_invalidatePin);
+  }
 
   void dispose() {
+    locationController.removeListener(_invalidatePin);
     titleController.dispose();
     descriptionController.dispose();
     locationController.dispose();
@@ -1150,6 +1164,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     }
     final event = section.event;
     if (!matches(event.location) ||
+        event.locationPrecision == 'city' ||
         !LocationService.isValidCoordinate(event.latitude, event.longitude)) {
       return null;
     }
@@ -1158,7 +1173,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   }
 
   CanonicalLocation? _draftMapLocation(EventStaffingSection section, {bool cityOnly = false}) {
-    final saved = cityOnly ? section.canonicalLocation : _savedAddressLocation(section);
+    final saved = cityOnly ? section.canonicalLocation : section.currentPin ?? _savedAddressLocation(section);
     if (cityOnly) {
       return saved != null && saved.precision == LocationPrecision.city && saved.hasValidCoordinates
           ? saved : null;
@@ -1182,21 +1197,36 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   Widget _mapVisibilityHeading({bool cityOnly = false}) => Padding(
     padding: const EdgeInsets.only(top: 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(header: true, child: _formSectionHeading('Map View Pin Location')),
-        const SizedBox(height: 4),
-        Text(
-          cityOnly
-              ? 'Show this request in Map View. Confirm your city to show an approximate pin. No street address is shown.'
-              : 'Include the street number and city. If only the city is recognized, '
-                  'the pin is approximate. You can adjust it in Manage Requests after publishing.',
-          style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
-        ),
-      ],
+    child: MapPinLocationInfo(
+      message: cityOnly
+          ? 'Show this request in Map View. Confirm your city to show an approximate pin. No street address is shown.'
+          : MapPinLocationInfo.addressHelp,
     ),
   );
+
+  Widget _mapPinButton(EventStaffingSection section) =>
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: section.locationController,
+        builder: (context, value, _) {
+          final address = value.text.trim();
+          if (address.isEmpty) return const SizedBox.shrink();
+          final initial = section.currentPin;
+          return TextButton(
+            onPressed: _isSubmitting ? null : () async {
+              final pin = await showRequestMapPinPicker(context, address, initialPin: initial);
+              if (!mounted || pin == null || !_eventSections.contains(section) ||
+                  section.locationController.text.trim() != address) {
+                return;
+              }
+              setState(() {
+                section.manualPin = pin;
+                _mapPublishError = null;
+              });
+            },
+            child: Text(initial == null ? 'Set Map Pin' : 'Change Map Pin'),
+          );
+        },
+      );
 
   Widget _mapVisibilityField(EventStaffingSection section, {
     required bool enabled,
@@ -1347,19 +1377,21 @@ class _FindSubScreenState extends State<_FindSubForm> {
         final endTimeStr = (section.endTime.hour.toString().padLeft(2, '0') + ':' + section.endTime.minute.toString().padLeft(2, '0'));
 
         final rawInputLoc = section.locationController.text.trim();
-        final canonLoc = _substituteLocation(section);
-        if (canonLoc == null) {
+        final automatic = _substituteLocation(section);
+        if (automatic == null) {
           _showMissingGigAddress();
           return;
         }
 
-        final effectiveLocationLabel = (canonLoc.locationLabel.trim().isNotEmpty)
-            ? canonLoc.locationLabel.trim()
-            : (rawInputLoc.isNotEmpty ? rawInputLoc : (section.event.location.isNotEmpty ? section.event.location : ''));
-
         for (final slot in section.slots) {
           if (slot.status != 'draft') continue;
 
+          // A manual pin belongs only to roles opted into map visibility.
+          final manual = slot.showOnMapView ? section.currentPin : null;
+          final canonLoc = manual ?? automatic;
+          final effectiveLocationLabel = canonLoc.locationLabel.trim().isNotEmpty
+              ? canonLoc.locationLabel.trim()
+              : rawInputLoc;
           final req = SubRequest(
             id: slot.subRequestId,
             subRequestId: slot.subRequestId,
@@ -1399,7 +1431,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             extraFields: {
               'PublicationId': pubId,
               'eventType': evType,
-              if (slot.showOnMapView) 'resolveMapLocationOnPublish': true,
+              if (slot.showOnMapView && manual == null) 'resolveMapLocationOnPublish': true,
               if (section.venueController.text.trim().isNotEmpty)
                 'venue': section.venueController.text.trim(),
             },
@@ -1942,6 +1974,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       if (val != null && val != _selectedRequestType) {
                         setState(() {
                           _selectedRequestType = val;
+                          for (final section in _eventSections) {
+                            section.manualPin = null;
+                          }
                           if (val == 'Substitute') {
                             _currentMode = 'substitute';
                             // Changing to Substitute: invalidate city-level coordinates so they cannot be silently used as exact venue
@@ -2400,6 +2435,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       onChanged: (value) => setState(() => _showOtherOnMap = value),
                     ),
                   ],
+                  if (isSubstitute
+                      ? section.slots.any((slot) => slot.status == 'draft' && slot.showOnMapView)
+                      : identical(section, _eventSections.first) && _showOtherOnMap)
+                    _mapPinButton(section),
                   EventAddressFieldLink(controller: section.locationController),
                   const SizedBox(height: 14),
 
@@ -3893,7 +3932,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
       }
       final description = sec.descriptionController.text.trim();
       final descStr = description.isEmpty ? _messageController.text.trim() : description;
-      final oCanon = _savedAddressLocation(sec) ?? CanonicalLocation.unresolved(locStr);
+      final manual = _showOtherOnMap ? sec.currentPin : null;
+      final oCanon = manual ?? _savedAddressLocation(sec) ?? CanonicalLocation.unresolved(locStr);
       final evType = sec.selectedEventType!.trim();
       final dateStr = sec.selectedDate.toIso8601String();
       final startTimeStr = '${sec.startTime.hour.toString().padLeft(2, '0')}:${sec.startTime.minute.toString().padLeft(2, '0')}';
@@ -3940,7 +3980,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         extraFields: {
           'eventType': evType,
           'PublicationId': pubId,
-          if (_showOtherOnMap) 'resolveMapLocationOnPublish': true,
+          if (_showOtherOnMap && manual == null) 'resolveMapLocationOnPublish': true,
           if (sec.venueController.text.trim().isNotEmpty)
             'venue': sec.venueController.text.trim(),
         },

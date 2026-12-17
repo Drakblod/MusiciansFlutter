@@ -797,7 +797,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
             style: GoogleFonts.inter(color: Colors.white),
             decoration: const InputDecoration(
               labelText: 'Address',
-              hintText: 'Street number, street and city',
+              hintText: 'e.g. Strandvägen 12, Stockholm',
               prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
             ),
           ),
@@ -827,17 +827,12 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       }),
                     ),
                     if (!draft.clearPin && !RegExp(r'[\r\n]|://|\bwww\.|@', caseSensitive: false).hasMatch(address)) ...[
-                      Text(
-                        'Map View Pin Location',
-                        style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-                      Text(
-                        initialPin != null
-                            ? 'Map View will use the selected pin for this address.'
+                      MapPinLocationInfo(
+                        message: initialPin != null
+                            ? MapPinLocationInfo.selected
                             : needsCity
                                 ? 'Enter the full city name or use Set Map Pin. Otherwise this part will be saved without a pin.'
-                                : 'Include the street number and city. If only the city is recognized, the pin is approximate. Use Set Map Pin to choose the exact spot.',
-                        style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                                : MapPinLocationInfo.addressHelp,
                       ),
                       TextButton(
                         onPressed: () async {

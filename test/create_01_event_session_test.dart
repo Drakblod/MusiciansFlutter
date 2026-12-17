@@ -1463,7 +1463,7 @@ void main() {
       final addressField = find.widgetWithText(TextFormField, 'Address');
       expect(tester.getTopLeft(venueField).dy, lessThan(tester.getTopLeft(addressField).dy));
       expect(find.text('Name of Venue'), findsOneWidget);
-      expect(find.text('Street number, street and city'), findsOneWidget);
+      expect(find.text('e.g. Strandvägen 12, Stockholm'), findsOneWidget);
       expect(find.text('Street No. Required'), findsNothing);
       await tester.enterText(venueField, 'Studio A');
       await tester.enterText(addressField, address);

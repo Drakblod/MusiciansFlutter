@@ -4,6 +4,34 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../models/canonical_location.dart';
 import '../services/location_service.dart';
+import '../theme/app_theme.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+/// Shared guidance for street-address forms. City-only recruitment stays separate.
+class MapPinLocationInfo extends StatelessWidget {
+  const MapPinLocationInfo({super.key, this.message = addressHelp});
+
+  static const addressHelp = 'Include the street number and city. If the exact address is '
+      'unavailable, use Set Map Pin to choose the exact spot. Otherwise, a known '
+      'city is shown as approximate.';
+  static const selected = 'Map View will use the selected pin for this address.';
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Semantics(
+        header: true,
+        child: Text('Map View Pin Location', style: GoogleFonts.inter(
+          fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white,
+        )),
+      ),
+      const SizedBox(height: 4),
+      Text(message, style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),
+    ],
+  );
+}
 
 class RequestMapVisibilityField extends StatelessWidget {
   const RequestMapVisibilityField({
