@@ -692,7 +692,7 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 30),
-            const _HomeVersionFooter(version: '2.80.51'),
+            const _HomeVersionFooter(version: '2.80.52'),
           ],
         ),
       ),
@@ -1836,7 +1836,7 @@ class _ExperimentalHomeViewContentState extends State<ExperimentalHomeViewConten
                       ),
                       const SizedBox(height: 30),
                       _HomeVersionFooter(
-                        version: '2.80.51',
+                        version: '2.80.52',
                         onResetQuickAccess: FeatureFlags.enableDebugTools
                             ? () async {
                                 await HomeUsageTracker.resetClicks();
