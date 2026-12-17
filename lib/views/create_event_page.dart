@@ -97,12 +97,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
   // Attached Rehearsals
   List<EventRehearsal> _rehearsals = [];
   _ScheduleDraft? _draft;
+  // Keep the new part's controllers and pin while editing a previous part.
+  _ScheduleDraft? _pendingPart;
   final _editorKey = GlobalKey();
 
   bool get _hasSchedule => _originalEvent != null ||
       _rehearsals.isNotEmpty || _draft?.touched == true;
   int get _partCount => _rehearsals.length +
-      (_draft != null && _draft!.editIndex == null ? 1 : 0);
+      (_pendingPart != null || (_draft != null && _draft!.editIndex == null) ? 1 : 0);
 
   // Edit Band Members for this specific event
   List<BandMember> _bandMembers = [];
@@ -267,6 +269,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
   @override
   void dispose() {
     _draft?.dispose();
+    _pendingPart?.dispose();
     _titleController.dispose();
     _descriptionController.dispose();
     _locationController.dispose();
@@ -509,6 +512,20 @@ class _CreateEventPageState extends State<CreateEventPage> {
     );
   }
 
+  void _editPart(int index) {
+    // Switching between existing parts keeps the current edits in the local schedule.
+    if (_draft?.editIndex != null) _finishPart();
+    _pendingPart = _draft;
+    _draft = null;
+    _replaceDraft(_newDraft(editIndex: index));
+  }
+
+  void _closePart() {
+    final resume = _pendingPart;
+    _pendingPart = null;
+    _replaceDraft(resume);
+  }
+
   void _replaceDraft(_ScheduleDraft? next) {
     final previous = _draft;
     FocusScope.of(context).unfocus();
@@ -580,7 +597,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
       _rehearsals[index] = updatedRehearsal;
     }
     _updateDateRangeFromRehearsals();
-    _replaceDraft(null);
+    _closePart();
     if (missingPin) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -592,7 +609,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
 
   void _addNext({bool duplicate = false}) {
     if (_partCount >= 6) return;
-    if (_draft != null) _finishPart();
+    while (_draft != null) {
+      _finishPart();
+    }
     _replaceDraft(_newDraft(copy: duplicate ? _rehearsals.last : null));
   }
 
@@ -676,6 +695,19 @@ class _CreateEventPageState extends State<CreateEventPage> {
             },
           ),
           const SizedBox(height: 12),
+          if (_partCount > 1 || !_usesMainDescription(draft.source)) ...[
+            TextFormField(
+              controller: draft.description,
+              onChanged: markTouched,
+              style: GoogleFonts.inter(color: Colors.white),
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Event Part Description',
+                hintText: 'Details for this part only',
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           // Date Picker Row
           InkWell(
             onTap: () async {
@@ -857,33 +889,26 @@ class _CreateEventPageState extends State<CreateEventPage> {
               },
             ),
           const SizedBox(height: 12),
-          if (_partCount > 1 || !_usesMainDescription(draft.source))
-            TextFormField(
-              controller: draft.description,
-              onChanged: markTouched,
-              style: GoogleFonts.inter(color: Colors.white),
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Event Part Description',
-                hintText: 'Details for this part only',
-              ),
-            ),
-          if (!isEditing && _rehearsals.isNotEmpty)
-            const Text('Tap Done to finish this part. Then use the pencil to edit any part before publishing.'),
-          const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.end,
             spacing: 8,
             children: [
               if (isEditing || _rehearsals.isNotEmpty || _originalEvent != null)
-                TextButton(onPressed: () => _replaceDraft(null), child: const Text('Cancel')),
+                TextButton(onPressed: _closePart, child: const Text('Cancel')),
               if (!isEditing && draft.touched && _partCount < 6)
                 TextButton.icon(
                   onPressed: () => _addNext(duplicate: true),
                   icon: const Icon(Icons.copy_rounded, size: 16),
                   label: const Text('Duplicate Event'),
                 ),
-              OutlinedButton(onPressed: _finishPart, child: Text(isEditing ? 'Save Changes' : 'Done')),
+              if (isEditing)
+                OutlinedButton(onPressed: _finishPart, child: const Text('Save Changes'))
+              else
+                OutlinedButton.icon(
+                  onPressed: _finishPart,
+                  icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                  label: const Text('Done'),
+                ),
             ],
           ),
         ],
@@ -1385,7 +1410,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
   }
   Widget _buildPaymentFields() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: AppTheme.cardBackground,
         borderRadius: BorderRadius.circular(12),
@@ -1393,16 +1418,25 @@ class _CreateEventPageState extends State<CreateEventPage> {
       ),
       child: ExpansionTile(
         tilePadding: EdgeInsets.zero,
+        dense: true,
+        minTileHeight: 48,
+        childrenPadding: const EdgeInsets.only(bottom: 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         initiallyExpanded: _originalEvent?.payment != null,
         maintainState: true,
-        title: Text('Payment (optional)', style: GoogleFonts.outfit(
-          fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white,
-        )),
-        subtitle: ValueListenableBuilder<TextEditingValue>(
+        title: ValueListenableBuilder<TextEditingValue>(
           valueListenable: _paymentAmount,
-          builder: (_, value, child) => value.text.trim().isEmpty
-              ? const SizedBox.shrink() : Text('${value.text.trim()} SEK'),
+          child: Text('Payment (optional)', style: GoogleFonts.outfit(
+            fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white,
+          )),
+          builder: (_, value, child) => Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              child!,
+              if (value.text.trim().isNotEmpty) Text('${value.text.trim()} SEK'),
+            ],
+          ),
         ),
         children: [
           Text(
@@ -1439,10 +1473,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
   void _saveEvent() async {
     if (_isSaving) return;
     if (!_formKey.currentState!.validate()) return;
-    if (_draft != null) {
+    while (_draft != null) {
       if (!_draft!.touched) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Enter event details or tap Done to use the suggested date and times.'),
+          content: Text('Enter event details or confirm the suggested date and times.'),
         ));
         return;
       }
@@ -1720,16 +1754,18 @@ class _CreateEventPageState extends State<CreateEventPage> {
         style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 12),
       );
     }
-    return OutlinedButton.icon(
-      style: OutlinedButton.styleFrom(
-        side: const BorderSide(color: AppTheme.primaryAccent),
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: AppTheme.success,
+        foregroundColor: const Color(0xFF0D1520),
+        textStyle: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        minimumSize: const Size(double.infinity, 44),
-        foregroundColor: AppTheme.primaryAccent,
+        minimumSize: const Size(double.infinity, 50),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
-      icon: const Icon(Icons.add, size: 18),
-      label: Text(_partCount == 0 ? 'Add Event' : 'Add Another Event Part'),
-      onPressed: _draft?.touched == false ? null : () => _addNext(),
+      icon: const Icon(Icons.add, size: 22),
+      label: Text(_partCount == 0 ? 'Add Event' : 'Add Another Event Part', textAlign: TextAlign.center),
+      onPressed: _draft?.touched == false || _pendingPart?.touched == false ? null : () => _addNext(),
     );
   }
 
@@ -1936,18 +1972,18 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                         style: GoogleFonts.inter(fontSize: 12,
                                           color: AppTheme.primaryAccent, fontWeight: FontWeight.bold),
                                       )),
-                                      if (_draft == null) ...[
-                                        if (_partCount < 6)
-                                          IconButton(
-                                            tooltip: 'Duplicate Event',
-                                            icon: const Icon(Icons.copy_rounded, size: 18),
-                                            onPressed: () => _replaceDraft(_newDraft(copy: rehearsal)),
-                                          ),
+                                      if (_draft == null && _partCount < 6)
                                         IconButton(
-                                          tooltip: 'Edit Event',
-                                          icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryAccent, size: 18),
-                                          onPressed: () => _replaceDraft(_newDraft(editIndex: index)),
+                                          tooltip: 'Duplicate Event',
+                                          icon: const Icon(Icons.copy_rounded, size: 18),
+                                          onPressed: () => _replaceDraft(_newDraft(copy: rehearsal)),
                                         ),
+                                      IconButton(
+                                        tooltip: 'Edit Event',
+                                        icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryAccent, size: 18),
+                                        onPressed: () => _editPart(index),
+                                      ),
+                                      if (_draft == null)
                                         IconButton(
                                           tooltip: 'Remove from schedule',
                                           icon: const Icon(Icons.delete_outline, color: AppTheme.danger, size: 18),
@@ -1961,7 +1997,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                             });
                                           },
                                         ),
-                                      ],
                                     ]),
                                           if (rehearsal.title.isNotEmpty) ...[
                                             Text(
@@ -2219,7 +2254,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                     ),
                       ] else
-                        const Text('Tap Done to use the suggested date and times and show payment, members and RSVP settings.'),
+                        const Text('Confirm the suggested date and times to see payment, members and RSVP settings.'),
                     const SizedBox(height: 16),
                     _buildAddScheduleEventButton(),
                     const SizedBox(height: 16),

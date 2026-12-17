@@ -458,7 +458,15 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Two automatic pins survive editing the first part before publication', (tester) async {
+    Future<void> tapPartAction(WidgetTester tester, Finder target) async {
+      await pumpUiTransitions(tester);
+      await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+      await tester.pump();
+      await tester.tap(target);
+      await pumpUiTransitions(tester);
+    }
+
+    Future<MockAppStateForCreate01Test> startSecondPart(WidgetTester tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -468,28 +476,82 @@ void main() {
         child: const CreateEventPage(bandId: 'band_1'),
       ));
       await pumpUiTransitions(tester);
-      Future<void> tap(Finder target) async {
-        await tester.ensureVisible(target);
-        await tester.pump();
-        await tester.tap(target);
-        await pumpUiTransitions(tester);
-      }
       final address = find.widgetWithText(TextFormField, 'Address');
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Two shows');
       await tester.enterText(address, 'Torget 1, Solna');
       await pumpUiTransitions(tester);
-      await tap(find.text('Add Another Event Part'));
+      await tapPartAction(tester, find.text('Add Another Event Part'));
+      return state;
+    }
+
+    testWidgets('Publishing while editing never adds an untouched next part', (tester) async {
+      final state = await startSecondPart(tester);
+      await tapPartAction(tester, find.byTooltip('Edit Event'));
+      await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Opening set');
+      await tapPartAction(tester, find.text('Publish Event'));
+      expect(state.mockFirebase.savedBandEvents, isEmpty);
+      expect(find.textContaining('Enter event details or confirm'), findsOneWidget);
+      // Let the validation snackbar clear the Publish button before retrying.
+      await tester.pump(const Duration(seconds: 4));
+      await pumpUiTransitions(tester);
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Stage B');
+      await tapPartAction(tester, find.byTooltip('Edit Event'));
+      await tapPartAction(tester, find.text('Publish Event'));
+      final parts = state.mockFirebase.savedBandEvents.single.rehearsals;
+      expect(parts, hasLength(2));
+      expect(parts.first.description, 'Opening set');
+      expect(parts.last.venue, 'Stage B');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Edit and cancel an earlier part without losing the open draft at 360 px', (tester) async {
+      final state = await startSecondPart(tester);
+      final address = find.widgetWithText(TextFormField, 'Address');
+      final description = find.widgetWithText(TextFormField, 'Event Part Description');
+      expect(tester.getBottomLeft(description).dy,
+          lessThan(tester.getTopLeft(find.byIcon(Icons.calendar_today_outlined).last).dy));
+      final tile = find.widgetWithText(ExpansionTile, 'Payment (optional)');
+      expect(tester.getSize(tile).height, inInclusiveRange(48, 60));
+      await tester.enterText(description, 'Evening set');
       await tester.enterText(address, 'Kungsgatan 63, Stockholm');
       await pumpUiTransitions(tester);
-      expect(find.textContaining('use the pencil'), findsOneWidget);
-      await tap(find.text('Done'));
+
+      await tapPartAction(tester, find.byTooltip('Edit Event'));
+      expect(tester.widget<TextFormField>(address).controller!.text, 'Torget 1, Solna');
+      await tester.enterText(description, 'Opening set');
+      await tester.enterText(address, 'Askrikevägen 2, Lidingö');
+      await tapPartAction(tester, find.text('Save Changes'));
+      expect(tester.widget<TextFormField>(description).controller!.text, 'Evening set');
+      expect(tester.widget<TextFormField>(address).controller!.text, 'Kungsgatan 63, Stockholm');
+      await tapPartAction(tester, find.byTooltip('Edit Event'));
+      await tester.enterText(description, 'Discard this change');
+      await tapPartAction(tester, find.text('Cancel'));
+      expect(tester.widget<TextFormField>(description).controller!.text, 'Evening set');
+      await tapPartAction(tester, find.text('Publish Event'));
+      final parts = state.mockFirebase.savedBandEvents.single.rehearsals;
+      expect(parts.map((part) => part.description), ['Opening set', 'Evening set']);
+      expect(parts.map((part) => part.location), ['Askrikevägen 2, Lidingö', 'Kungsgatan 63, Stockholm']);
+      expect(parts.map((part) => part.city), ['Lidingö', 'Stockholm']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Two automatic pins survive editing the first part before publication', (tester) async {
+      final state = await startSecondPart(tester);
+      final address = find.widgetWithText(TextFormField, 'Address');
+      await tester.enterText(address, 'Kungsgatan 63, Stockholm');
+      await pumpUiTransitions(tester);
+      expect(find.textContaining('Tap Done'), findsNothing);
+      expect(find.byIcon(Icons.arrow_downward_rounded), findsOneWidget);
+      expect(find.byTooltip('Edit Event'), findsOneWidget);
+      await tapPartAction(tester, find.text('Done'));
       expect(find.byTooltip('Edit Event'), findsNWidgets(2));
-      await tap(find.byTooltip('Edit Event').first);
+      await tapPartAction(tester, find.byTooltip('Edit Event').first);
       expect(tester.widget<TextFormField>(address).controller!.text, 'Torget 1, Solna');
       await tester.enterText(address, 'Askrikevägen 2 A, Lidingö');
       await pumpUiTransitions(tester);
-      await tap(find.text('Save Changes'));
-      await tap(find.text('Publish Event'));
+      await tapPartAction(tester, find.text('Save Changes'));
+      await tapPartAction(tester, find.text('Publish Event'));
       final saved = state.mockFirebase.savedBandEvents.single;
       final parts = BandEvent.fromJson(saved.toJson(), saved.id!).rehearsals;
       expect(parts.map((p) => p.city), ['Lidingö', 'Stockholm']);
@@ -687,7 +749,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.textContaining('Enter event details or tap Done'), findsOneWidget);
+      expect(find.textContaining('Enter event details or confirm'), findsOneWidget);
       expect(appState.mockFirebase.savedBandEvents.isEmpty, isTrue);
 
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Solo show');

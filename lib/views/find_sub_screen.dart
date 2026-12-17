@@ -1879,10 +1879,100 @@ class _FindSubScreenState extends State<_FindSubForm> {
     }
   }
 
+  Widget _buildRequestDescription(EventStaffingSection section) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Description / Details',
+          style: GoogleFonts.inter(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: section.descriptionController,
+          maxLines: 2,
+          style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
+          decoration: InputDecoration(
+            hintText: 'Add description',
+            hintStyle: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 14),
+            filled: true,
+            fillColor: const Color(0xFF1E1A3A),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: Color(0xFF2E2A4E)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: Color(0xFF2E2A4E)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: AppTheme.primaryAccent, width: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOtherRequestFields() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Other Request',
+          style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Producer, Sound Engineer, DJ, etc.',
+          style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+        ),
+        const SizedBox(height: 16),
+
+        Text(
+          'Role / Instrument',
+          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
+        ),
+        const SizedBox(height: 6),
+        InkWell(
+          onTap: _openOtherInstrumentPicker,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E1A3A),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFF2E2A4E)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    _selectedOtherInstrument,
+                    style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down, color: AppTheme.primaryAccent),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildEventInformationCard(EventStaffingSection section, BuildContext context) {
     final isNewMember = _selectedRequestType == 'New Member' || _currentMode == 'new_member';
-    final isSubstitute = !isNewMember &&
-        _selectedRequestType != 'Other' && _currentMode != 'other';
+    final isOther = _selectedRequestType == 'Other' || _currentMode == 'other';
+    final isSubstitute = !isNewMember && !isOther;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -2005,6 +2095,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     },
                   ),
                   const SizedBox(height: 14),
+                  if (isOther) ...[
+                    _buildOtherRequestFields(),
+                    const SizedBox(height: 14),
+                  ],
                 ],
 
                 if (isNewMember) ...[
@@ -2045,7 +2139,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   ),
                   const SizedBox(height: 14),
 
-                  // 3. Search Source
+                  _buildRequestDescription(section),
+                  const SizedBox(height: 14),
+
+                  // Search Source
                   Text(
                     'Search Source',
                     style: GoogleFonts.inter(
@@ -2196,42 +2293,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     onChanged: (value) => setState(() => _showNewMemberOnMap = value),
                     cityOnly: true,
                   ),
-                  const SizedBox(height: 14),
-
-                  // 5. Description / Details
-                  Text(
-                    'Description / Details',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: section.descriptionController,
-                    maxLines: 2,
-                    style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'Add description',
-                      hintStyle: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 14),
-                      filled: true,
-                      fillColor: const Color(0xFF1E1A3A),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFF2E2A4E)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFF2E2A4E)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.primaryAccent, width: 1.5),
-                      ),
-                    ),
-                  ),
                 ] else ...[
                   // For Substitute and Other:
                   // 2. Event Type
@@ -2287,7 +2348,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   ),
                   const SizedBox(height: 14),
 
-                  // 3. Date & Time
+                  if (isSubstitute) ...[
+                    _buildRequestDescription(section),
+                    const SizedBox(height: 14),
+                  ],
+
+                  // Date & Time
                   Text(
                     'Date & Time',
                     style: GoogleFonts.inter(
@@ -2440,42 +2506,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       : identical(section, _eventSections.first) && _showOtherOnMap)
                     _mapPinButton(section),
                   EventAddressFieldLink(controller: section.locationController),
-                  const SizedBox(height: 14),
-
-                  // 5. Description / Details
-                  Text(
-                    'Description / Details',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: section.descriptionController,
-                    maxLines: 2,
-                    style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'Add description',
-                      hintStyle: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 14),
-                      filled: true,
-                      fillColor: const Color(0xFF1E1A3A),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFF2E2A4E)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFF2E2A4E)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.primaryAccent, width: 1.5),
-                      ),
-                    ),
-                  ),
+                  if (isOther) ...[
+                    const SizedBox(height: 14),
+                    _buildRequestDescription(section),
+                  ],
                 ],
               ],
             ),
@@ -3648,49 +3682,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Other Request',
-                style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Publish a request for a role such as DJ, Sound Engineer, Producer, etc.',
-                style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
-              ),
-              const SizedBox(height: 16),
-
-              Text(
-                'Role / Instrument',
-                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
-              ),
-              const SizedBox(height: 6),
-              InkWell(
-                onTap: _openOtherInstrumentPicker,
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E1A3A),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF2E2A4E)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _selectedOtherInstrument,
-                          style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const Icon(Icons.arrow_drop_down, color: AppTheme.primaryAccent),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
               Text(
                 'Search Source',
                 style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),

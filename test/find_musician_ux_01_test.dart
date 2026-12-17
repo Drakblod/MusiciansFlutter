@@ -383,6 +383,10 @@ void main() {
       await _pumpFindSubScreen(tester, appState);
 
       expect(find.text('Description / Details'), findsOneWidget);
+      expect(tester.getBottomLeft(find.text('Event Type')).dy,
+          lessThan(tester.getTopLeft(find.text('Description / Details')).dy));
+      expect(tester.getBottomLeft(find.text('Description / Details')).dy,
+          lessThan(tester.getTopLeft(find.text('Date & Time')).dy));
 
       // Switch to New Band Member
       await tester.tap(find.text('Substitute').first);
@@ -393,6 +397,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('Description / Details'), findsOneWidget);
+      expect(tester.getBottomLeft(find.text('Role / Instrument')).dy,
+          lessThan(tester.getTopLeft(find.text('Description / Details')).dy));
+      expect(tester.getBottomLeft(find.text('Description / Details')).dy,
+          lessThan(tester.getTopLeft(find.text('Search Source')).dy));
     });
 
     testWidgets('10. Description / Details remains technically optional', (tester) async {
@@ -949,7 +957,8 @@ void main() {
       expect(tester.getTopLeft(heading).dy, greaterThan(tester.getBottomLeft(find.byType(LocationPickerField)).dy));
       expect(tester.getTopLeft(help).dy, greaterThan(tester.getBottomLeft(heading).dy));
       expect(tester.getTopLeft(switches.first).dy, closeTo(tester.getBottomLeft(help).dy, 0.1));
-      expect(tester.getBottomLeft(switches.last).dy, lessThan(tester.getTopLeft(find.text('Description / Details')).dy));
+      expect(tester.getBottomLeft(find.text('Description / Details')).dy,
+          lessThan(tester.getTopLeft(find.text('Date & Time')).dy));
       expect(find.textContaining('Substitute 1 · Electric Guitar'), findsOneWidget);
       expect(find.textContaining('Substitute 2 · Electric Guitar'), findsOneWidget);
 
@@ -1239,6 +1248,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Name of Venue (Optional)'), findsOneWidget);
+      expect(find.text('Other Request'), findsOneWidget);
+      expect(find.text('Producer, Sound Engineer, DJ, etc.'), findsOneWidget);
+      expect(tester.getBottomLeft(find.text('Request Type')).dy,
+          lessThan(tester.getTopLeft(find.text('Other Request')).dy));
+      expect(tester.getBottomLeft(find.text('Role / Instrument')).dy,
+          lessThan(tester.getTopLeft(find.text('Event Type')).dy));
+      expect(tester.getBottomLeft(find.text('Event Type')).dy,
+          lessThan(tester.getTopLeft(find.text('Search Source')).dy));
 
       // Select event type
       final eventTypeFinder = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
