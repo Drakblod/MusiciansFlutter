@@ -1519,14 +1519,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
     setState(() => _isSaving = true);
     try {
       final appState = Provider.of<AppState>(context, listen: false);
-      if (_isCustomReminderHours) {
-        final customText = _customReminderController.text.trim();
-        final parsed = int.tryParse(customText);
-        if (parsed == null || parsed <= 0) {
-          return;
-        }
-        _responseWindowMinutes = parsed * 60;
-      }
+      final responseMinutes = _selectedResponseMinutes;
+      if (responseMinutes == null) return;
       _updateDateRangeFromRehearsals();
       final start = DateTime(
         _startDate.year,
@@ -1563,18 +1557,18 @@ class _CreateEventPageState extends State<CreateEventPage> {
       final stagedTimeline = _usesStagedRsvp;
       final originalPublishedAt = original?.createdAt ?? 0;
       final responseWindowStart = originalPublishedAt > 0 ? originalPublishedAt : publishedAt;
-      final int? rsvpDeadline = switch (_responseWindowMinutes) {
+      final int? rsvpDeadline = switch (responseMinutes) {
         _ when !_requireResponse => null,
         _ when stagedTimeline => responseWindowStart + const Duration(hours: 84).inMilliseconds,
         _keepSavedDeadline => _savedTimestampDeadline,
-        > 0 => responseWindowStart + Duration(minutes: _responseWindowMinutes).inMilliseconds,
+        > 0 => responseWindowStart + Duration(minutes: responseMinutes).inMilliseconds,
         _ => null,
       };
       // The persisted timestamp already supports minute precision. A legacy
       // whole-hour interval would override it in both deadline readers.
-      final reminderIntervalHours = !stagedTimeline && _responseWindowMinutes >= 0 &&
-              _responseWindowMinutes % 60 == 0
-          ? _responseWindowMinutes ~/ 60
+      final reminderIntervalHours = !stagedTimeline && responseMinutes >= 0 &&
+              responseMinutes % 60 == 0
+          ? responseMinutes ~/ 60
           : null;
       final nowMs = publishedAt;
       final creatorId = appState.currentUserId ?? '';
@@ -1779,6 +1773,13 @@ class _CreateEventPageState extends State<CreateEventPage> {
       (_originalEvent == null && _requireResponse && !_isCustomReminderHours &&
           _responseWindowMinutes == 48 * 60);
 
+  // The text field retains its value when a preset is selected and then deselected.
+  int? get _selectedResponseMinutes {
+    if (!_isCustomReminderHours) return _responseWindowMinutes;
+    final hours = int.tryParse(_customReminderController.text.trim());
+    return hours != null && hours > 0 ? hours * 60 : null;
+  }
+
   String? get _rsvpSummary {
     if (!_requireResponse) return 'RSVP is not required for this event.';
     if (_usesStagedRsvp) {
@@ -1787,20 +1788,18 @@ class _CreateEventPageState extends State<CreateEventPage> {
           '72 hours · Final reminder\n'
           '84 hours · RSVP closes';
     }
-    if (_responseWindowMinutes == _keepSavedDeadline) {
+    final minutes = _selectedResponseMinutes;
+    if (minutes == null) return null;
+    if (minutes == _keepSavedDeadline) {
       final deadline = DateTime.fromMillisecondsSinceEpoch(_savedTimestampDeadline!);
       final formatted = DateFormat('d MMM yyyy, HH:mm').format(deadline);
       return 'RSVP closes on $formatted.';
     }
-    if (_isCustomReminderHours) {
-      final hours = int.tryParse(_customReminderController.text.trim());
-      if (hours == null || hours <= 0) return null;
-    }
-    if (_responseWindowMinutes == 0) return 'No automatic RSVP deadline.';
-    final hours = _responseWindowMinutes ~/ 60;
-    final duration = _responseWindowMinutes % 60 == 0
+    if (minutes == 0) return 'No automatic RSVP deadline.';
+    final hours = minutes ~/ 60;
+    final duration = minutes % 60 == 0
         ? (hours == 1 ? '1 hour' : '$hours hours')
-        : '$_responseWindowMinutes minutes';
+        : '$minutes minutes';
     return 'RSVP closes $duration after publication.';
   }
 
@@ -2211,14 +2210,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                 }
                                 return null;
                               },
-                              onChanged: (val) {
-                                final parsed = int.tryParse(val.trim());
-                                setState(() {
-                                  if (parsed != null && parsed > 0) {
-                                    _responseWindowMinutes = parsed * 60;
-                                  }
-                                });
-                              },
+                              onChanged: (_) => setState(() {}),
                             ),
                           ],
                           if (_rsvpSummary case final String summary) ...[

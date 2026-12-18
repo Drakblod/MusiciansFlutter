@@ -1042,6 +1042,49 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    Future<void> selectWindow(WidgetTester tester, Finder option) async {
+      await tapPartAction(tester, find.byType(DropdownButtonFormField<int>));
+      await tester.tap(option.last);
+      await pumpUiTransitions(tester);
+    }
+
+    testWidgets('Returning to custom RSVP hours shows the deadline that is published', (tester) async {
+      tester.view.physicalSize = const Size(430, 920);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = MockAppStateForCreate01Test();
+      await tester.pumpWidget(createTestWrapper(
+        appState: state,
+        child: const CreateEventPage(bandId: 'band_1'),
+      ));
+      await pumpUiTransitions(tester);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Club gig');
+      await addBandEventScheduleItem(tester, 'Studio A');
+
+      await selectWindow(tester, find.text('Set your own time'));
+      final field = find.widgetWithText(TextFormField, 'Set hours here');
+      await tester.enterText(field, '36');
+      await tester.pump();
+      expect(find.text('RSVP closes 36 hours after publication.'), findsOneWidget);
+      await selectWindow(tester, find.text('48 hours'));
+      expect(find.textContaining('72 hours · Final reminder'), findsOneWidget);
+      await selectWindow(tester, find.text('Set your own time'));
+      expect(tester.widget<TextFormField>(field).controller!.text, '36');
+      expect(find.textContaining('72 hours · Final reminder'), findsNothing);
+      expect(find.text('RSVP closes 36 hours after publication.'), findsOneWidget);
+      await selectWindow(tester, find.text('No automatic reminder'));
+      expect(find.text('No automatic RSVP deadline.'), findsOneWidget);
+      await selectWindow(tester, find.text('Set your own time'));
+      expect(tester.widget<TextFormField>(field).controller!.text, '36');
+      expect(find.text('RSVP closes 36 hours after publication.'), findsOneWidget);
+
+      await tapPartAction(tester, find.text('Publish Event'));
+      final saved = state.mockFirebase.savedBandEvents.single;
+      expect(saved.rsvpTimeline, isNull);
+      expect(saved.reminderIntervalHours, 36);
+      expect(saved.rsvpDeadline, saved.createdAt + const Duration(hours: 36).inMilliseconds);
+    });
+
     testWidgets('19, 20. RSVP validation: custom mode empty/invalid blocks save, valid positive hours calculates deadline', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -1168,6 +1211,17 @@ void main() {
       expect(find.textContaining('Keep saved deadline'), findsOneWidget);
       expect(find.textContaining('RSVP closes on '), findsOneWidget);
       expect(find.textContaining('72 hours · Final reminder'), findsNothing);
+      await selectWindow(tester, find.text('Set your own time'));
+      expect(find.textContaining('RSVP closes on '), findsNothing);
+      final custom = find.widgetWithText(TextFormField, 'Set hours here');
+      await tester.enterText(custom, '1');
+      await tester.pump();
+      await selectWindow(tester, find.textContaining('Keep saved deadline'));
+      expect(find.textContaining('RSVP closes on '), findsOneWidget);
+      await selectWindow(tester, find.text('Set your own time'));
+      expect(tester.widget<TextFormField>(custom).controller!.text, '1');
+      expect(find.text('RSVP closes 1 hour after publication.'), findsOneWidget);
+      await selectWindow(tester, find.textContaining('Keep saved deadline'));
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Updated title');
       final publish = find.text('Publish Event');
       await tester.ensureVisible(publish);
