@@ -18,10 +18,18 @@ Verifiera att kartplattor, rätt nål och eventets adress fungerar per plattform
 
 ## På Mac
 
-1. Kontrollera att rätt lokala ändringar är överförda. Använd en aktuell stabil Flutter med stöd för FlutterImplicitEngineDelegate (3.41 eller senare rekommenderas). Pages använder en separat Flutter-version. Kör `flutter doctor -v`, `flutter pub get` och installera poddar i ios. Granska eventuell ändring i låsfilerna.
+1. Använd Flutter 3.41.9 för den här iOS-kandidaten och Xcode 26 eller senare med iOS 26 SDK. Kontrollera `flutter --version` och `flutter doctor -v`. Kör `flutter pub get` och sedan `(cd ios && pod install)`. Granska eventuella ändringar av låsfilerna. Pages använder Flutter 3.35.1. Behåll dess låsfil i Git. Flutter 3.47.9 med Dart 3.13 kompilerar inte den låsta LiveKit 2.6.4.
 2. Öppna `ios/Runner.xcworkspace`. Kontrollera team, bundle-ID, pushkapacitet, APNs-konfiguration, iOS-mål och signering. Kontrollera att bygget stoppar om iOS-nyckeln saknas. Prova sedan med rätt nyckel.
 3. Bygg på fysisk enhet. Prova kallstart, återgång från bakgrund, återstart efter avbruten anslutning, inloggning och kartvisning. Kontrollera namnet Musicians och att en profil som laddar aldrig visar någon annans namn. Testa på iPad om den fortfarande stöds.
 4. Använd endast testkonton och isolerad testmiljö för skrivningar. Testa notisöppning med appen stängd, i bakgrunden och i förgrunden. Kontrollera rätt vy, rensning av levererade notiser och de fyra medföljande ljuden. Testa kamera, bildbibliotek, mikrofon och plats med både godkänd och nekad behörighet i de flöden som använder dem.
 5. Kontrollera distributionsarkivets Info.plist, versions- och byggnummer, signering, faktiska aps-environment, minsta iOS-version och integritetsrapport för app och SDK:er. Validera arkivet innan uppladdning. Kontrollera godkänd integritetspolicy, PRIVACY_POLICY_URL och App Privacy separat inför App Review.
+
+## Filer och integritet inför TestFlight
+
+- Använd CocoaPods. Projektet håller Swift Package Manager avstängt för iOS och macOS eftersom Swift-paketet för file_picker 8.3.7 aktiverar Apple Music. Kontrollera efter `pod install` att `ios/Pods/Target Support Files/file_picker/file_picker.release.xcconfig` har `PICKER_DOCUMENT=1` och saknar `PICKER_AUDIO=1`. Testa att välja och avbryta ett ljudfilval från Filer i profilen, välja en fil i Band Room och välja ett foto. Ingen fråga om åtkomst till Apple Music ska visas.
+- Runner inkluderar `PrivacyInfo.xcprivacy` för den statiskt länkade flutter_webrtc 1.3.0. I `FlutterSocketConnectionFrameReader.m` används `mach_absolute_time()` för förfluten tid från första bildrutan. Granska skälet `35F9.1` på nytt vid ändringar av WebRTC eller skärmdelning.
+- I Xcode Organizer, generera integritetsrapporten från arkivet. Kontrollera att Runner innehåller manifestet, att systemtidskategorin och skälet finns med samt att inbäddade SDK:er har sina egna nödvändiga deklarationer och signaturer. Validera arkivet med Xcode. Kontrollera även att App Privacy motsvarar den faktiska databehandlingen.
+
+[Flutter om CocoaPods och SwiftPM](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers) · [Apple om API-skäl](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype) · [Apple om krav för uppladdningar](https://developer.apple.com/support/upcoming-requirements/)
 
 [Flutter om UIScene](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate) · [Google Maps nyckelbegränsningar](https://developers.google.com/maps/api-security-best-practices)

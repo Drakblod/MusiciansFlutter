@@ -33,17 +33,17 @@ List<String> _ids(String object, String field) {
 }
 
 void main() {
-  test('Runner copies exactly one Firebase configuration plist', () {
-    expect(File('ios/Runner/$_plistName').existsSync(), isTrue);
+  void checkRunnerResource(String filename) {
+    expect(File('ios/Runner/$filename').existsSync(), isTrue);
     final project = File(_projectPath).readAsStringSync();
     final references = _objects(project, 'PBXFileReference').where((match) {
       final path = RegExp(r'\bpath = "?([^";]+)"?;').firstMatch(match[2]!);
-      return path?[1]?.split('/').last == _plistName;
+      return path?[1]?.split('/').last == filename;
     });
     expect(references, hasLength(1));
     final reference = references.single;
     final referenceId = reference[1]!;
-    expect(reference[2], contains('path = $_plistName;'));
+    expect(reference[2], contains('path = $filename;'));
     expect(reference[2], contains('sourceTree = "<group>";'));
 
     final groups = _objects(project, 'PBXGroup');
@@ -97,6 +97,33 @@ void main() {
           .expand((files) => files)
           .where((id) => id == buildFileId),
       hasLength(1),
+    );
+  }
+
+  test('Runner copies exactly one Firebase configuration plist', () {
+    checkRunnerResource(_plistName);
+  });
+
+  test('Runner bundles the elapsed time declaration for static WebRTC', () {
+    const name = 'PrivacyInfo.xcprivacy';
+    checkRunnerResource(name);
+    final manifest = File('ios/Runner/$name').readAsStringSync();
+    expect(manifest, contains('NSPrivacyAccessedAPICategorySystemBootTime'));
+    expect(manifest, contains('<string>35F9.1</string>'));
+  });
+
+  test('iOS uses Files for audio uploads without Apple Music access', () {
+    final config = File('pubspec.yaml').readAsStringSync();
+    expect(config, contains('enable-swift-package-manager: false'));
+    final podfile = File('ios/Podfile').readAsStringSync();
+    expect(
+      podfile.split('flutter_install_all_ios_pods').first,
+      matches(RegExp(r'^Pod::PICKER_AUDIO = false$', multiLine: true)),
+    );
+    expect(podfile, isNot(contains('PICKER_DOCUMENT = false')));
+    expect(
+      File('ios/Runner/Info.plist').readAsStringSync(),
+      isNot(contains('NSAppleMusicUsageDescription')),
     );
   });
 }
