@@ -9,6 +9,7 @@ import 'package:firebase_core/firebase_core.dart';
 
 import 'providers/app_state.dart';
 import 'theme/app_theme.dart';
+import 'widgets/ios_keyboard_dismiss.dart';
 import 'models/user_profile.dart';
 import 'models/sub_request.dart';
 import 'services/route_observer.dart';
@@ -157,8 +158,9 @@ class MyApp extends StatelessWidget {
         navigatorObservers: [appRouteObserver],
         title: 'Musicians',
         scaffoldMessengerKey: appMessengerKey,
-        builder: (context, child) {
-          if (child == null) return const SizedBox.shrink();
+        builder: (context, navigator) {
+          if (navigator == null) return const SizedBox.shrink();
+          final child = IosKeyboardDismiss(child: navigator);
 
           final screenWidth = MediaQuery.of(context).size.width;
           if (screenWidth <= 500) {
