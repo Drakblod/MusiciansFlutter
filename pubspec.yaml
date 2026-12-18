@@ -69,6 +69,10 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # file_picker's Swift package enables Apple Music even for Files-only uploads.
+  # Use the iOS Podfile's PICKER_AUDIO setting on newer Flutter versions too.
+  config:
+    enable-swift-package-manager: false
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
