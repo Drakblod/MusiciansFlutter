@@ -392,6 +392,8 @@ void main() {
       // The first event opens inline.
       expect(find.text('Event Type'), findsOneWidget);
       expect(find.text('EVENT SETTINGS'), findsNothing);
+      expect(find.text('Event Part Description'), findsNothing);
+      expect(find.text('Invitations are sent when you tap Publish Event.'), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.text('Specify Event Type'), findsNothing);
 
@@ -544,7 +546,7 @@ void main() {
       expect(find.textContaining('Tap Done'), findsNothing);
       expect(find.byIcon(Icons.arrow_downward_rounded), findsOneWidget);
       expect(find.byTooltip('Edit Event'), findsOneWidget);
-      await tapPartAction(tester, find.text('Done'));
+      await tapPartAction(tester, find.text('Add to Schedule'));
       expect(find.byTooltip('Edit Event'), findsNWidgets(2));
       await tapPartAction(tester, find.byTooltip('Edit Event').first);
       expect(tester.widget<TextFormField>(address).controller!.text, 'Torget 1, Solna');
@@ -671,6 +673,42 @@ void main() {
       expect(part.containsKey('locationStatus'), isFalse);
     });
 
+    testWidgets('A single date keeps its own distinct description and saved reminder timeline', (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = MockAppStateForCreate01Test();
+      final now = DateTime.now();
+      final date = now.add(const Duration(days: 6)).toIso8601String().split('T').first;
+      final event = BandEvent.fromJson({
+        'title': 'Single date', 'description': 'Shared plans',
+        'startDateTime': '${date}T19:00:00', 'endDateTime': '${date}T21:00:00',
+        'createdAt': now.millisecondsSinceEpoch,
+        'requireResponse': true, 'rsvpTimeline': BandEvent.stagedRsvpTimeline,
+        'rsvpDeadline': now.add(const Duration(hours: 84)).millisecondsSinceEpoch,
+        'rehearsals': [
+          {'id': 'first', 'date': date, 'startTime': '19:00', 'endTime': '21:00',
+           'description': 'Sound check at 18:00'},
+        ],
+      }, 'older');
+      await tester.pumpWidget(createTestWrapper(
+        appState: state,
+        child: CreateEventPage(bandId: 'band_1', existingEvent: event),
+      ));
+      await pumpUiTransitions(tester);
+      expect(find.textContaining('72 hours · Final reminder'), findsOneWidget);
+      await tapPartAction(tester, find.byTooltip('Edit Event'));
+      final part = find.widgetWithText(TextFormField, 'Event Part Description');
+      expect(tester.widget<TextFormField>(part).controller!.text, 'Sound check at 18:00');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'New plans');
+      await tapPartAction(tester, find.text('Publish Event'));
+      final saved = state.mockFirebase.savedBandEvents.single;
+      expect(saved.description, 'New plans');
+      expect(saved.rehearsals.single.description, 'Sound check at 18:00');
+      expect(saved.rsvpDeadline, event.rsvpDeadline);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Adding a second date preserves the existing part and independent main description', (tester) async {
       tester.view.physicalSize = const Size(430, 920);
       tester.view.devicePixelRatio = 1;
@@ -699,9 +737,11 @@ void main() {
       }
       final main = find.widgetWithText(TextFormField, 'Main Event Description');
       expect(tester.widget<TextFormField>(main).controller!.text, 'First show');
+      expect(find.text('Event Part Description'), findsNothing);
       await tester.enterText(main, 'Both shows');
       await pumpUiTransitions(tester);
       await tap('Add Another Event Part');
+      expect(find.text('Shared by all dates'), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Second show');
       final address = find.widgetWithText(TextFormField, 'Address');
       await tester.enterText(address, 'Kungsgatan 63');
@@ -822,14 +862,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Add to Schedule'), findsOneWidget);
 
       // Enter session details
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio A');
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Warmup rehearsal');
 
       // Collapse the inline editor
-      await tester.tap(find.text('Done'));
+      await tester.tap(find.text('Add to Schedule'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -839,6 +879,7 @@ void main() {
       expect(find.text('Warmup rehearsal'), findsOneWidget);
       expect(find.text('Event Part Description'), findsNothing);
       expect(find.text('1 Event'), findsOneWidget);
+      expect(appState.mockFirebase.savedBandEvents, isEmpty);
 
       // Edit session
       await tester.tap(find.byIcon(Icons.edit_outlined).last);
@@ -859,7 +900,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio C');
       expect(find.text('Open in Google Maps'), findsNothing);
-      await tester.tap(find.text('Done'));
+      await tester.tap(find.text('Add to Schedule'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -948,7 +989,8 @@ void main() {
         '2 hours', '1 hour', '40 minutes', '20 minutes', 'No automatic reminder',
       ]);
       expect(find.text('RSVP Reminder Manual'), findsOneWidget);
-      expect(find.textContaining('First automatic reminder'), findsNothing);
+      expect(find.text('After publication:\n48 hours · First reminder\n'
+          '72 hours · Final reminder\n84 hours · RSVP closes'), findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Additional Notes (Optional)'), findsNothing);
 
       // Custom-hours input is not visible by default
@@ -969,6 +1011,8 @@ void main() {
       await pumpUiTransitions(tester);
 
       await addBandEventScheduleItem(tester, 'Demo Hall');
+      expect(find.textContaining('84 hours · RSVP closes'), findsOneWidget);
+      expect(tester.takeException(), isNull);
       final reminderHelp = find.text('RSVP Reminder Manual');
       await tester.scrollUntilVisible(
         reminderHelp.hitTestable(),
@@ -1022,6 +1066,15 @@ void main() {
       await tester.tap(find.text('Set your own time').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('72 hours · Final reminder'), findsNothing);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Set hours here'), '48');
+      await tester.pump();
+      expect(find.text('RSVP closes 48 hours after publication.'), findsOneWidget);
+      expect(find.textContaining('72 hours · Final reminder'), findsNothing);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Set hours here'), '');
+      await tester.pump();
+      expect(find.text('RSVP closes 48 hours after publication.'), findsNothing);
 
       // 1. Missing custom hours blocks submission
       await tester.tap(find.text('Publish Event'));
@@ -1078,6 +1131,8 @@ void main() {
         await pumpUiTransitions(tester);
         await tester.tap(find.text(label).last);
         await pumpUiTransitions(tester);
+        expect(find.text('RSVP closes $label after publication.'), findsOneWidget);
+        expect(find.textContaining('72 hours · Final reminder'), findsNothing);
         final publish = find.text('Publish Event');
         await tester.ensureVisible(publish);
         await tester.tap(publish);
@@ -1111,6 +1166,8 @@ void main() {
       ));
       await pumpUiTransitions(tester);
       expect(find.textContaining('Keep saved deadline'), findsOneWidget);
+      expect(find.textContaining('RSVP closes on '), findsOneWidget);
+      expect(find.textContaining('72 hours · Final reminder'), findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Updated title');
       final publish = find.text('Publish Event');
       await tester.ensureVisible(publish);
@@ -1230,6 +1287,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
+      expect(find.text('RSVP closes 48 hours after publication.'), findsOneWidget);
+      expect(find.textContaining('72 hours · Final reminder'), findsNothing);
       // Predefined 48h selected, custom input hidden
       expect(find.text('48 hours'), findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Set hours here'), findsNothing);
@@ -1306,6 +1365,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
+      expect(find.text('No automatic RSVP deadline.'), findsOneWidget);
       // Explicit 0 selects No automatic reminder, custom field hidden
       expect(find.text('No automatic reminder'), findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Set hours here'), findsNothing);
@@ -1542,7 +1602,7 @@ void main() {
       await tester.pump();
       expect(find.text('Open in Google Maps'), findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Dress rehearsal');
-      await tester.tap(find.text('Done'));
+      await tester.tap(find.text('Add to Schedule'));
       await pumpUiTransitions(tester);
 
       await tester.ensureVisible(find.text('Payment (optional)'));

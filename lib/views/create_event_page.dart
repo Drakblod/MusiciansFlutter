@@ -907,10 +907,15 @@ class _CreateEventPageState extends State<CreateEventPage> {
                 OutlinedButton.icon(
                   onPressed: _finishPart,
                   icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-                  label: const Text('Done'),
+                  label: const Text('Add to Schedule'),
                 ),
             ],
           ),
+          if (!isEditing && _originalEvent == null)
+            const Text(
+              'Invitations are sent when you tap Publish Event.',
+              style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+            ),
         ],
       ),
     );
@@ -1555,9 +1560,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
       final now = DateTime.now().millisecondsSinceEpoch;
       // The server may have completed the write even if the reply was lost.
       final publishedAt = original == null ? (_newEventPublishStartedAt ??= now) : now;
-      final stagedTimeline = original?.rsvpTimeline == BandEvent.stagedRsvpTimeline ||
-          (original == null && _requireResponse && !_isCustomReminderHours &&
-              _responseWindowMinutes == 48 * 60);
+      final stagedTimeline = _usesStagedRsvp;
       final originalPublishedAt = original?.createdAt ?? 0;
       final responseWindowStart = originalPublishedAt > 0 ? originalPublishedAt : publishedAt;
       final int? rsvpDeadline = switch (_responseWindowMinutes) {
@@ -1769,6 +1772,38 @@ class _CreateEventPageState extends State<CreateEventPage> {
     );
   }
 
+  // The preset starts reminders at 48 hours. A custom 48-hour window
+  // or an older event with a 48-hour deadline does not use this timeline.
+  bool get _usesStagedRsvp =>
+      _originalEvent?.rsvpTimeline == BandEvent.stagedRsvpTimeline ||
+      (_originalEvent == null && _requireResponse && !_isCustomReminderHours &&
+          _responseWindowMinutes == 48 * 60);
+
+  String? get _rsvpSummary {
+    if (!_requireResponse) return 'RSVP is not required for this event.';
+    if (_usesStagedRsvp) {
+      return 'After publication:\n'
+          '48 hours · First reminder\n'
+          '72 hours · Final reminder\n'
+          '84 hours · RSVP closes';
+    }
+    if (_responseWindowMinutes == _keepSavedDeadline) {
+      final deadline = DateTime.fromMillisecondsSinceEpoch(_savedTimestampDeadline!);
+      final formatted = DateFormat('d MMM yyyy, HH:mm').format(deadline);
+      return 'RSVP closes on $formatted.';
+    }
+    if (_isCustomReminderHours) {
+      final hours = int.tryParse(_customReminderController.text.trim());
+      if (hours == null || hours <= 0) return null;
+    }
+    if (_responseWindowMinutes == 0) return 'No automatic RSVP deadline.';
+    final hours = _responseWindowMinutes ~/ 60;
+    final duration = _responseWindowMinutes % 60 == 0
+        ? (hours == 1 ? '1 hour' : '$hours hours')
+        : '$_responseWindowMinutes minutes';
+    return 'RSVP closes $duration after publication.';
+  }
+
   void _showRsvpReminderManual() {
     showDialog<void>(
       context: context,
@@ -1869,9 +1904,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       controller: _descriptionController,
                       style: GoogleFonts.inter(color: Colors.white),
                       maxLines: 3,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Main Event Description',
                         hintText: 'What is this event about?',
+                        helperText: _partCount > 1 ? 'Shared by all dates' : null,
                         alignLabelWithHint: true,
                       ),
                     ),
@@ -2036,7 +2072,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                               style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                                             ),
                                           ],
-                                          if (rehearsal.description.isNotEmpty) ...[
+                                          if (rehearsal.description.isNotEmpty &&
+                                              (_partCount > 1 || !_usesMainDescription(rehearsal))) ...[
                                             const SizedBox(height: 2),
                                             ExpansionTile(
                                               dense: true,
@@ -2176,17 +2213,21 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               },
                               onChanged: (val) {
                                 final parsed = int.tryParse(val.trim());
-                                if (parsed != null && parsed > 0) {
-                                  setState(() {
+                                setState(() {
+                                  if (parsed != null && parsed > 0) {
                                     _responseWindowMinutes = parsed * 60;
-                                  });
-                                }
+                                  }
+                                });
                               },
                             ),
-                            const SizedBox(height: 6),
+                          ],
+                          if (_rsvpSummary case final String summary) ...[
+                            const SizedBox(height: 8),
                             Text(
-                              'Initial response window will be ${_responseWindowMinutes ~/ 60} hours from when event is published.',
-                              style: GoogleFonts.inter(fontSize: 11, color: AppTheme.primaryAccent),
+                              summary,
+                              style: GoogleFonts.inter(
+                                fontSize: 13, height: 1.5, color: AppTheme.textSecondary,
+                              ),
                             ),
                           ],
                           TextButton.icon(

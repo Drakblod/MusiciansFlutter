@@ -579,8 +579,8 @@ void main() {
       );
       await authority.pump(tester);
       await authority.pump(tester);
-      await tester.ensureVisible(find.text('Done'));
-      await tester.tap(find.text('Done'));
+      await tester.ensureVisible(find.text('Add to Schedule'));
+      await tester.tap(find.text('Add to Schedule'));
       await authority.pump(tester);
       await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
