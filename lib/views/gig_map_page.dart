@@ -4481,12 +4481,22 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             Material(
               color: const Color(0xff211d35),
               borderRadius: BorderRadius.circular(14),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                IconButton(icon: const Icon(Icons.chevron_left), tooltip: 'Previous at this location',
-                  onPressed: () => show(-1)),
-                Flexible(child: Text('At this location · ${index + 1} of ${stack.length}')),
-                IconButton(icon: const Icon(Icons.chevron_right), tooltip: 'Next at this location',
-                  onPressed: () => show(1)),
+              child: Stack(children: [
+                // Google Maps is a separate DOM surface on web. Keep clicks
+                // on the pager from also reaching the map's deselect handler.
+                if (kIsWeb)
+                  Positioned.fill(
+                    child: ExcludeSemantics(
+                      child: HtmlElementView.fromTagName(tagName: 'div', isVisible: false),
+                    ),
+                  ),
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  IconButton(icon: const Icon(Icons.chevron_left), tooltip: 'Previous at this location',
+                    onPressed: () => show(-1)),
+                  Flexible(child: Text('At this location · ${index + 1} of ${stack.length}')),
+                  IconButton(icon: const Icon(Icons.chevron_right), tooltip: 'Next at this location',
+                    onPressed: () => show(1)),
+                ]),
               ]),
             ),
           MapPinDetailsCard(

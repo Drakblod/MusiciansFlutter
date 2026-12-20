@@ -472,8 +472,10 @@ void main() {
       service.subRequestController.add([first, shared]);
       await tester.pump();
       expect(map().markers.map((m) => m.position).toSet(), hasLength(1));
+      expect(find.text('At this location · 1 of 2'), findsOneWidget);
       await tester.tap(find.byTooltip('Next at this location'));
       await tester.pump();
+      expect(find.text('At this location · 2 of 2'), findsOneWidget);
       MapPinDetailsCard current() => tester.widget<MapPinDetailsCard>(find.byType(MapPinDetailsCard));
       expect(current().gig.location, shared.location);
       expect(current().groupedGigs!.single.id, shared.id);
@@ -483,6 +485,18 @@ void main() {
       await tester.tap(find.byTooltip('Previous at this location'));
       await tester.pump();
       expect(current().gig.location, first.location);
+      expect(find.text('At this location · 1 of 2'), findsOneWidget);
+
+      // Outside the pager a map tap must still close the selection.
+      map().onTap!(const LatLng(59.34, 18.09));
+      await tester.pump();
+      expect(find.byType(MapPinDetailsCard), findsNothing);
+      expect(find.byTooltip('Next at this location'), findsNothing);
+      map().markers.singleWhere((m) => m.markerId.value.endsWith(first.id!)).onTap!();
+      await tester.pump();
+      expect(current().gig.id, first.id);
+      expect(find.text('At this location · 1 of 2'), findsOneWidget);
+
       service.subRequestController.add([second]);
       await tester.pump();
       expect(map().markers, hasLength(1));
