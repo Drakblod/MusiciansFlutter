@@ -733,8 +733,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
     final timeOrDateStr = isRecipientRsvpOverview || showScheduledDate
         ? formatBandEventRsvpDate(event)
         : formatBandEventDateRange(event);
-    final showEventMetadata =
-        !isRecipientRsvpOverview || event.rehearsals.length <= 1;
+    final showEventMetadata = event.rehearsals.length <= 1;
 
     final sessionType = event.eventType.isNotEmpty ? event.eventType : 'Event';
     final visibleType = sessionType.toLowerCase() == 'event'

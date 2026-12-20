@@ -547,7 +547,7 @@ void main() {
       // Under 03B, 1 slot hides SUBSTITUTE 1
       expect(find.text('SUBSTITUTE 1'), findsNothing);
 
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.textContaining('SUBSTITUTE 1'), findsOneWidget);
@@ -595,7 +595,7 @@ void main() {
       await tester.pumpWidget(createMultiSubsTestApp(mockService: mock, child: const FindSubScreen()));
       await pumpUiTransitions(tester);
 
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       final searchAllButtons = find.text('Search All');
@@ -628,7 +628,7 @@ void main() {
       await tester.pumpWidget(createMultiSubsTestApp(mockService: mock, child: const FindSubScreen(eventId: 'event_1', bandId: 'band_123')));
       await pumpUiTransitions(tester);
 
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       final publishContainer = find.textContaining('PUBLISH SUBSTITUTE REQUESTS');
@@ -706,7 +706,7 @@ void main() {
       await tester.pumpWidget(createMultiSubsTestApp(mockService: mock, child: const FindSubScreen()));
       await pumpUiTransitions(tester);
 
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.textContaining('SUBSTITUTE 1'), findsOneWidget);
@@ -773,8 +773,8 @@ void main() {
       await tester.pumpWidget(createMultiSubsTestApp(mockService: mock, child: const FindSubScreen()));
       await pumpUiTransitions(tester);
 
-      await tester.ensureVisible(find.text('+ Add Substitute'));
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.ensureVisible(find.text('+ Add another Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.textContaining('SUBSTITUTE 2'), findsOneWidget);
@@ -1765,7 +1765,7 @@ void main() {
       // Under 03B, single-slot events omit SUBSTITUTE 1
       expect(find.text('SUBSTITUTE 1'), findsNothing);
       expect(find.text('Role / Instrument'), findsOneWidget);
-      expect(find.text('+ Add Substitute'), findsOneWidget);
+      expect(find.text('+ Add another Substitute'), findsOneWidget);
       expect(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'), findsOneWidget);
     });
 
@@ -1789,7 +1789,7 @@ void main() {
 
       // Substitute slot UI elements must not be present
       expect(find.text('SUBSTITUTE 1'), findsNothing);
-      expect(find.text('+ Add Substitute'), findsNothing);
+      expect(find.text('+ Add another Substitute'), findsNothing);
       expect(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'), findsNothing);
 
       // New Band Member UI elements must be present
@@ -1944,7 +1944,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       // Add second slot in Substitute mode
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
       expect(find.textContaining('SUBSTITUTE 2'), findsOneWidget);
 

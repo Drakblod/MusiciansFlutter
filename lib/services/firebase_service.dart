@@ -1238,6 +1238,23 @@ class FirebaseService {
       requestGroupId: groupId, requests: requests);
   }
 
+  // Display only. The draft must never persist provider coordinates.
+  Future<({double latitude, double longitude})?> previewRequestAddress(
+    String bandId, String address,
+  ) async {
+    final uid = currentUserId;
+    if (uid == null) return null;
+    final result = await FirebaseFunctions.instanceFor(region: 'europe-west1')
+        .httpsCallable('resolveMapAddress')
+        .call({'source': 'request_draft', 'bandId': bandId, 'address': address})
+        .timeout(const Duration(seconds: 6));
+    final data = result.data;
+    if (uid != currentUserId || data is! Map) return null;
+    final lat = data['latitude'], lng = data['longitude'];
+    if (lat is! num || lng is! num) return null;
+    return (latitude: lat.toDouble(), longitude: lng.toDouble());
+  }
+
   Future<List<String>> publishSubRequestGroupAsync({
     required String? bandId,
     required String requestGroupId,

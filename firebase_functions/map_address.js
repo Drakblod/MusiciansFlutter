@@ -2,23 +2,30 @@
 
 const { HttpsError } = require('firebase-functions/v2/https');
 const gate = require('./city_verification');
+const { requireManager } = require('./membership_authority');
+const { knownCentroid } = require('./sub_request_publication_location');
 const bucket = 'mapAddressRateState';
 const norm = v => String(v ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 // Keep the event editor's accepted spellings for the lookup only. The feed
 // and its access check continue to use the original address verbatim.
 const locality = v => {
-  const name = norm(v).split(',')[0].replace(/^\d{3}\s?\d{2}\s+/, '');
+  const name = norm(v).split(',')[0].trim().replace(/^\d{3}\s?\d{2}\s+/, '');
   if (['stockholmstad','stockholm stad','stockholms stad'].includes(name)) return 'stockholm';
   if (['lidingo','lidingo stad','lidingö stad'].includes(name)) return 'lidingö';
   return name;
 };
 
-// Use only a numbered street and a matching locality from the visible row.
+// Use only a numbered street and a matching locality from a visible row or authorized draft.
 // Never send venue names, user IDs, audience information or other event data.
 function addressOf(row) {
   const raw = row.location;
   if (typeof raw !== 'string' || raw.length > 200 || /[\r\n@:/]/.test(raw)) return null;
-  const [line, town, country, ...rest] = raw.split(',').map(norm);
+  const parts = raw.split(',').map(norm);
+  // Postal code may be a separate field in a pasted Swedish address.
+  if (/^\d{3}\s?\d{2}$/.test(parts[1]) && parts[2]) {
+    parts.splice(1, 2, parts[1] + ' ' + parts[2]);
+  }
+  const [line, town, country, ...rest] = parts;
   const match = /^([\p{L}\p{M} .'-]+)\s+(\d{1,5}\s?\p{L}?)(?:\s+(.+))?$/u.exec(line);
   if (!match || rest.length || (town && match[3])) return null;
   const city = locality(town || match[3] || row.city);
@@ -27,7 +34,7 @@ function addressOf(row) {
   const street = norm(match[1]), number = match[2].replace(' ', '');
   const postalCode = town?.match(/^\d{3}\s?\d{2}\s+/)?.[0] || '';
   const query = [street + ' ' + number, postalCode + city, country].filter(Boolean).join(', ');
-  return {street, number, city, query};
+  return {street, number, city, country, query};
 }
 
 function matchPoint(payload, address, row) {
@@ -35,7 +42,9 @@ function matchPoint(payload, address, row) {
   const item = payload.results[0];
   if (item.partial_match || item.geometry?.location_type !== 'ROOFTOP') return null;
   const has = (types, value) => item.address_components?.some(c =>
-    types.some(type => c.types.includes(type)) && norm(c.long_name) === value);
+    types.some(type => c.types.includes(type)) &&
+    (types.includes('street_number') ? norm(c.long_name).replace(/^(\d+) (\p{L})$/u, '$1$2')
+      : norm(c.long_name)) === value);
   if (!has(['route'], address.street) ||
       !has(['street_number'], address.number) ||
       !has(['locality','postal_town'], address.city)) return null;
@@ -59,10 +68,24 @@ async function visibleRow(db, uid, id, source) {
   return null;
 }
 
-async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch) {
+async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch, knownCity = () => null) {
   if (!request.auth) throw new HttpsError('unauthenticated','Sign in first.');
   const uid = request.auth.uid;
   const {id, source, address, city} = request.data || {};
+  // A new draft has no feed row. Allow a manager to preview only an
+  // explicit, numbered street in a supported town on Set Map Pin.
+  if (source === 'request_draft') {
+    const {bandId} = request.data;
+    if (Object.keys(request.data).some(k => !['source','bandId','address'].includes(k))) {
+      throw new HttpsError('invalid-argument', 'Invalid draft preview.');
+    }
+    await requireManager(db, bandId, uid);
+    const target = addressOf({location:address});
+    if (!target || !/^[\p{L}\p{M} .,'0-9-]+$/u.test(address)) return null;
+    const centre = knownCentroid(target.city, target.country, knownCity);
+    if (!centre) return null;
+    return locate(db, uid, key, lookup, target, centre);
+  }
   if (!['request','public_calendar','private_band'].includes(source) ||
       typeof id !== 'string' || !id || id.length > 350 || /[.#$/\[\]\x00-\x1f\x7f]/.test(id) ||
       typeof address !== 'string' || typeof city !== 'string') {
@@ -88,6 +111,10 @@ async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch) 
     target = addressOf(row);
   }
   if (!target) return null;
+  return locate(db, uid, key, lookup, target, row);
+}
+
+async function locate(db, uid, key, lookup, target, row) {
   const lease = await gate.reserveRate(db, uid, Date.now(), bucket);
   try {
     const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');

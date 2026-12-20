@@ -90,6 +90,7 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
   BuildContext context,
   String address, {
   CanonicalLocation? initialPin,
+  Future<({double latitude, double longitude})?>? preview,
 }) {
   final city = LocationService.resolveEventCity(address) ??
       LocationService.resolveKnownCity(LocationService.extractCityLabel(address));
@@ -122,20 +123,44 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(address),
-              const Text('Tap the venue on the map to place the pin.'),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: 420,
-                height: 260,
-                child: GoogleMap(
-                  initialCameraPosition: camera,
-                  myLocationButtonEnabled: false,
-                  onTap: (value) => update(() => point = value),
-                  markers: {
-                    if (point case final LatLng selected)
-                      Marker(markerId: const MarkerId('request_pin'), position: selected),
-                  },
-                ),
+              FutureBuilder(
+                future: preview,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const LinearProgressIndicator();
+                  }
+                  final match = snapshot.data;
+                  final suggested = match == null ||
+                          !LocationService.isValidCoordinate(match.latitude, match.longitude)
+                      ? null : LatLng(match.latitude, match.longitude);
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (preview != null && point == null)
+                        Text(suggested == null
+                            ? 'Exact address unavailable. Place the pin manually.'
+                            : 'Address preview. Tap the map to set a manual pin.'),
+                      if (preview == null || point != null)
+                        const Text('Tap the venue on the map to place the pin.'),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: 420,
+                        height: 260,
+                        child: GoogleMap(
+                          initialCameraPosition: suggested == null
+                              ? camera : CameraPosition(target: suggested, zoom: 17),
+                          myLocationButtonEnabled: false,
+                          onTap: (value) => update(() => point = value),
+                          markers: {
+                            if ((point ?? suggested) case final LatLng selected)
+                              Marker(markerId: const MarkerId('request_pin'), position: selected),
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
           ),

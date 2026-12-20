@@ -464,8 +464,8 @@ void main() {
 
       expect(find.text('SUBSTITUTE 1'), findsNothing);
 
-      // Tap + Add Substitute
-      await tester.tap(find.text('+ Add Substitute'));
+      // Tap + Add another Substitute
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.text('SUBSTITUTE 1'), findsOneWidget);
@@ -481,7 +481,7 @@ void main() {
       await tester.pumpWidget(createWidgetUnderTest(eventId: null));
       await pumpUiTransitions(tester);
 
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.text('SUBSTITUTE 1'), findsOneWidget);
@@ -511,8 +511,8 @@ void main() {
       // Initially Event 1 has 1 slot and Event 2 has 1 slot -> neither shows SUBSTITUTE 1
       expect(find.textContaining('SUBSTITUTE 1 - "'), findsNothing);
 
-      // Tap + Add Substitute for Event 1
-      await tester.tap(find.text('+ Add Substitute').first);
+      // Tap + Add another Substitute for Event 1
+      await tester.tap(find.text('+ Add another Substitute').first);
       await pumpUiTransitions(tester);
 
       // Now Event 1 has 2 slots (shows SUBSTITUTE 1 & SUBSTITUTE 2)
@@ -734,7 +734,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       // Add second slot
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       final favButtons = find.widgetWithText(InkWell, 'Favorites List');
@@ -1175,7 +1175,7 @@ void main() {
       expect(find.text('[Draft]'), findsNothing);
 
       // B: 2 unpublished slots
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.text('Draft'), findsNothing);
@@ -1581,7 +1581,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       // Add second slot
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.text('SUBSTITUTE 1'), findsOneWidget);

@@ -51,7 +51,7 @@ exports.resolveMapAddress = onCall({
   serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
   ingressSettings: 'ALLOW_ALL',
 }, request => require('./map_address').resolveMapAddress(
-  request, admin.database(), () => cityPlacesKey.value(), isNewMemberRequest,
+  request, admin.database(), () => cityPlacesKey.value(), isNewMemberRequest, fetch, resolveKnownCityCentroid,
 ));
 exports.startCatalogueCitySession = onCall({region:'europe-west1',secrets:[cityPlacesKey]},request=>{
   if(!request.auth)throw new HttpsError('unauthenticated','Sign in first.');

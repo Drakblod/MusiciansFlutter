@@ -836,6 +836,11 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
             ),
             const SizedBox(height: 5),
 
+            if (showRequest && slot.isNewMember && details.postedDateDisplay != null) ...[
+              Text(details.postedDateDisplay!, style: GoogleFonts.inter(
+                  fontSize: 11.5, color: Colors.white60)),
+              const SizedBox(height: 4),
+            ],
             if ((isEventProjection || showRequest) &&
                 eventName.isNotEmpty && eventName != details.bandName &&
                 eventName != displayType) ...[
@@ -858,7 +863,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                 if (paid.isNotEmpty && paid.length == paymentSlots.length)
                   Text('Paid', style: GoogleFonts.inter(fontSize: 13,
                       color: AppTheme.success, fontWeight: FontWeight.bold)),
-                if (details.postedDateDisplay != null && (!showRequest || displayType.isNotEmpty))
+                if (details.postedDateDisplay != null && (!showRequest || (!slot.isNewMember && displayType.isNotEmpty)))
                   Text(details.postedDateDisplay!, style: GoogleFonts.inter(
                       fontSize: 11.5, color: Colors.white60)),
               ],
@@ -872,7 +877,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                 children: [
                   Text(requestLabel, style: GoogleFonts.inter(fontSize: 13,
                       color: details.typeColor, fontWeight: FontWeight.bold)),
-                  if (displayType.isEmpty && details.postedDateDisplay != null)
+                  if (!slot.isNewMember && displayType.isEmpty && details.postedDateDisplay != null)
                     Text(details.postedDateDisplay!, style: GoogleFonts.inter(
                       fontSize: 11.5, color: Colors.white60)),
                   if (!isCreatorOrBandAdmin && openEligibleSlots.length > 1)

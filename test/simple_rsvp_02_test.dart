@@ -281,6 +281,7 @@ void main() {
           EventRehearsal(
             id: 'sched_loadin',
             title: 'Load-in & Line Check',
+            description: 'Use the rear door.',
             type: 'Prep',
             date: futureDateStr,
             startTime: '14:00',
@@ -319,6 +320,18 @@ void main() {
       // The named schedule item is the heading in Event Details.
       expect(find.text('EVENT 1'), findsNothing);
       expect(find.text('EVENT 1 · Load-in & Line Check'), findsOneWidget);
+
+      final results = find.byType(EventResultsPage);
+      final description = find.descendant(of: results, matching: find.text('Use the rear door.'));
+      final toggle = find.descendant(of: results, matching: find.text('Description / Details'));
+      expect(description, findsNothing);
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await pumpUiTransitions(tester);
+      expect(description, findsOneWidget);
+      await tester.tap(toggle);
+      await pumpUiTransitions(tester);
+      expect(description, findsNothing);
 
       // This fixture has manager access. Its own RSVP is opt-in in Event Details.
       expect(find.text('RSVP RESULTS'), findsOneWidget);

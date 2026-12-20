@@ -1113,7 +1113,7 @@ void main() {
 
       final popupBtnCreator = find.byIcon(Icons.more_vert);
       expect(popupBtnCreator, findsOneWidget);
-      expect(find.text('Concert'), findsOneWidget);
+      expect(find.text('Concert'), findsNothing);
       expect(find.text('Arena'), findsOneWidget);
       expect(find.text('Multi-part event'), findsOneWidget);
       await tester.tap(popupBtnCreator);

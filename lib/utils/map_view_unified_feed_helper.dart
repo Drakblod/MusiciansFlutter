@@ -471,7 +471,8 @@ void _separateRecruitmentPins(List<UnifiedMapMarkerItem> markers, double zoom) {
     final centre = entry.key;
     // At regional zoom keep the group close to its actual town.
     final degreesPerPixel = 360 / (256 * math.pow(2, math.max(10, zoom)));
-    final radius = 26 * degreesPerPixel / math.sin(math.pi / ids.length);
+    // Keep adjacent pin centres 44 logical pixels apart at street zoom.
+    final radius = 22 * degreesPerPixel / math.sin(math.pi / ids.length);
     final latitudeScale = math.cos(centre.latitude * math.pi / 180);
     for (var j = 0; j < ids.length; j++) {
       final marker = markers[ids[j]];

@@ -510,7 +510,7 @@ void main() {
       expect(find.textContaining('EVENT 1 - '), findsWidgets);
       expect(find.textContaining('EVENT 2 - '), findsWidgets);
       expect(find.textContaining('·'), findsNothing);
-      expect(find.text('+ Add Substitute'), findsNWidgets(2));
+      expect(find.text('+ Add another Substitute'), findsNWidgets(2));
     });
 
     testWidgets('15. Slot numbering restarts per event occurrence (single slot hides number)', (tester) async {
@@ -550,7 +550,7 @@ void main() {
       );
       await pumpUiTransitions(tester);
 
-      await tester.tap(find.text('+ Add Substitute').first);
+      await tester.tap(find.text('+ Add another Substitute').first);
       await pumpUiTransitions(tester);
 
       // Event 1 now has 2 slots (shows SUBSTITUTE 1 and SUBSTITUTE 2 with event name), Event 2 still has 1 slot (no header)

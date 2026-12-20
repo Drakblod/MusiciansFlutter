@@ -29,6 +29,16 @@ const _mapPinHeading = 'Map View Pin Location';
 const _addressMapHelp = MapPinLocationInfo.addressHelp;
 
 class _MockFindMusicianService extends Fake implements FirebaseService {
+  final previewAddresses = <String>[];
+  @override
+  Future<({double latitude, double longitude})?> previewRequestAddress(
+      String bandId, String address) async {
+    previewAddresses.add(address);
+    return address == 'Agavägen 29, Lidingö'
+        ? (latitude: 59.35, longitude: 18.15)
+        : null;
+  }
+
   final Map<String, BandEvent> events = {};
   final Map<String, List<BandEvent>> bandEvents = {};
   final Map<String, List<SubRequest>> eventSubRequests = {};
@@ -904,14 +914,23 @@ void main() {
       await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type'));
       await tap(find.text('Concert').last);
       final address = find.widgetWithText(TextFormField, 'Address');
-      await tester.enterText(address, 'Askrikevägen 2A, Lidingö');
+      await tester.enterText(address, 'Agavägen 29, Lidingö');
       await tester.pump();
       expect(find.text('Set Map Pin'), findsNothing);
       await tap(find.byType(RequestMapVisibilityField));
       expect(find.byType(GoogleMap), findsNothing);
       Future<void> choose(LatLng position) async {
         await tap(find.text('Set Map Pin'));
-        tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(position);
+        final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
+        if (appState.mockService.previewAddresses.length == 1) {
+          expect(map.initialCameraPosition.target, const LatLng(59.35, 18.15));
+          expect(map.markers.single.position, const LatLng(59.35, 18.15));
+        } else {
+          expect(map.markers, isEmpty);
+          expect(find.textContaining('Exact address unavailable'), findsOneWidget);
+        }
+        expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Use this pin')).onPressed, isNull);
+        map.onTap!(position);
         await tester.pump();
         await tap(find.text('Use this pin'));
         expect(find.text('Change Map Pin'), findsOneWidget);
@@ -922,6 +941,7 @@ void main() {
       expect(find.text('Change Map Pin'), findsNothing);
       await choose(const LatLng(59.333, 18.056));
       await tap(find.textContaining('PUBLISH SUBSTITUTE REQUESTS'));
+      expect(appState.mockService.previewAddresses, ['Agavägen 29, Lidingö', 'Kungsgatan 63, Stockholm']);
       final saved = appState.mockService.savedBatchRequests.single;
       expect(saved.location, 'Kungsgatan 63, Stockholm');
       expect(saved.latitude, 59.333);
@@ -967,6 +987,7 @@ void main() {
       expect(stored.isLive, isTrue);
       expect(stored.hasValidCoordinates, isFalse);
       expect(stored.extraFields['resolveMapLocationOnPublish'], isTrue);
+      expect(appState.mockService.previewAddresses, isEmpty);
     });
 
     testWidgets('Each substitute position has its own switch beside the address at 320 px', (tester) async {
@@ -982,7 +1003,7 @@ void main() {
       await tester.ensureVisible(address);
       await tester.enterText(address, 'Torggatan 14, Ljusdal');
       await tester.pump();
-      final add = find.text('+ Add Substitute');
+      final add = find.text('+ Add another Substitute');
       await tester.ensureVisible(add);
       await tester.tap(add);
       await tester.pump();

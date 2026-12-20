@@ -227,7 +227,7 @@ void main() {
       expect(addFavsTop, greaterThan(lastFavBottom));
     });
 
-    testWidgets('9. "+ Add Substitute" button label is exactly "+ Add Substitute" with no duplicate plus icon', (tester) async {
+    testWidgets('9. "+ Add another Substitute" button label is exactly "+ Add another Substitute" with no duplicate plus icon', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -235,8 +235,8 @@ void main() {
       await tester.pumpWidget(createWidgetUnderTest());
       await pumpUiTransitions(tester);
 
-      // Button is present with text '+ Add Substitute'
-      final addSubFinder = find.widgetWithText(OutlinedButton, '+ Add Substitute');
+      // Button is present with text '+ Add another Substitute'
+      final addSubFinder = find.widgetWithText(OutlinedButton, '+ Add another Substitute');
       expect(addSubFinder, findsOneWidget);
 
       // Verify no other button with ADD ANOTHER SUBSTITUTE or ADD SUBSTITUTE exists
@@ -257,7 +257,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       // Add second slot
-      await tester.tap(find.widgetWithText(OutlinedButton, '+ Add Substitute'));
+      await tester.tap(find.widgetWithText(OutlinedButton, '+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.text('Remove Substitute'), findsNWidgets(2));
@@ -437,7 +437,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       // Add another substitute
-      final addSubBtn = find.widgetWithText(OutlinedButton, '+ Add Substitute');
+      final addSubBtn = find.widgetWithText(OutlinedButton, '+ Add another Substitute');
       await tester.ensureVisible(addSubBtn);
       await tester.tap(addSubBtn);
       await pumpUiTransitions(tester);

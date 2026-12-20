@@ -287,11 +287,19 @@ void main() {
         requestType: 'New Member',
         role: 'New Member',
         voicePart: 'Bass Guitar',
-      );
+      ).copyWith(createdAt: DateTime.now().millisecondsSinceEpoch);
 
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(_wrapCard(gig: gig, appState: appState));
       await tester.pumpAndSettle();
 
+      final posted = find.textContaining('Posted:');
+      expect(posted, findsOneWidget);
+      expect(tester.getBottomLeft(posted).dy, lessThan(tester.getTopLeft(find.text('New Member')).dy));
+      expect(tester.getCenter(find.text('New Member')).dy,
+          closeTo(tester.getCenter(find.text('Bass Guitar')).dy, 1));
       expect(find.byKey(const ValueKey('map_pin_apply_button')), findsOneWidget);
       expect(find.text('Apply to join'), findsOneWidget);
     });

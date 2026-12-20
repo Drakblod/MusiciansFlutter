@@ -838,19 +838,23 @@ class _EventResultsPageState extends State<EventResultsPage> {
                       style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],
-                  if (!widget.embedded && !event.isLocked && item.description.trim().isNotEmpty) ...[
+                  if (hasSchedule && (widget.embedded || !event.isLocked) && item.description.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    Text(
-                      'Description / Details',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                    Text(
-                      item.description,
-                      style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
+                    ExpansionTile(
+                      key: ValueKey((event.id, responseKey, 'description')),
+                      initiallyExpanded: !widget.embedded,
+                      tilePadding: EdgeInsets.zero,
+                      dense: true,
+                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                      expandedAlignment: Alignment.centerLeft,
+                      title: Text('Description / Details', style: GoogleFonts.inter(
+                        fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white,
+                      )),
+                      children: [
+                        Text(item.description.trim(), style: GoogleFonts.inter(
+                          fontSize: 13, color: Colors.white70,
+                        )),
+                      ],
                     ),
                   ],
                   const SizedBox(height: 10),

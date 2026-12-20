@@ -690,11 +690,11 @@ void main() {
       final mock = Mock01bFirebaseService();
       await pumpTestApp(tester, mockService: mock, child: const FindSubScreen());
 
-      expect(find.text('+ Add Substitute'), findsOneWidget);
+      expect(find.text('+ Add another Substitute'), findsOneWidget);
       expect(find.text('SUBSTITUTE 1'), findsNothing);
 
       // Add second slot
-      await tester.tap(find.text('+ Add Substitute'));
+      await tester.tap(find.text('+ Add another Substitute'));
       await pumpUiTransitions(tester);
 
       expect(find.text('SUBSTITUTE 1'), findsOneWidget);

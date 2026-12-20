@@ -127,4 +127,4 @@ function resolvePublicationLocation(slot, existing, event, knownCity) {
   };
 }
 
-module.exports = { resolvePublicationLocation };
+module.exports = { resolvePublicationLocation, knownCentroid };

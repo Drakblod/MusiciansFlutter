@@ -23,6 +23,43 @@ describe('Map View address display', () => {
       remove:async()=>{},
     })};
   }
+  it('previews a manager draft and resolves the same official band address on the published pin', async () => {
+    const place = 'Agavägen 29, Lidingö';
+    const draft = {auth:request.auth, data:{source:'request_draft', bandId:'north', address:place}};
+    const db = dbFor({
+      'Bands/north/Members_band/alice':{Role:'Leader',Status:'active'},
+      'Bands/north/Address':place,
+      'userSubRequestFeed/alice/slot':{...row,location:'Lidingö',bandId:'north',
+        requestType:'New Member',useBandMapAddress:true,mapAddressResolved:false},
+    });
+    let calls = 0;
+    const resolve = req => resolveMapAddress(req, db, ()=>'synthetic',
+      r=>r.requestType==='New Member', async url=>{
+        calls++;
+        assert.equal(url.searchParams.get('address'), 'agavägen 29, lidingö');
+        return {ok:true,json:async()=>({status:'OK',results:[{...result,address_components:[
+          {types:['route'],long_name:'Agavägen'}, {types:['street_number'],long_name:'29'},
+          {types:['postal_town'],long_name:'Lidingö'},
+        ]}]})};
+      });
+    const expected = {latitude:59.36,longitude:18.14};
+    assert.deepEqual(await resolve(draft),expected);
+    assert.deepEqual(await resolve({...request,data:{...data,address:'Lidingö'}}),expected);
+    await assert.rejects(resolve({...draft,auth:{uid:'bob'}}),{code:'permission-denied'});
+    await assert.rejects(resolve({...draft,data:{...draft.data,uid:'alice'}}),{code:'invalid-argument'});
+    for (const address of ['Agavägen 29', 'Agavägen, Lidingö','Agavägen 29, Lidingö, France']) {
+      assert.equal(await resolve({...draft,data:{...draft.data,address}}),null);
+    }
+    assert.equal(calls,2);
+  });
+  it('accepts a separate postal code and spaced house suffix but rejects another number', () => {
+    const target = addressOf({location:'Askrikevägen 2A, 181 28, Lidingö, Sweden'});
+    const components = result.address_components.map(c=>c.types[0]==='street_number'
+      ? {...c,long_name:'2 A'} : c);
+    assert.deepEqual(matchPoint({...payload,results:[{...result,address_components:components}]},target,row),
+      {latitude:59.36,longitude:18.14});
+    assert.equal(matchPoint(payload,target,row),null);
+  });
   it('resolves a visible recruitment pin only through the owning band and confirmed city', async () => {
     const member = {...row, location:row.city, requestType:'New Member', bandId:'north',
       mapAddressResolved:false, useBandMapAddress:true};

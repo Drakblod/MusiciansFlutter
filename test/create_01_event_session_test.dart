@@ -371,7 +371,7 @@ void main() {
       expect(find.text('”'), findsNothing);
     });
 
-    testWidgets('8, 9, 10. Create Event has removed Event Type dropdown and Multiple Events toggle, with hint e.g. Club gig – Summer Tour', (WidgetTester tester) async {
+    testWidgets('8, 9, 10. Create Event has removed Event Type dropdown and Multiple Events toggle, with hint Single or Multiple Event(s) Main Name', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -386,8 +386,8 @@ void main() {
 
       // Label Main Event Name is present
       expect(find.widgetWithText(TextFormField, 'Main Event Name'), findsOneWidget);
-      // Hint text is e.g. Club gig – Summer Tour
-      expect(find.text('e.g. Club gig – Summer Tour'), findsOneWidget);
+      // Hint text is Single or Multiple Event(s) Main Name
+      expect(find.text('Single or Multiple Event(s) Main Name'), findsOneWidget);
 
       // The first event opens inline.
       expect(find.text('Event Type'), findsOneWidget);
@@ -429,7 +429,7 @@ void main() {
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Two nights');
       final venue = find.widgetWithText(TextFormField, 'Venue (optional)');
       await tester.enterText(venue, 'Hall A');
-      final address = find.widgetWithText(TextFormField, 'Address');
+      final address = find.widgetWithText(TextFormField, 'Address (optional)');
       await tester.enterText(address, 'Askrikevägen 2, Lidingö');
       await pumpUiTransitions(tester);
       expect(tester.getTopLeft(find.text('Create Event Chat')).dy,
@@ -478,7 +478,7 @@ void main() {
         child: const CreateEventPage(bandId: 'band_1'),
       ));
       await pumpUiTransitions(tester);
-      final address = find.widgetWithText(TextFormField, 'Address');
+      final address = find.widgetWithText(TextFormField, 'Address (optional)');
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Two shows');
       await tester.enterText(address, 'Torget 1, Solna');
       await pumpUiTransitions(tester);
@@ -509,12 +509,17 @@ void main() {
 
     testWidgets('Edit and cancel an earlier part without losing the open draft at 360 px', (tester) async {
       final state = await startSecondPart(tester);
-      final address = find.widgetWithText(TextFormField, 'Address');
+      final address = find.widgetWithText(TextFormField, 'Address (optional)');
       final description = find.widgetWithText(TextFormField, 'Event Part Description');
       expect(tester.getBottomLeft(description).dy,
           lessThan(tester.getTopLeft(find.byIcon(Icons.calendar_today_outlined).last).dy));
       final tile = find.widgetWithText(ExpansionTile, 'Payment (optional)');
-      expect(tester.getSize(tile).height, inInclusiveRange(48, 60));
+      expect(tile, findsNothing);
+      for (final label in ['EVENT SETTINGS', 'RSVP Deadlines', 'Create Event Chat']) {
+        expect(find.text(label), findsNothing);
+      }
+      expect(find.text('EVENT 1'), findsOneWidget);
+      expect(find.text('EVENT 2'), findsOneWidget);
       await tester.enterText(description, 'Evening set');
       await tester.enterText(address, 'Kungsgatan 63, Stockholm');
       await pumpUiTransitions(tester);
@@ -530,6 +535,11 @@ void main() {
       await tester.enterText(description, 'Discard this change');
       await tapPartAction(tester, find.text('Cancel'));
       expect(tester.widget<TextFormField>(description).controller!.text, 'Evening set');
+      await tapPartAction(tester, find.text('Add to Schedule'));
+      expect(find.text('EVENT SETTINGS'), findsOneWidget);
+      expect(tester.getSize(tile).height, inInclusiveRange(48, 60));
+      expect(tester.widget<Text>(find.text('Payment (optional)')).style!.fontSize,
+          tester.widget<Text>(find.text('RSVP Deadlines')).style!.fontSize);
       await tapPartAction(tester, find.text('Publish Event'));
       final parts = state.mockFirebase.savedBandEvents.single.rehearsals;
       expect(parts.map((part) => part.description), ['Opening set', 'Evening set']);
@@ -540,7 +550,7 @@ void main() {
 
     testWidgets('Two automatic pins survive editing the first part before publication', (tester) async {
       final state = await startSecondPart(tester);
-      final address = find.widgetWithText(TextFormField, 'Address');
+      final address = find.widgetWithText(TextFormField, 'Address (optional)');
       await tester.enterText(address, 'Kungsgatan 63, Stockholm');
       await pumpUiTransitions(tester);
       expect(find.textContaining('Tap Done'), findsNothing);
@@ -585,7 +595,7 @@ void main() {
         await tester.tap(target);
         await pumpUiTransitions(tester);
       }
-      final address = find.widgetWithText(TextFormField, 'Address');
+      final address = find.widgetWithText(TextFormField, 'Address (optional)');
       GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
       const first = LatLng(59.36, 18.14);
       const second = LatLng(59.334, 18.056);
@@ -743,7 +753,7 @@ void main() {
       await tap('Add Another Event Part');
       expect(find.text('Shared by all dates'), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Second show');
-      final address = find.widgetWithText(TextFormField, 'Address');
+      final address = find.widgetWithText(TextFormField, 'Address (optional)');
       await tester.enterText(address, 'Kungsgatan 63');
       await tester.pump();
       expect(find.textContaining('Enter the full city name'), findsOneWidget);
@@ -874,7 +884,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Session card is visible
-      expect(find.text('EVENT 1'), findsOneWidget);
+      expect(find.text('EVENT 1'), findsNothing);
+      expect(find.text('EVENT'), findsOneWidget);
       expect(find.text('@ Studio A'), findsOneWidget);
       expect(find.text('Warmup rehearsal'), findsOneWidget);
       expect(find.text('Event Part Description'), findsNothing);
@@ -1047,6 +1058,38 @@ void main() {
       await tester.tap(option.last);
       await pumpUiTransitions(tester);
     }
+
+    testWidgets('Hiding event settings while adding a part preserves payment and custom RSVP', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = MockAppStateForCreate01Test();
+      await tester.pumpWidget(createTestWrapper(
+        appState: state,
+        child: const CreateEventPage(bandId: 'band_1'),
+      ));
+      await pumpUiTransitions(tester);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Two shows');
+      await addBandEventScheduleItem(tester, 'Studio A');
+      await tapPartAction(tester, find.text('Payment (optional)'));
+      await tester.enterText(find.widgetWithText(TextField, 'Amount (SEK)'), '1250');
+      await selectWindow(tester, find.text('Set your own time'));
+      final hours = find.widgetWithText(TextFormField, 'Set hours here');
+      await tester.enterText(hours, '36');
+      await tapPartAction(tester, find.text('Add Another Event Part'));
+      expect(find.text('EVENT SETTINGS'), findsNothing);
+      expect(hours, findsNothing);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio B');
+      await tapPartAction(tester, find.text('Add to Schedule'));
+      expect(tester.widget<TextFormField>(hours).controller!.text, '36');
+      await tapPartAction(tester, find.text('Publish Event'));
+      final saved = state.mockFirebase.savedBandEvents.single;
+      expect(saved.rehearsals, hasLength(2));
+      expect(saved.rehearsals.last.venue, 'Studio B');
+      expect(saved.payment?.amount, 1250);
+      expect(saved.reminderIntervalHours, 36);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('Returning to custom RSVP hours shows the deadline that is published', (tester) async {
       tester.view.physicalSize = const Size(430, 920);
@@ -1635,11 +1678,11 @@ void main() {
       // Add Session 1
       const address = 'Askrikevägen 2, Lidingö';
       final venueField = find.widgetWithText(TextFormField, 'Venue (optional)');
-      final addressField = find.widgetWithText(TextFormField, 'Address');
+      final addressField = find.widgetWithText(TextFormField, 'Address (optional)');
       expect(tester.getTopLeft(venueField).dy, lessThan(tester.getTopLeft(addressField).dy));
       expect(find.text('Name of Venue'), findsOneWidget);
-      expect(find.text('e.g. Strandvägen 12, Stockholm'), findsOneWidget);
-      expect(find.text('Street No. Required'), findsNothing);
+      expect(find.text('Street No. Required'), findsOneWidget);
+      expect(find.text('Single or Multiple Event(s) Description'), findsOneWidget);
       await tester.enterText(venueField, 'Studio A');
       await tester.enterText(addressField, address);
       await tester.pump();
@@ -1761,13 +1804,14 @@ void main() {
       await tester.enterText(find.widgetWithText(TextField, 'Amount (SEK)'), '2500');
       await tester.enterText(find.widgetWithText(TextField, 'Payment Details (optional)'), '');
       expect(find.text('Madison Square Garden'), findsNothing);
-      expect(find.text('EVENT 1'), findsOneWidget);
+      expect(find.text('EVENT 1'), findsNothing);
+      expect(find.text('EVENT'), findsOneWidget);
       expect(find.text('@ Sound Stage 1'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.edit_outlined));
       await pumpUiTransitions(tester);
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Address'), ' Sound Stage 1 ',
+        find.widgetWithText(TextFormField, 'Address (optional)'), ' Sound Stage 1 ',
       );
       await tester.tap(find.text('Save Changes'));
       await pumpUiTransitions(tester);

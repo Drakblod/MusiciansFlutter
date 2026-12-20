@@ -781,6 +781,7 @@ void main() {
           EventRehearsal(
             id: 'later',
             title: 'Evening performance',
+            description: 'Bring the evening scores.',
             date: day,
             startTime: '19:00',
             endTime: '21:00',
@@ -789,6 +790,7 @@ void main() {
           EventRehearsal(
             id: 'earlier',
             title: 'Afternoon performance',
+            description: 'Use the stage entrance.',
             date: day,
             startTime: '15:30',
             endTime: '17:00',
@@ -854,6 +856,7 @@ void main() {
       await _dismissReminder(tester);
     }
     await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
+    expect(find.text('Concert'), findsNothing);
     await _tapBandRoom(tester, find.text('RSVPs'));
     expect(find.byType(EventResultsPage), findsOneWidget);
     final earlierResult = find.byKey(const ValueKey('earlier'));
@@ -863,6 +866,11 @@ void main() {
     expect(find.descendant(of: earlierResult, matching: find.text('NO (0)')), findsOneWidget);
     expect(find.descendant(of: laterResult, matching: find.text('YES (0)')), findsOneWidget);
     expect(find.descendant(of: laterResult, matching: find.text('NO (1)')), findsOneWidget);
+    await _tapBandRoom(tester, find.descendant(of: earlierResult, matching: find.text('Description / Details')));
+    expect(find.text('Use the stage entrance.'), findsNothing);
+    expect(find.text('Bring the evening scores.'), findsOneWidget);
+    await _tapBandRoom(tester, find.descendant(of: laterResult, matching: find.text('Description / Details')));
+    expect(find.text('Bring the evening scores.'), findsNothing);
   });
 
   testWidgets('Events keeps excluded and ambiguous dates visible without asking for an RSVP',

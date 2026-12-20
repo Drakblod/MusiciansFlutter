@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cloud_functions/cloud_functions.dart';
@@ -18,6 +19,7 @@ class MapAddressSession {
   final AddressLookup _lookup;
   final _points = <_AddressKey, LatLng?>{};
   final _pending = <_AddressKey, SubRequest>{};
+  int _refresh = 0;
   bool _running = false;
   bool _disposed = false;
 
@@ -83,6 +85,7 @@ class MapAddressSession {
   // should let the user try again without re-querying successful matches.
   void retryUnresolved() {
     // Official addresses can change in Edit Band while a request is live.
+    _refresh++;
     _points.removeWhere((key, point) => point == null || key.$1 != null);
   }
 
@@ -102,23 +105,32 @@ class MapAddressSession {
       while (_pending.isNotEmpty && !_disposed) {
         final key = _pending.keys.first;
         final row = _pending.remove(key)!;
+        final generation = _refresh;
         LatLng? point;
         try {
           point = await _lookup(row).timeout(const Duration(seconds: 8));
+        } on TimeoutException {
+          if (generation == _refresh) _pending.remove(key);
+          continue;
         } on FirebaseFunctionsException catch (error) {
+          if (generation != _refresh) continue;
           _pending.remove(key);
           // A stale or inaccessible row must not block other addresses.
           if (error.code == 'permission-denied' ||
               error.code == 'not-found' ||
+              error.code == 'deadline-exceeded' ||
               error.code == 'invalid-argument') {
             continue;
           }
           break;
         } catch (_) {
+          if (generation != _refresh) continue;
           _pending.remove(key);
           break;
         }
         if (_disposed) return;
+        // A refresh may have queued the same band after an address change.
+        if (generation != _refresh) continue;
         _pending.remove(key);
         _points[key] = point;
         if (point != null) redraw();

@@ -103,6 +103,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
 
   bool get _hasSchedule => _originalEvent != null ||
       _rehearsals.isNotEmpty || _draft?.touched == true;
+  bool get _editingPart => _draft != null && (_draft!.editIndex != null || _partCount > 1);
+
   int get _partCount => _rehearsals.length +
       (_pendingPart != null || (_draft != null && _draft!.editIndex == null) ? 1 : 0);
 
@@ -639,7 +641,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         key: ObjectKey(draft),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_partCount > 1 || isEditing)
+          if (_partCount > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
@@ -828,8 +830,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
             }),
             style: GoogleFonts.inter(color: Colors.white),
             decoration: const InputDecoration(
-              labelText: 'Address',
-              hintText: 'e.g. Strandvägen 12, Stockholm',
+              labelText: 'Address (optional)',
+              hintText: 'Street No. Required',
               prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
             ),
           ),
@@ -1431,8 +1433,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
         maintainState: true,
         title: ValueListenableBuilder<TextEditingValue>(
           valueListenable: _paymentAmount,
-          child: Text('Payment (optional)', style: GoogleFonts.outfit(
-            fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white,
+          child: Text('Payment (optional)', style: GoogleFonts.inter(
+            fontSize: 15, height: 1.2, fontWeight: FontWeight.bold, color: Colors.white,
           )),
           builder: (_, value, child) => Wrap(
             spacing: 8,
@@ -1520,7 +1522,13 @@ class _CreateEventPageState extends State<CreateEventPage> {
     try {
       final appState = Provider.of<AppState>(context, listen: false);
       final responseMinutes = _selectedResponseMinutes;
-      if (responseMinutes == null) return;
+      if (responseMinutes == null) {
+        // Saving a part brings the settings back into the form on the next frame.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _formKey.currentState?.validate();
+        });
+        return;
+      }
       _updateDateRangeFromRehearsals();
       final start = DateTime(
         _startDate.year,
@@ -1883,7 +1891,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                           style: GoogleFonts.inter(color: Colors.white),
                           decoration: InputDecoration(
                             labelText: 'Main Event Name',
-                            hintText: 'e.g. Club gig – Summer Tour',
+                            hintText: 'Single or Multiple Event(s) Main Name',
+                          hintMaxLines: 2,
                             prefixText: showQuotes ? '“' : null,
                             suffixText: showQuotes ? '”' : null,
                             helperText: 'Use for a single gig, tour, project or season planning.',
@@ -1905,7 +1914,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       maxLines: 3,
                       decoration: InputDecoration(
                         labelText: 'Main Event Description',
-                        hintText: 'What is this event about?',
+                        hintText: 'Single or Multiple Event(s) Description',
+                        hintMaxLines: 2,
                         helperText: _partCount > 1 ? 'Shared by all dates' : null,
                         alignLabelWithHint: true,
                       ),
@@ -2006,7 +2016,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                   children: [
                                     Row(children: [
                                       Expanded(child: Text(
-                                        'EVENT ${index + 1}',
+                                        _partCount > 1 ? 'EVENT ${index + 1}' : 'EVENT',
                                         style: GoogleFonts.inter(fontSize: 12,
                                           color: AppTheme.primaryAccent, fontWeight: FontWeight.bold),
                                       )),
@@ -2101,7 +2111,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                      if (_hasSchedule) ...[
+                      if (_hasSchedule && !_editingPart) ...[
                         Text('EVENT SETTINGS', style: GoogleFonts.outfit(
                           fontWeight: FontWeight.bold, letterSpacing: 1.1,
                           color: AppTheme.primaryAccent,
@@ -2289,7 +2299,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         ],
                       ),
                     ),
-                      ] else
+                      ] else if (!_hasSchedule)
                         const Text('Confirm the suggested date and times to see payment, members and RSVP settings.'),
                     const SizedBox(height: 16),
                     _buildAddScheduleEventButton(),

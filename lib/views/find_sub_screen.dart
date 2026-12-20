@@ -19,6 +19,7 @@ import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
 import '../services/location_service.dart';
 import '../widgets/location_picker_field.dart';
+import '../utils/event_address_map.dart';
 import '../widgets/open_event_address_button.dart';
 import '../models/user_profile.dart';
 import '../providers/app_state.dart';
@@ -1218,10 +1219,17 @@ class _FindSubScreenState extends State<_FindSubForm> {
         builder: (context, value, _) {
           final address = value.text.trim();
           if (address.isEmpty) return const SizedBox.shrink();
-          final initial = section.currentPin;
+          final saved = section.currentPin ?? _savedAddressLocation(section);
+          final initial = saved?.precision == LocationPrecision.exact ? saved : null;
           return TextButton(
             onPressed: _isSubmitting ? null : () async {
-              final pin = await showRequestMapPinPicker(context, address, initialPin: initial);
+              final bandId = widget.bandId ?? context.read<AppState>().activeBandId;
+              final pin = await showRequestMapPinPicker(
+                context, address, initialPin: initial,
+                preview: initial == null && bandId != null && eventLocationMapUri(address) != null
+                    ? context.read<AppState>().firebaseService.previewRequestAddress(bandId, address)
+                    : null,
+              );
               if (!mounted || pin == null || !_eventSections.contains(section) ||
                   section.locationController.text.trim() != address) {
                 return;
@@ -2585,7 +2593,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     ),
                     onPressed: () => _addSubstituteToEvent(section),
                     child: Text(
-                      '+ Add Substitute',
+                      '+ Add another Substitute',
                       style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.bold),
                     ),
                   ),

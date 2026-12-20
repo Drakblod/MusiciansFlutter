@@ -63,6 +63,9 @@ void main() {
     final pair = pins([member, secondRole], 13);
     expect(pair.length, 2);
     expect(pair.first.position, isNot(pair.last.position));
+    final spacing = (pair.first.position.longitude - pair.last.position.longitude).abs() *
+        256 * (1 << 13) / 360;
+    expect(spacing, closeTo(44, 0.01));
     expect(markersAtSelection(pair, member).single.primaryGig.id, 'sax');
     expect(markersAtSelection(pair, secondRole).single.primaryGig.id, 'drums');
     expect((pair.first.position.longitude + pair.last.position.longitude) / 2,
@@ -133,6 +136,37 @@ void main() {
     await session.update([row, other], () {});
     expect(session.pointFor(row), isNull);
     expect(session.pointFor(other), second);
+  });
+
+  test('one timed-out lookup cannot strand an official band address at the city point', () async {
+    final member = row.copyWith(
+      id: 'sax', bandId: 'north', location: 'Lidingö', requestType: 'New Member',
+      extraFields: {'useBandMapAddress': true},
+    );
+    final session = MapAddressSession(lookup: (item) async {
+      if (item == row) throw TimeoutException('no response');
+      return second;
+    });
+    await session.update([row, member], () {});
+    expect(session.pointFor(row), isNull);
+    expect(session.pointFor(member), second);
+  });
+
+  test('refresh rejects a stale official address even while its lookup is pending', () async {
+    final pending = Completer<LatLng?>();
+    final member = row.copyWith(
+      id: 'bass', bandId: 'north', location: 'Lidingö', requestType: 'New Member',
+      extraFields: {'useBandMapAddress': true},
+    );
+    var calls = 0;
+    final session = MapAddressSession(lookup: (_) async => ++calls == 1 ? pending.future : second);
+    final loading = session.update([member], () {});
+    session.retryUnresolved();
+    await session.update([member], () {});
+    pending.complete(first);
+    await loading;
+    expect(calls, 2);
+    expect(session.pointFor(member), second);
   });
 
   test('refresh retries an unresolved address and keeps good matches', () async {
