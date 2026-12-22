@@ -1685,7 +1685,12 @@ exports.respondToSubRequest = onCall({ region: 'europe-west1' }, async (request)
 /**
  * Server-owned Cloud Function callable to securely delete or cancel a SubRequest.
  */
-exports.deleteSubRequest = onCall({ region: 'europe-west1' }, async (request) => {
+exports.deleteSubRequest = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   if (!request.auth || !request.auth.uid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
