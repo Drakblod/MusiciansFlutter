@@ -305,16 +305,17 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       if (!mounted || !_current) return;
       SubRequest effectiveReq = access.request!;
 
-      if (effectiveReq.scheduleItemId == null &&
-          (effectiveReq.location == null || effectiveReq.location!.isEmpty || effectiveReq.date == null || effectiveReq.date!.isEmpty) &&
-          effectiveReq.bandId != null &&
-          effectiveReq.eventId != null &&
-          effectiveReq.bandId!.isNotEmpty &&
-          effectiveReq.eventId!.isNotEmpty) {
+      final linkedId = effectiveReq.eventId;
+      final linkedBandId = effectiveReq.bandId;
+      final wholeEvent = effectiveReq.scheduleItemId == null &&
+          linkedBandId != null && linkedBandId.isNotEmpty &&
+          linkedId != null && linkedId.isNotEmpty &&
+          linkedId != 'standalone' && !linkedId.startsWith('freelance');
+      if (wholeEvent && ((effectiveReq.location ?? '').isEmpty || (effectiveReq.date ?? '').isEmpty)) {
         try {
           final event = await appState.firebaseService.getBandEventOnceAsync(
-            effectiveReq.bandId!,
-            effectiveReq.eventId!,
+            linkedBandId,
+            linkedId,
           );
           if (!mounted || !_current) return;
           if (event != null) {
@@ -357,12 +358,9 @@ class __AuthorizedSubRequestResponseDetailsScreenState
       }
 
       // If connected to event, add substitute to temporary event room when present
-      if (effectiveReq.scheduleItemId == null && widget.subRequest.bandId != null &&
-          widget.subRequest.eventId != null &&
-          widget.subRequest.bandId!.isNotEmpty &&
-          widget.subRequest.eventId!.isNotEmpty) {
-        final bandId = widget.subRequest.bandId!;
-        final eventId = widget.subRequest.eventId!;
+      if (wholeEvent) {
+        final bandId = linkedBandId;
+        final eventId = linkedId;
 
         try {
           final event = await appState.firebaseService.getBandEventOnceAsync(

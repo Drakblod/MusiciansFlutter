@@ -299,19 +299,27 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
-                                  Icons.handshake_rounded,
-                                  color: Colors.greenAccent,
+                                Icon(
+                                  agreement.assignmentRevoked
+                                      ? Icons.undo_rounded
+                                      : Icons.handshake_rounded,
+                                  color: agreement.assignmentRevoked
+                                      ? Colors.amber
+                                      : Colors.greenAccent,
                                   size: 20,
                                 ),
                                 const SizedBox(width: 8),
                                 Flexible(
                                   child: Text(
-                                    'CONFIRMED AGREEMENT',
+                                    agreement.assignmentRevoked
+                                        ? 'ASSIGNMENT REVOKED'
+                                        : 'CONFIRMED AGREEMENT',
                                     style: GoogleFonts.outfit(
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
-                                      color: Colors.greenAccent,
+                                      color: agreement.assignmentRevoked
+                                          ? Colors.amber
+                                          : Colors.greenAccent,
                                       letterSpacing: 1.0,
                                     ),
                                   ),

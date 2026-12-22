@@ -25,6 +25,7 @@ import '../models/user_profile.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/band_event_presentation.dart';
+import '../utils/date_parser.dart' show formatBandEventRsvpDate;
 import '../utils/thousands_separator_input_formatter.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
@@ -626,6 +627,70 @@ class _FindSubScreenState extends State<_FindSubForm> {
     super.dispose();
   }
 
+  bool _loadingFinalized = false;
+
+  Future<void> _chooseFinalizedEvent(AppState appState) async {
+    final bandId = widget.bandId;
+    final uid = appState.currentUserId;
+    if (bandId == null || uid == null || _loadingFinalized) return;
+    final activeBand = appState.activeBandId;
+    bool current() => mounted && uid == appState.currentUserId &&
+        activeBand == appState.activeBandId && bandId == widget.bandId;
+    setState(() => _loadingFinalized = true);
+    try {
+      final events = await appState.firebaseService.getManagerBandEventsListAsync(bandId);
+      if (!current()) return;
+      final now = DateTime.now();
+      // Same upcoming/finalized scope as Band Room → Events.
+      final upcoming = events.where((event) {
+        final start = DateTime.tryParse(event.startDateTime);
+        final end = DateTime.tryParse(event.endDateTime) ?? start;
+        return event.id?.isNotEmpty == true && start != null && end!.isAfter(now) &&
+            (event.isLocked || !event.requireResponse);
+      }).toList()
+        ..sort((a, b) => DateTime.parse(a.startDateTime).compareTo(DateTime.parse(b.startDateTime)));
+      if (upcoming.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No upcoming finalized events for this band.')),
+        );
+        return;
+      }
+      final id = await showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: AppTheme.cardBackground,
+        builder: (sheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('Choose a finalized event')),
+              for (final event in upcoming)
+                ListTile(
+                  title: Text(event.title.trim().isEmpty ? event.eventType : event.title),
+                  subtitle: Text(formatBandEventRsvpDate(event)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.pop(sheet, event.id),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (!current() || id == null) return;
+      // Use the event's saved staffing sections. Keep any unrelated draft intact.
+      await Navigator.push(context, MaterialPageRoute<void>(
+        builder: (_) => FindSubScreen(bandId: bandId, eventId: id),
+      ));
+      if (current()) await _refreshActiveBandRequestCount(appState, bandId);
+    } catch (_) {
+      if (current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not load finalized events. Please try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingFinalized = false);
+    }
+  }
+
   Future<void> _refreshActiveBandRequestCount(AppState appState, String bandId) async {
     if (!mounted || bandId != (widget.bandId ?? appState.activeBandId)) return;
     final uid = appState.currentUserId;
@@ -1166,6 +1231,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
         setState(() {
           section.slots.remove(slot);
         });
+        final bandId = widget.bandId ?? appState.activeBandId;
+        if (bandId != null) unawaited(_refreshActiveBandRequestCount(appState, bandId));
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Substitute request cancelled.'), backgroundColor: AppTheme.success),
         );
@@ -1622,6 +1689,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             slot.assignedUserName = candidate.name;
             slot.assignedAt = DateTime.now().millisecondsSinceEpoch;
           });
+          unawaited(_refreshActiveBandRequestCount(appState, bandId));
 
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -1706,6 +1774,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
             slot.assignedUserName = null;
             slot.assignedAt = null;
           });
+          final bandId = widget.bandId ?? appState.activeBandId;
+          if (bandId != null) unawaited(_refreshActiveBandRequestCount(appState, bandId));
         }
 
         if (!mounted) return;
@@ -1887,6 +1957,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       ..._eventSections.map((sec) => _buildEventInformationCard(sec, context)),
                       _buildOtherView(context, appState),
                     ] else ...[
+                      if (widget.eventId == null && widget.initialRequest == null && widget.bandId != null)
+                        TextButton.icon(
+                          onPressed: _loadingFinalized ? null : () => _chooseFinalizedEvent(appState),
+                          icon: const Icon(Icons.event_available, size: 18),
+                          label: Text(_loadingFinalized ? 'Loading events…' : 'Find a substitute for a finalized event'),
+                        ),
                       for (final sec in _eventSections) ...[
                         if (!sec.existingOnly) _buildEventInformationCard(sec, context),
                         _buildSubstituteSectionCard(sec),
@@ -3047,7 +3123,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     ),
                   ],
 
-                  if (slot.candidates.isNotEmpty) ...[
+                  if (!isAssigned && slot.candidates.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Text(
                       'CANDIDATES (' + slot.candidates.length.toString() + ')',
@@ -3089,10 +3165,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     }),
                   ],
 
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: isDraft
+                  if (!isAssigned) ...[
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: isDraft
                         ? TextButton.icon(
                             onPressed: () => _removeSlot(section, slot),
                             icon: const Icon(Icons.delete_outline_rounded, color: AppTheme.danger, size: 16),
@@ -3103,7 +3180,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
                             icon: const Icon(Icons.delete_outline_rounded, color: AppTheme.danger, size: 16),
                             label: Text('Cancel Slot Request', style: GoogleFonts.inter(color: AppTheme.danger, fontSize: 12)),
                           ),
-                  ),
+                    ),
+                  ],
                 ],
               ),
             );

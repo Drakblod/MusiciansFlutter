@@ -162,6 +162,43 @@ void main() {
       expect(end('unknown'), isNull);
     });
 
+    testWidgets('A revoked assignment keeps its details in Past Agreements',
+        (tester) async {
+      final agreement = Agreement.fromJson({
+        'choirLeaderId': 'test_user',
+        'vocalistId': 'player',
+        'bandName': 'Revoked band',
+        'date': '2035-01-03',
+        'status': 'assignment_revoked',
+      });
+      mockService.conversations.add({
+        'conversationId': 'conv_chat_1',
+        'timestamp': '2020-01-01T10:00:00Z',
+        'agreement': agreement,
+      });
+      await tester.pumpWidget(createInboxApp(
+        appState: appState,
+        clock: () => DateTime(2026),
+      ));
+      await tester.pump();
+      await tester.tap(find.text('Agreements'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Revoked band'), findsNothing);
+      await tester.tap(find.text('Past Agreements'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Revoked band'), findsOneWidget);
+      expect(find.text('Revoked'), findsOneWidget);
+      await tester.pumpWidget(createChatDetailApp(
+        appState: appState,
+        conversationId: 'conv_chat_1',
+        agreement: agreement,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('ASSIGNMENT REVOKED'), findsOneWidget);
+      expect(find.text('CONFIRMED AGREEMENT'), findsNothing);
+    });
+
     testWidgets('Only a completed gig switches tabs at its end, without opening the chat',
         (tester) async {
       tester.view.physicalSize = const Size(320, 1000);

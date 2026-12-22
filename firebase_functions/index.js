@@ -1707,6 +1707,9 @@ exports.deleteSubRequest = onCall({ region: 'europe-west1' }, async (request) =>
   const creatorId = val.CreatorUserId || val.creatorUserId || val.UserId || val.userId;
   const ownership = await membershipAuthority.authorizeRequest(db,callerId,val,request.data?.bandId,request.data?.eventId);
   const bandId = ownership.bandId;
+  if (linkedAssignmentEventId(ownership) && (val.AssignedUserId || val.assignedUserId)) {
+    throw new HttpsError('failed-precondition', 'Revoke the event assignment before cancelling this request.');
+  }
 
   // Fetch all audience recipients for atomic removal
   const audienceSnap = await db.ref(`subRequestAudience/${subRequestId}`).once('value');
@@ -1738,6 +1741,14 @@ exports.deleteSubRequest = onCall({ region: 'europe-west1' }, async (request) =>
 
   return { success: true };
 });
+
+// Find Musician uses placeholder IDs for standalone postings (including
+// older clients). Validate the raw ID against the request first, then apply
+// the same distinction as publishSubRequestGroup before any event writes.
+function linkedAssignmentEventId(ownership) {
+  const id = ownership.eventId;
+  return !id || id === 'standalone' || id.startsWith('freelance') ? null : id;
+}
 
 exports.assignSubstitute = onCall({
   region: 'europe-west1',
@@ -1779,7 +1790,7 @@ exports.assignSubstitute = onCall({
   const subReqData = subReqSnap.val();
   const ownership = await membershipAuthority.authorizeRequest(db,callerId,subReqData,bandId,eventId);
   const targetBandId = ownership.bandId;
-  const targetEventId = ownership.eventId;
+  const targetEventId = linkedAssignmentEventId(ownership);
   const creatorUserId = ownership.creatorId;
   if (candidateUserId === creatorUserId) throw new HttpsError('invalid-argument','Creator cannot assign themselves as substitute.');
   const ownPlace = selfEventSubstitute.binding(subRequestId, subReqData);
@@ -2184,7 +2195,7 @@ exports.revokeSubstituteAssignment = onCall({
   const subReqData = subReqSnap.val();
   const ownership = await membershipAuthority.authorizeRequest(db,callerId,subReqData,bandId,eventId);
   const targetBandId = ownership.bandId;
-  const targetEventId = ownership.eventId;
+  const targetEventId = linkedAssignmentEventId(ownership);
   const creatorUserId = ownership.creatorId;
 
   const ownPlace = selfEventSubstitute.binding(subRequestId, subReqData);
@@ -2195,8 +2206,8 @@ exports.revokeSubstituteAssignment = onCall({
   const assignmentPath = targetBandId && targetEventId
     ? `/Bands/${targetBandId}/Events/${targetEventId}/substituteAssignments/${actualSlotId}` : null;
   const scoped = ownPlace?.scheduleItemId != null;
+  const assignedUid = subReqData.AssignedUserId ?? subReqData.assignedUserId;
   if (scoped) {
-    const assignedUid = subReqData.AssignedUserId ?? subReqData.assignedUserId;
     const assignment = (await db.ref(assignmentPath).get()).val();
     const savedStatus = subReqData.Status ?? subReqData.status;
     if (assignedUid == null && assignment == null && ['published', 'closed'].includes(savedStatus)) {
@@ -2226,6 +2237,23 @@ exports.revokeSubstituteAssignment = onCall({
   }
 
   const actualCreatorId = creatorUserId || callerId;
+  // Keep the original terms and conversation. Only the matching assignment
+  // changes state, in the same update as the vacancy.
+  if (assignedUid) {
+    const hash = crypto.createHash('sha256').update(`agreement_${subRequestId}_${assignedUid}`).digest('hex');
+    const conversationId = (await db.ref(`agreementConversationKeys/${hash}/conversationId`).get()).val();
+    if (conversationId && eventReadModels.key(conversationId)) {
+      for (const field of ['agreement', 'Agreement']) {
+        const path = `/conversations/${conversationId}/${field}`;
+        const saved = (await db.ref(path).get()).val();
+        if (saved?.subRequestId === subRequestId && saved.vocalistId === assignedUid &&
+            saved.choirLeaderId === actualCreatorId &&
+            (saved.scheduleItemId ?? null) === (ownPlace?.scheduleItemId ?? null)) {
+          updates[path + '/status'] = 'assignment_revoked';
+        }
+      }
+    }
+  }
   if (actualCreatorId) {
 
 
@@ -2743,7 +2771,7 @@ exports.createAgreementConversation = onCall({
   const agreementReqType = subReqData.RequestType || subReqData.requestType || 'Substitute';
   const agreementEventType = subReqData.EventType || subReqData.eventType || null;
   const agreementReqGroupId = subReqData.RequestGroupId || subReqData.requestGroupId || null;
-  const targetEventId = subReqData.EventId || subReqData.eventId || null;
+  const targetEventId = linkedAssignmentEventId(ownership);
 
   // CANONICAL SNAPSHOT: Caller-supplied fields NEVER override canonical fields
   const agreementPayload = {

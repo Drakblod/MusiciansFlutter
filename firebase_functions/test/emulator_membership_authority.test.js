@@ -289,6 +289,29 @@ for (const ruleFile of ['database.rules.json','database.transitional.rules.json'
       assert.strictEqual((await db.ref(`SubRequests/${id}/Status`).get()).val(),'assigned');
     }
   });
+  it('keeps standalone substitute assignments out of band membership, events and RSVPs', async () => {
+    const events = db.ref('Bands/' + band + '/Events');
+    const before = (await events.get()).val();
+    for (const eventId of ['freelance_event', 'standalone']) {
+      const id = await request({EventId:eventId, RequestType:'Substitute', VoicePart:'Bass'});
+      const args = {subRequestId:id, candidateUserId:uid.target, bandId:band, eventId};
+      await denied(call('leader','assignSubstitute',{...args,eventId:'event'}));
+      await denied(call('member','assignSubstitute',args));
+      const {conversationId} = await call('leader','assignSubstitute',args);
+      assert.strictEqual((await db.ref('SubRequests/' + id + '/AssignedUserId').get()).val(),uid.target);
+      const agreement = db.ref('conversations/' + conversationId + '/agreement');
+      assert.strictEqual((await agreement.child('bandId').get()).val(),band);
+      assert(!(await agreement.child('eventId').get()).exists());
+      await call('leader','createAgreementConversation',{subRequestId:id,applicantId:uid.target,bandId:band,eventId});
+      assert(!(await agreement.child('eventId').get()).exists());
+      assert(!(await members())[uid.target]);
+      assert.deepStrictEqual((await events.get()).val(),before);
+      await call('leader','revokeSubstituteAssignment',args);
+      assert.strictEqual((await agreement.child('status').get()).val(),'assignment_revoked');
+      assert.strictEqual((await db.ref('SubRequests/' + id + '/Status').get()).val(),'published');
+      assert.deepStrictEqual((await events.get()).val(),before);
+    }
+  });
   it('keeps manager requests, assignments and revocation on the selected finalized date', async () => {
     const eventPath = 'Bands/' + band + '/Events/event';
     const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
@@ -332,10 +355,26 @@ for (const ruleFile of ['database.rules.json','database.transitional.rules.json'
     const agreement = (await db.ref('conversations/' + conversationId + '/agreement').get()).val();
     assert.deepStrictEqual([agreement.scheduleItemId, agreement.eventTitle, agreement.venue, agreement.location],
       [second.id, second.title, second.venue, second.location]);
+    const contract = db.ref('conversations/' + conversationId + '/agreement');
+    await assert.rejects(call('leader', 'deleteSubRequest', {subRequestId:id}),
+      {code:'functions/failed-precondition'});
+    const reopened = await call('leader', 'revokeSubstituteAssignment', assign);
+    assert.strictEqual(reopened.status, 'published');
+    assert.deepStrictEqual((await contract.get()).val(), {...agreement, status:'assignment_revoked'});
+    const reassigned = await call('leader', 'assignSubstitute', assign);
+    assert.strictEqual(reassigned.conversationId, conversationId);
+    assert.strictEqual((await contract.child('status').get()).val(), 'confirmed');
     await db.ref(eventPath + '/rehearsals').set([first]);
     const revoked = await call('leader', 'revokeSubstituteAssignment', assign);
+    assert.strictEqual((await contract.child('status').get()).val(), 'assignment_revoked');
     assert.strictEqual(revoked.status, 'closed');
     assert(!(await db.ref(eventPath + '/substituteAssignments/' + id).get()).exists());
+  });
+
+  it('still lets a manager cancel an open event request', async () => {
+    const id = await request();
+    await call('leader', 'deleteSubRequest', {subRequestId:id});
+    assert(!(await db.ref('SubRequests/' + id).get()).exists());
   });
 
   it('takes an own-performance request through assignment, Agreement and removal', async () => {

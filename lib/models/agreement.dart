@@ -27,6 +27,7 @@ class Agreement {
   final String? choirLeaderName;
   final String? vocalistName;
   final String? status;
+  bool get assignmentRevoked => status == 'assignment_revoked';
   final dynamic createdAt;
 
   Agreement({

@@ -403,7 +403,15 @@ class MyApp extends StatelessWidget {
           }
 
           if (settings.name == '/receipt') {
-            final args = settings.arguments as Map<String, dynamic>? ?? {};
+            // A web reload restores the route but not the assignment result.
+            // Never fabricate a confirmation or a chat target from an empty URL.
+            final args = settings.arguments;
+            if (args is! Map<String, dynamic> || args.isEmpty) {
+              return MaterialPageRoute(
+                builder: (_) => const AuthGate(),
+                settings: const RouteSettings(name: '/'),
+              );
+            }
             return MaterialPageRoute(
               builder: (context) => ReceiptScreen(
                 name: args['name'] ?? '',

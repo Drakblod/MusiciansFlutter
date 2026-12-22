@@ -49,6 +49,10 @@ class _InboxScreenState extends State<InboxScreen> with WidgetsBindingObserver {
     for (final thread in _threads) {
       final agreement = thread['agreement'];
       if (agreement is! Agreement) continue;
+      if (agreement.assignmentRevoked) {
+        _pastAgreements.add(agreement);
+        continue;
+      }
       final end = agreementExpirationBoundary(agreement);
       if (end == null) continue;
       if (!now.isBefore(end)) {
@@ -408,17 +412,24 @@ class _InboxScreenState extends State<InboxScreen> with WidgetsBindingObserver {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0F4D25),
+                              color: agreement.assignmentRevoked
+                                  ? Colors.amber.withOpacity(0.12)
+                                  : const Color(0xFF0F4D25),
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                color: Colors.greenAccent.withOpacity(0.3),
+                                color: (agreement.assignmentRevoked
+                                        ? Colors.amber
+                                        : Colors.greenAccent)
+                                    .withOpacity(0.3),
                                 width: 0.8,
                               ),
                             ),
                             child: Text(
-                              'Agreement',
+                              agreement.assignmentRevoked ? 'Revoked' : 'Agreement',
                               style: GoogleFonts.inter(
-                                color: Colors.greenAccent,
+                                color: agreement.assignmentRevoked
+                                    ? Colors.amber
+                                    : Colors.greenAccent,
                                 fontSize: 9,
                                 fontWeight: FontWeight.bold,
                               ),

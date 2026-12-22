@@ -111,7 +111,7 @@ class ReceiptScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'will join the rehearsal',
+                      'is confirmed for',
                       style: GoogleFonts.inter(
                         fontSize: 15,
                         color: AppTheme.textSecondary,

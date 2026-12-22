@@ -899,6 +899,8 @@ void main() {
       expect(mock.assignCalls, equals(1));
       expect(find.text('Assigned: Jimi Hendrix'), findsOneWidget);
       expect(find.text('Revoke'), findsOneWidget);
+      expect(find.text('Assign'), findsNothing);
+      expect(find.text('Cancel Slot Request'), findsNothing);
     });
 
     testWidgets('14. Assigning one slot leaves unrelated slots open', (tester) async {
@@ -1509,8 +1511,8 @@ void main() {
       expect(find.text('Finalize Event'), findsOneWidget);
     });
 
-    for (final single in [true, false]) {
-      testWidgets('Locked event staffing uses manager answers per saved date (single=$single)', (tester) async {
+    for (final (single, fromHome) in [(true, false), (false, false), (false, true)]) {
+      testWidgets('Locked event staffing uses manager answers per saved date (single=$single, fromHome=$fromHome)', (tester) async {
         tester.view.physicalSize = const Size(430, 5600);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -1548,9 +1550,19 @@ void main() {
         );
         await tester.pumpWidget(createMultiSubsTestApp(
           mockService: mock,
-          child: const FindSubScreen(eventId: 'event_1', bandId: 'band_123'),
+          child: fromHome ? const FindSubScreen() : const FindSubScreen(eventId: 'event_1', bandId: 'band_123'),
         ));
         await pumpUiTransitions(tester);
+        final shortcut = find.text('Find a substitute for a finalized event');
+        if (fromHome) {
+          await tester.tap(shortcut);
+          await pumpUiTransitions(tester);
+          expect(find.text('Choose a finalized event'), findsOneWidget);
+          expect(mock.batchSaveCalls, 0);
+          await tester.tap(find.text('Main event'));
+          await pumpUiTransitions(tester);
+        }
+        expect(shortcut, findsNothing);
         expect(find.text('Main venue'), findsNothing);
         expect(find.text('Wrong place'), findsNothing);
         expect(find.text('Alice Leader'), findsNothing);
