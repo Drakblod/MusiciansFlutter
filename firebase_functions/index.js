@@ -22,7 +22,12 @@ const selfEventSubstitute = require('./self_event_substitute');
 const userSafety = require('./user_safety');
 const accountDeletion = require('./account_deletion');
 const {cleanupSharedContent} = require('./account_shared_cleanup');
-exports.userSafety = onCall({ region: 'europe-west1' }, request => userSafety.handler(admin, request));
+exports.userSafety = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, request => userSafety.handler(admin, request));
 const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
 const { resolvePublicationLocation } = require('./sub_request_publication_location');
 exports.storageMedia = onRequest({
@@ -4250,7 +4255,12 @@ exports.clearNotificationFeed = onCall({ region: 'europe-west1' }, request => {
   return notificationAccess.clearFeed(admin.database(), uid);
 });
 
-exports.markFeatureNotificationsRead = onCall({ region: 'europe-west1' }, request => {
+exports.markFeatureNotificationsRead = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, request => {
   const uid = notificationUid(request);
   const rawFeature = request.data?.featureId;
   const feature = typeof rawFeature === 'string' ? rawFeature.trim() : null;
@@ -4445,7 +4455,12 @@ exports.deleteUserAccount = onCall({
  * Permanently deletes a band. Only callable by a Leader of the band.
  * Removes band references from all members' /users/{memberId}/Bands and deletes the band.
  */
-exports.deleteBand = onCall({ region: 'europe-west1' }, async (request) => {
+exports.deleteBand = onCall({
+  region: 'europe-west1',
+  serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
+  ingressSettings: 'ALLOW_ALL',
+  timeoutSeconds: 60,
+}, async (request) => {
   const callerUid = request.auth?.uid;
   if (!callerUid) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
