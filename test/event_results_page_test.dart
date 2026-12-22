@@ -26,6 +26,9 @@ BandEvent createTestBandEvent({
   int? updatedAt,
   bool requireResponse = true,
   Map<String, EventResponse> responses = const {},
+  List<EventRehearsal> rehearsals = const [],
+  Map<String, Map<String, EventResponse>> scheduleResponses = const {},
+  List<String> excludedMemberIds = const [],
   Map<String, SubstituteAssignment> substituteAssignments = const {},
   Map<String, ExternalInvitee> externalInvitees = const {},
   String? parentEventId,
@@ -46,6 +49,9 @@ BandEvent createTestBandEvent({
     updatedAt: updatedAt ?? now,
     requireResponse: requireResponse,
     responses: responses,
+    rehearsals: rehearsals,
+    scheduleResponses: scheduleResponses,
+    excludedMemberIds: excludedMemberIds,
     substituteAssignments: substituteAssignments,
     externalInvitees: externalInvitees,
     parentEventId: parentEventId,
@@ -202,6 +208,81 @@ void main() {
   }
 
   group('EventResultsPage Tests', () {
+    final first = EventRehearsal(id: 'a', date: '2030-01-08', startTime: '19:00', endTime: '21:00');
+    final second = EventRehearsal(id: 'b', date: '2030-01-09', startTime: '18:00', endTime: '20:00');
+
+    for (final embedded in [true, false]) {
+      testWidgets('RSVP Summary counts people per part in schedule order (embedded: $embedded)', (tester) async {
+        tester.view.physicalSize = const Size(320, 2200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        EventResponse answer(String status) => EventResponse(status: status, timestamp: DateTime.utc(2029));
+        final event = createTestBandEvent(
+          id: 'tour',
+          title: 'Winter Tour',
+          rehearsals: [second, first],
+          excludedMemberIds: ['excluded'],
+          responses: {'two': answer('Yes')},
+          scheduleResponses: {
+            'a': {'one': answer('Yes'), 'two': answer('No'), 'excluded': answer('Yes')},
+            'b': {'one': answer('No'), 'three': answer('Uncertain'), 'two': answer('No')},
+            'removed': {'two': answer('Yes')},
+          },
+        );
+        final service = MockResultsFirebaseService()
+          ..mockEvent = event
+          ..mockMembers = [
+            for (final id in ['one', 'two', 'three', 'excluded']) BandMember(userId: id),
+          ];
+        final results = EventResultsPage(bandId: 'band', eventId: 'tour', embedded: embedded);
+        await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+          create: (_) => MockResultsAppState(service),
+          child: MaterialApp(
+            home: embedded ? Scaffold(body: SingleChildScrollView(child: results)) : results,
+          ),
+        ));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+        expect(find.text('RSVP Summary'), findsOneWidget);
+        expect(tester.getTopLeft(find.text('RSVP Summary')).dy,
+            greaterThan(tester.getBottomLeft(find.text('NO (2)')).dy));
+        final rows = tester.widget<Table>(find.byType(Table)).children;
+        expect(rows.map((row) => row.children.map((c) => ((c as Padding).child as Text).data)), [
+          ['Event', 'Yes', 'No', 'Uncertain', 'No answer'],
+          ['1 · 8 Jan', '1', '1', '0', '1'],
+          ['2 · 9 Jan', '0', '2', '1', '0'],
+          ['Total', '1', '3', '1', '1'],
+        ]);
+        expect(service.writeCount, 0);
+      });
+    }
+
+    for (final (label, parts, enabled) in [
+      ('legacy', <EventRehearsal>[], true),
+      ('single', [first], true),
+      ('RSVP disabled', [first, second], false),
+      ('duplicate IDs', [first, first], true),
+    ]) {
+      testWidgets('No misleading or redundant RSVP Summary for $label', (tester) async {
+        tester.view.physicalSize = const Size(430, 2200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final service = MockResultsFirebaseService()
+          ..mockEvent = createTestBandEvent(
+            id: 'tour', title: 'Winter Tour', rehearsals: parts, requireResponse: enabled,
+          );
+        await tester.pumpWidget(createTestWidget(service: service, bandId: 'band', eventId: 'tour'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('RSVP Summary', skipOffstage: false), findsNothing);
+        expect(find.textContaining('RSVP summary unavailable'),
+            label == 'duplicate IDs' ? findsOneWidget : findsNothing);
+        expect(find.byType(EventResultsPage), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets(
       'Regular members are grouped into YES, NO, UNCERTAIN, NO ANSWER with reasons and counts',
       (tester) async {

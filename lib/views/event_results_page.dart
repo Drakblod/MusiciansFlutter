@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
@@ -58,6 +59,7 @@ class _EventResultScheduleItem {
   final String? scheduleItemId;
   final String type;
   final String? title;
+  final String date;
   final String dateTime;
   final String venue;
   final String location;
@@ -74,6 +76,7 @@ class _EventResultScheduleItem {
     this.scheduleItemId,
     required this.type,
     required this.title,
+    this.date = '',
     this.dateTime = '',
     this.venue = '',
     this.location = '',
@@ -84,6 +87,97 @@ class _EventResultScheduleItem {
     required this.noAnswerMembers,
     required this.substitutes,
   });
+}
+
+class _RsvpSummary extends StatelessWidget {
+  const _RsvpSummary({required this.items});
+
+  final List<_EventResultScheduleItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final dateFormat = DateFormat('d MMM');
+    final columns = [
+      ('Yes', AppTheme.success, (_EventResultScheduleItem i) => i.yesMembers.length),
+      ('No', AppTheme.danger, (_EventResultScheduleItem i) => i.noMembers.length),
+      ('Uncertain', AppTheme.warning, (_EventResultScheduleItem i) => i.uncertainMembers.length),
+      ('No answer', AppTheme.textSecondary, (_EventResultScheduleItem i) => i.noAnswerMembers.length),
+    ];
+
+    String partLabel(_EventResultScheduleItem item) {
+      final date = DateTime.tryParse(item.date);
+      return date == null ? '${item.index}' : '${item.index} · ${dateFormat.format(date)}';
+    }
+
+    Widget cell(String text, {bool first = false, bool bold = false, Color color = Colors.white}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+        child: Text(
+          text,
+          textAlign: first ? TextAlign.left : TextAlign.center,
+          style: GoogleFonts.inter(
+            fontSize: 12,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            color: color,
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.cardBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF2E2A4E)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('RSVP Summary', style: GoogleFonts.outfit(
+            color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16,
+          )),
+          const SizedBox(height: 4),
+          LayoutBuilder(builder: (context, constraints) {
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                child: Table(
+                  defaultColumnWidth: const IntrinsicColumnWidth(),
+                  border: const TableBorder(horizontalInside: BorderSide(color: Color(0xFF35314D))),
+                  children: [
+                    TableRow(children: [
+                      cell('Event', first: true, bold: true),
+                      for (final (label, color, _) in columns)
+                        cell(label, color: color, bold: true),
+                    ]),
+                    for (final item in items)
+                      TableRow(children: [
+                        cell(partLabel(item), first: true),
+                        for (final (_, _, count) in columns) cell('${count(item)}'),
+                      ]),
+                    TableRow(
+                      decoration: BoxDecoration(color: AppTheme.primaryAccent.withValues(alpha: 0.12)),
+                      children: [
+                        cell('Total', first: true, bold: true),
+                        for (final (_, _, count) in columns)
+                          cell('${items.fold<int>(0, (sum, item) => sum + count(item))}', bold: true),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+          const SizedBox(height: 8),
+          Text('Each person is counted once per event part.',
+              style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),
+        ],
+      ),
+    );
+  }
 }
 
 class EventResultsPage extends StatefulWidget {
@@ -603,6 +697,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
             scheduleItemId: rehearsal.id,
             type: rehearsal.type,
             title: bandEventScheduleItemTitle(rehearsal, event.title),
+            date: rehearsal.date,
             dateTime: formatBandEventScheduleItemDateTime(rehearsal),
             venue: rehearsal.venue,
             location: rehearsal.location,
@@ -942,6 +1037,11 @@ class _EventResultsPageState extends State<EventResultsPage> {
               ),
             );
           }),
+          if (event.requireResponse && scheduleItems.length > 1)
+            if (responseIds.length == scheduleItems.length)
+              _RsvpSummary(items: scheduleItems)
+            else
+              const Text('RSVP summary unavailable. Some event parts lack a unique ID.'),
     ];
     if (widget.embedded) return Column(children: content);
     return SafeArea(child: ListView(
