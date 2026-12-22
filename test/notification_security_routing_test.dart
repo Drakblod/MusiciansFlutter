@@ -326,7 +326,7 @@ void main() {
     expect(page.bandId, 'exact-band');
     expect(page.eventId, 'exact-event');
     // The report action can push the finalization button below the fold.
-    final finalize = find.text('Finalize Event & Lock RSVPs');
+    final finalize = find.text('Finalize Event');
     await tester.scrollUntilVisible(
       finalize,
       180,

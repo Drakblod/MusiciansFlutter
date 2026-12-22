@@ -533,7 +533,7 @@ void main() {
       expect(find.text('EVENT CREATOR ACTIONS'), findsNothing);
       expect(find.text('View RSVP Results'), findsNothing);
       expect(find.text('Edit Event'), findsNothing);
-      expect(find.text('Finalize Event & Lock RSVPs'), findsNothing);
+      expect(find.text('Finalize Event'), findsNothing);
       expect(find.text('Find Substitute(s)'), findsNothing);
       expect(find.text('Delete Event'), findsNothing);
     });
@@ -563,7 +563,7 @@ void main() {
       expect(find.text('RSVP RESULTS'), findsOneWidget);
       expect(find.text('Save RSVP'), findsNothing);
       expect(find.text('Edit Event'), findsOneWidget);
-      expect(find.text('Finalize Event & Lock RSVPs'), findsOneWidget);
+      expect(find.text('Finalize Event'), findsOneWidget);
       expect(find.text('Find Substitute(s)'), findsOneWidget);
 
       await pumpUiTransitions(tester);
@@ -578,7 +578,7 @@ void main() {
       await tester.tap(find.text('My RSVP'));
       await tester.pump();
       expect(find.text('Save RSVP'), findsNothing);
-      final finalize = find.text('Finalize Event & Lock RSVPs');
+      final finalize = find.text('Finalize Event');
       final delete = find.text('Delete Event');
       expect(tester.getTopLeft(delete).dy, greaterThan(tester.getBottomLeft(finalize).dy));
       await tester.ensureVisible(finalize);
@@ -588,7 +588,7 @@ void main() {
       expect(find.text('Finalize Event?'), findsOneWidget);
       expect(mockFb.lockedEvents, isEmpty);
 
-      await tester.tap(find.text('Finalize Event'));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Finalize Event'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(mockFb.lockedEvents, [('band_1', 'evt_1')]);
@@ -683,11 +683,11 @@ void main() {
             role: 'Leader',
           ));
           await pumpRoute();
-          final finalize = find.text('Finalize Event & Lock RSVPs');
+          final finalize = find.text('Finalize Event');
           await tester.ensureVisible(finalize);
           await tester.tap(finalize);
           await pumpRoute();
-          await tester.tap(find.text('Finalize Event'));
+          await tester.tap(find.widgetWithText(ElevatedButton, 'Finalize Event'));
           await pumpRoute();
           await tester.tap(find.text('No thanks'));
           await pumpRoute();

@@ -362,7 +362,7 @@ void main() {
 
       expect(find.text('BAND MANAGER ACTIONS'), findsOneWidget);
       expect(find.text('Edit Event'), findsOneWidget);
-      expect(find.text('Finalize Event & Lock RSVPs'), findsOneWidget);
+      expect(find.text('Finalize Event'), findsOneWidget);
       expect(find.text('Find Substitute(s)'), findsOneWidget);
 
       // Case B: Creator identity cannot grant a Member manager access.
@@ -389,7 +389,7 @@ void main() {
 
       expect(find.text('BAND MANAGER ACTIONS'), findsNothing);
       expect(find.text('Edit Event'), findsNothing);
-      expect(find.text('Finalize Event & Lock RSVPs'), findsNothing);
+      expect(find.text('Finalize Event'), findsNothing);
       expect(find.text('Find Substitute(s)'), findsNothing);
     });
 

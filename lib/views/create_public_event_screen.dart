@@ -704,36 +704,39 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                             hint: 'e.g. Jazzbaren, Fasching',
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: _buildInputField(
-                            controller: _cityController,
-                            label: _hasStreetAddress ? 'City (Optional)' : 'City *',
-                            hint: 'e.g. Stockholm',
-                            readOnly: _isSaving,
-                            onChanged: _addressChanged,
-                            validator: (value) {
-                              if (!_hasStreetAddress && (value == null || value.trim().isEmpty)) {
-                                return 'Required';
-                              }
-                              return null;
-                            },
+                        if (_cityController.text.isNotEmpty ||
+                            LocationService.resolveEventCity(_addressController.text) == null) ...[
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: _buildInputField(
+                              controller: _cityController,
+                              label: _hasStreetAddress ? 'City (Optional)' : 'City *',
+                              hint: 'e.g. Stockholm',
+                              readOnly: _isSaving,
+                              onChanged: _addressChanged,
+                              validator: (value) {
+                                if (!_hasStreetAddress && (value == null || value.trim().isEmpty)) {
+                                  return 'Required';
+                                }
+                                return null;
+                              },
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 16),
                     _buildInputField(
                       controller: _addressController,
                       label: 'Address',
-                      hint: 'e.g. Strandvägen 12, Stockholm',
+                      hint: 'Street No. Required',
                       readOnly: _isSaving,
                       onChanged: _addressChanged,
                     ),
+                    if (FeatureToggles.enableMapView) _buildMapVisibility(),
                     if (_hasStreetAddress)
                       OpenEventAddressButton(address: _addressController.text, city: _cityController.text),
-                    if (FeatureToggles.enableMapView) _buildMapVisibility(),
                     const SizedBox(height: 24),
 
                     // Date & Time Section
@@ -867,16 +870,16 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 12),
-        MapPinLocationInfo(
-          message: pin?.precision == LocationPrecision.exact
-              ? MapPinLocationInfo.selected
-              : MapPinLocationInfo.addressHelp,
-        ),
         RequestMapVisibilityField(
           enabled: _showOnMap,
           location: pin,
           resolvesOnPublish: true,
           onChanged: _isSaving ? null : (value) => setState(() => _showOnMap = value),
+        ),
+        MapPinLocationInfo(
+          message: pin?.precision == LocationPrecision.exact
+              ? MapPinLocationInfo.selected
+              : MapPinLocationInfo.addressHelp,
         ),
         if (_showOnMap && pin == null && _lastAddressKey.isNotEmpty)
           Text(

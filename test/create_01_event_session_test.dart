@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap, LatLng;
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -408,7 +407,7 @@ void main() {
           lessThan(tester.getTopLeft(find.text('EVENT SCHEDULE')).dy));
     });
 
-    testWidgets('Duplicate Event copies the details to a new date and ID, and Cancel discards a draft', (tester) async {
+    testWidgets('A new part opens empty without map or duplicate actions and Cancel discards a draft', (tester) async {
       tester.view.physicalSize = const Size(320, 740);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -436,10 +435,16 @@ void main() {
           lessThan(tester.getTopLeft(find.text('Add Another Event Part')).dy));
       expect(tester.getTopLeft(find.text('Add Another Event Part')).dy,
           lessThan(tester.getTopLeft(find.text('Publish Event')).dy));
-      await tap('Duplicate Event');
-      expect(tester.widget<TextFormField>(venue).controller!.text, 'Hall A');
-      expect(tester.widget<TextFormField>(address).controller!.text, 'Askrikevägen 2, Lidingö');
-      await tap('Show in Map View');
+      expect(find.text('Duplicate Event'), findsNothing);
+      expect(find.text('Show in Map View'), findsNothing);
+      expect(find.text('Set Map Pin'), findsNothing);
+      await tap('Add Another Event Part');
+      expect(find.text('Main Event Name'), findsNothing);
+      expect(find.text('Main Event Description'), findsNothing);
+      expect(find.text('Show in Map View'), findsNothing);
+      expect(find.byTooltip('Duplicate Event'), findsNothing);
+      expect(tester.widget<TextFormField>(venue).controller!.text, isEmpty);
+      expect(tester.widget<TextFormField>(address).controller!.text, isEmpty);
       await tester.enterText(venue, 'Hall B');
       await tap('Add Another Event Part');
       await tester.enterText(venue, 'Discard this');
@@ -449,10 +454,10 @@ void main() {
       final items = appState.mockFirebase.savedBandEvents.single.rehearsals;
       expect(items.map((item) => item.venue), ['Hall A', 'Hall B']);
       expect(items.first.id, isNot(items.last.id));
-      expect(items.first.latitude, isNotNull);
+      expect(items.first.latitude, isNull);
       expect(items.last.latitude, isNull);
       expect(items.last.longitude, isNull);
-      expect(items.last.location, items.first.location);
+      expect(items.last.location, isEmpty);
       final first = DateTime.parse(items.first.date);
       expect(DateTime.parse(items.last.date), DateTime(first.year, first.month, first.day + 1));
       expect(items.last.startTime, items.first.startTime);
@@ -535,7 +540,7 @@ void main() {
       await tester.enterText(description, 'Discard this change');
       await tapPartAction(tester, find.text('Cancel'));
       expect(tester.widget<TextFormField>(description).controller!.text, 'Evening set');
-      await tapPartAction(tester, find.text('Add to Schedule'));
+      await tapPartAction(tester, find.text('Done'));
       expect(find.text('EVENT SETTINGS'), findsOneWidget);
       expect(tester.getSize(tile).height, inInclusiveRange(48, 60));
       expect(tester.widget<Text>(find.text('Payment (optional)')).style!.fontSize,
@@ -544,11 +549,11 @@ void main() {
       final parts = state.mockFirebase.savedBandEvents.single.rehearsals;
       expect(parts.map((part) => part.description), ['Opening set', 'Evening set']);
       expect(parts.map((part) => part.location), ['Askrikevägen 2, Lidingö', 'Kungsgatan 63, Stockholm']);
-      expect(parts.map((part) => part.city), ['Lidingö', 'Stockholm']);
+      expect(parts.map((part) => part.city), everyElement(isNull));
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Two automatic pins survive editing the first part before publication', (tester) async {
+    testWidgets('Editing the first part preserves both addresses without creating map pins', (tester) async {
       final state = await startSecondPart(tester);
       final address = find.widgetWithText(TextFormField, 'Address (optional)');
       await tester.enterText(address, 'Kungsgatan 63, Stockholm');
@@ -556,7 +561,7 @@ void main() {
       expect(find.textContaining('Tap Done'), findsNothing);
       expect(find.byIcon(Icons.arrow_downward_rounded), findsOneWidget);
       expect(find.byTooltip('Edit Event'), findsOneWidget);
-      await tapPartAction(tester, find.text('Add to Schedule'));
+      await tapPartAction(tester, find.text('Done'));
       expect(find.byTooltip('Edit Event'), findsNWidgets(2));
       await tapPartAction(tester, find.byTooltip('Edit Event').first);
       expect(tester.widget<TextFormField>(address).controller!.text, 'Torget 1, Solna');
@@ -566,17 +571,16 @@ void main() {
       await tapPartAction(tester, find.text('Publish Event'));
       final saved = state.mockFirebase.savedBandEvents.single;
       final parts = BandEvent.fromJson(saved.toJson(), saved.id!).rehearsals;
-      expect(parts.map((p) => p.city), ['Lidingö', 'Stockholm']);
+      expect(parts.map((p) => p.city), everyElement(isNull));
       expect(parts.map((p) => p.location), ['Askrikevägen 2 A, Lidingö', 'Kungsgatan 63, Stockholm']);
-      expect(parts.map((p) => p.locationPrecision), ['city', 'city']);
-      expect(parts.first.latitude, isNotNull);
-      expect(parts.last.latitude, 59.3293);
-      expect(parts.first.latitude, isNot(parts.last.latitude));
+      expect(parts.map((p) => p.latitude), everyElement(isNull));
+      expect(parts.map((p) => p.longitude), everyElement(isNull));
+      expect(parts.map((p) => p.locationStatus), everyElement('unresolved'));
       expect(parts.first.id, isNot(parts.last.id));
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Schedule pins follow each part through publish, reopen and an address change', (tester) async {
+    testWidgets('Editing a previously pinned event preserves only unchanged legacy coordinates', (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -596,58 +600,34 @@ void main() {
         await pumpUiTransitions(tester);
       }
       final address = find.widgetWithText(TextFormField, 'Address (optional)');
-      GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
-      const first = LatLng(59.36, 18.14);
-      const second = LatLng(59.334, 18.056);
-      Future<void> place(String street, LatLng point) async {
-        await tester.enterText(address, street);
-        await pumpUiTransitions(tester);
-        await tap(find.text('Set Map Pin'));
-        expect(map().markers, isEmpty);
-        map().onTap!(point);
-        await tester.pump();
-        await tap(find.text('Use this pin'));
-        expect(find.text('Change Map Pin'), findsOneWidget);
-      }
-
-      await open();
-      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Two nights');
-      await place('Askrikevägen 2, Lidingö', first);
-      await tap(find.text('Add Another Event Part'));
-      await place('Kungsgatan 63, Stockholm', second);
+      final date = DateTime.now().add(const Duration(days: 6)).toIso8601String().split('T').first;
+      final original = BandEvent.fromJson({
+        'title': 'Two nights',
+        'startDateTime': '${date}T19:00:00',
+        'endDateTime': '${date}T21:00:00',
+        'rehearsals': [
+          for (final id in ['first', 'second'])
+            {'id': id, 'date': date, 'startTime': '19:00', 'endTime': '21:00',
+              'location': 'Agavägen 29, Lidingö', 'latitude': 59.343, 'longitude': 18.158,
+              'locationPrecision': 'exact', 'locationStatus': 'resolved'},
+        ],
+      }, 'older');
+      await open(original);
+      await tap(find.byTooltip('Edit Event').first);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Stage A');
+      await tap(find.text('Save Changes'));
+      await tap(find.byTooltip('Edit Event').last);
+      await tester.enterText(address, 'Kungsgatan 63, Stockholm');
+      await tap(find.text('Save Changes'));
       await tap(find.text('Publish Event'));
-      final saved = state.mockFirebase.savedBandEvents.single;
-      final reopened = BandEvent.fromJson(saved.toJson(), saved.id!);
-      expect(reopened.rehearsals.map((p) => p.locationPrecision), ['exact', 'exact']);
-      await open(reopened);
-      for (final (index, point) in [first, second].indexed) {
-        await tap(find.byIcon(Icons.edit_outlined).at(index));
-        await tap(find.text('Change Map Pin'));
-        expect(map().initialCameraPosition.target, point);
-        expect(map().markers.single.position, point);
-        map().onTap!(const LatLng(58.5, 17.1));
-        await tester.pump();
-        await tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Cancel')));
-        if (index == 1) {
-          await tester.enterText(address, 'Torget, Uppsala');
-          await pumpUiTransitions(tester);
-          await tap(find.text('Set Map Pin'));
-          expect(map().markers, isEmpty);
-          await tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Cancel')));
-        }
-        await tap(find.text('Save Changes'));
-      }
-      await tap(find.text('Publish Event'));
-      final parts = state.mockFirebase.savedBandEvents.last.rehearsals;
-      expect(parts.map((p) => p.id), reopened.rehearsals.map((p) => p.id));
-      expect(parts.first.location, 'Askrikevägen 2, Lidingö');
-      expect(parts.first.latitude, first.latitude);
-      expect(parts.first.longitude, first.longitude);
-      expect(parts.last.location, 'Torget, Uppsala');
-      expect(parts.last.locationPrecision, 'city');
-      expect(parts.last.city, 'Uppsala');
-      expect(parts.last.latitude, 59.8586);
-      expect(tester.takeException(), isNull);
+      final parts = state.mockFirebase.savedBandEvents.single.rehearsals;
+      expect(parts.map((p) => p.id), ['first', 'second']);
+      expect(parts.first.latitude, 59.343);
+      expect(parts.first.longitude, 18.158);
+      expect(parts.last.location, 'Kungsgatan 63, Stockholm');
+      expect(parts.last.latitude, isNull);
+      expect(parts.last.longitude, isNull);
+      expect(parts.last.locationStatus, 'unresolved');
     });
 
     testWidgets('Editing an old manager copy does not replace an unseen pin with a city', (tester) async {
@@ -706,7 +686,7 @@ void main() {
         child: CreateEventPage(bandId: 'band_1', existingEvent: event),
       ));
       await pumpUiTransitions(tester);
-      expect(find.textContaining('72 hours · Final reminder'), findsOneWidget);
+      expect(find.textContaining('72 hours · Final reminder'), findsNothing);
       await tapPartAction(tester, find.byTooltip('Edit Event'));
       final part = find.widgetWithText(TextFormField, 'Event Part Description');
       expect(tester.widget<TextFormField>(part).controller!.text, 'Sound check at 18:00');
@@ -751,12 +731,12 @@ void main() {
       await tester.enterText(main, 'Both shows');
       await pumpUiTransitions(tester);
       await tap('Add Another Event Part');
-      expect(find.text('Shared by all dates'), findsOneWidget);
+      expect(find.text('Main Event Description'), findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Second show');
       final address = find.widgetWithText(TextFormField, 'Address (optional)');
       await tester.enterText(address, 'Kungsgatan 63');
       await tester.pump();
-      expect(find.textContaining('Enter the full city name'), findsOneWidget);
+      expect(find.textContaining('Enter the full city name'), findsNothing);
       await tester.enterText(address, 'Kungsgatan 63, Stockholmstad');
       await tester.pump();
       expect(find.textContaining('Enter the full city name'), findsNothing);
@@ -767,8 +747,8 @@ void main() {
       expect(result.description, 'Both shows');
       expect(result.rehearsals.map((p) => p.description), ['First show', 'Second show']);
       expect(result.rehearsals.last.location, 'Kungsgatan 63, Stockholmstad');
-      expect(result.rehearsals.last.city, 'Stockholm');
-      expect(result.rehearsals.last.latitude, 59.3293);
+      expect(result.rehearsals.last.city, isNull);
+      expect(result.rehearsals.last.latitude, isNull);
       expect(tester.takeException(), isNull);
     });
 
@@ -872,14 +852,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Add to Schedule'), findsOneWidget);
+      expect(find.text('Done'), findsOneWidget);
 
       // Enter session details
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio A');
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Warmup rehearsal');
 
       // Collapse the inline editor
-      await tester.tap(find.text('Add to Schedule'));
+      await tester.tap(find.text('Done'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -911,7 +891,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio C');
       expect(find.text('Open in Google Maps'), findsNothing);
-      await tester.tap(find.text('Add to Schedule'));
+      await tester.tap(find.text('Done'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -1000,8 +980,8 @@ void main() {
         '2 hours', '1 hour', '40 minutes', '20 minutes', 'No automatic reminder',
       ]);
       expect(find.text('RSVP Reminder Manual'), findsOneWidget);
-      expect(find.text('After publication:\n48 hours · First reminder\n'
-          '72 hours · Final reminder\n84 hours · RSVP closes'), findsOneWidget);
+      expect(find.textContaining('After publication:'), findsNothing);
+      expect(find.text('Payment settings apply to the entire event (all parts combined).'), findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Additional Notes (Optional)'), findsNothing);
 
       // Custom-hours input is not visible by default
@@ -1022,7 +1002,7 @@ void main() {
       await pumpUiTransitions(tester);
 
       await addBandEventScheduleItem(tester, 'Demo Hall');
-      expect(find.textContaining('84 hours · RSVP closes'), findsOneWidget);
+      expect(find.textContaining('84 hours · RSVP closes'), findsNothing);
       expect(tester.takeException(), isNull);
       final reminderHelp = find.text('RSVP Reminder Manual');
       await tester.scrollUntilVisible(
@@ -1080,7 +1060,7 @@ void main() {
       expect(find.text('EVENT SETTINGS'), findsNothing);
       expect(hours, findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio B');
-      await tapPartAction(tester, find.text('Add to Schedule'));
+      await tapPartAction(tester, find.text('Done'));
       expect(tester.widget<TextFormField>(hours).controller!.text, '36');
       await tapPartAction(tester, find.text('Publish Event'));
       final saved = state.mockFirebase.savedBandEvents.single;
@@ -1110,7 +1090,7 @@ void main() {
       await tester.pump();
       expect(find.text('RSVP closes 36 hours after publication.'), findsOneWidget);
       await selectWindow(tester, find.text('48 hours'));
-      expect(find.textContaining('72 hours · Final reminder'), findsOneWidget);
+      expect(find.textContaining('72 hours · Final reminder'), findsNothing);
       await selectWindow(tester, find.text('Set your own time'));
       expect(tester.widget<TextFormField>(field).controller!.text, '36');
       expect(find.textContaining('72 hours · Final reminder'), findsNothing);
@@ -1681,7 +1661,7 @@ void main() {
       final addressField = find.widgetWithText(TextFormField, 'Address (optional)');
       expect(tester.getTopLeft(venueField).dy, lessThan(tester.getTopLeft(addressField).dy));
       expect(find.text('Name of Venue'), findsOneWidget);
-      expect(find.text('Street No. Required'), findsOneWidget);
+      expect(find.text('Street number and city'), findsOneWidget);
       expect(find.text('Single or Multiple Event(s) Description'), findsOneWidget);
       await tester.enterText(venueField, 'Studio A');
       await tester.enterText(addressField, address);
@@ -1699,7 +1679,7 @@ void main() {
       await tester.pump();
       expect(find.text('Open in Google Maps'), findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Dress rehearsal');
-      await tester.tap(find.text('Add to Schedule'));
+      await tester.tap(find.text('Done'));
       await pumpUiTransitions(tester);
 
       await tester.ensureVisible(find.text('Payment (optional)'));
@@ -1740,10 +1720,10 @@ void main() {
       }
       expect(reloaded.rehearsals[0].location, address);
       expect(reloaded.rehearsals[0].venue, 'Studio A');
-      expect(reloaded.rehearsals[0].latitude, 59.3642);
-      expect(reloaded.rehearsals[0].longitude, 18.1310);
-      expect(reloaded.rehearsals[0].locationPrecision, 'city');
-      expect(reloaded.rehearsals[0].city, 'Lidingö');
+      expect(reloaded.rehearsals[0].latitude, isNull);
+      expect(reloaded.rehearsals[0].longitude, isNull);
+      expect(reloaded.rehearsals[0].locationPrecision, isNull);
+      expect(reloaded.rehearsals[0].city, isNull);
       expect(savedEvent.rehearsals[0].description, isEmpty);
       expect(reloaded.rehearsals[1].location, isEmpty);
       expect(reloaded.rehearsals[1].latitude, isNull);

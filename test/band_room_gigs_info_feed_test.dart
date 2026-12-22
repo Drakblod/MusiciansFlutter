@@ -399,11 +399,13 @@ void main() {
     expect(find.text('Main Stage'), findsOneWidget);
     expect(find.text('Concert'), findsOneWidget);
 
-    await _tapBandRoom(tester, find.text('RSVPs'));
+    expect(find.text('RSVPs'), findsNothing);
+    await _tapBandRoom(tester, find.text('Event Details'));
     final results = tester.widget<EventResultsPage>(find.byType(EventResultsPage));
     expect(results.bandId, 'band_feed_test');
     expect(results.eventId, 'event_1');
-    expect(find.text('ATTENDANCE RESPONSES'), findsOneWidget);
+    expect(results.embedded, isTrue);
+    expect(find.text('RSVP RESULTS'), findsOneWidget);
     expect(find.textContaining('YES (1)'), findsOneWidget);
     expect(find.textContaining('NO (1)'), findsOneWidget);
     expect(find.textContaining('UNCERTAIN (0)'), findsOneWidget);
@@ -857,20 +859,25 @@ void main() {
     }
     await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
     expect(find.text('Concert'), findsNothing);
-    await _tapBandRoom(tester, find.text('RSVPs'));
+    expect(find.text('RSVPs'), findsNothing);
+    await _tapBandRoom(tester, find.text('Event Details'));
     expect(find.byType(EventResultsPage), findsOneWidget);
-    final earlierResult = find.byKey(const ValueKey('earlier'));
-    final laterResult = find.byKey(const ValueKey('later'));
+    final earlierResult = find.byKey(const ValueKey<(String, Object?)>(('result', 'earlier')));
+    final laterResult = find.byKey(const ValueKey<(String, Object?)>(('result', 'later')));
     expect(tester.getTopLeft(earlierResult).dy, lessThan(tester.getTopLeft(laterResult).dy));
     expect(find.descendant(of: earlierResult, matching: find.text('YES (1)')), findsOneWidget);
     expect(find.descendant(of: earlierResult, matching: find.text('NO (0)')), findsOneWidget);
     expect(find.descendant(of: laterResult, matching: find.text('YES (0)')), findsOneWidget);
     expect(find.descendant(of: laterResult, matching: find.text('NO (1)')), findsOneWidget);
+    final firstText = find.descendant(of: earlierResult, matching: find.text('Use the stage entrance.'));
+    final secondText = find.descendant(of: laterResult, matching: find.text('Bring the evening scores.'));
+    expect(firstText, findsNothing);
+    expect(secondText, findsNothing);
     await _tapBandRoom(tester, find.descendant(of: earlierResult, matching: find.text('Description / Details')));
-    expect(find.text('Use the stage entrance.'), findsNothing);
-    expect(find.text('Bring the evening scores.'), findsOneWidget);
+    expect(firstText, findsOneWidget);
+    expect(secondText, findsNothing);
     await _tapBandRoom(tester, find.descendant(of: laterResult, matching: find.text('Description / Details')));
-    expect(find.text('Bring the evening scores.'), findsNothing);
+    expect(secondText, findsOneWidget);
   });
 
   testWidgets('Events keeps excluded and ambiguous dates visible without asking for an RSVP',

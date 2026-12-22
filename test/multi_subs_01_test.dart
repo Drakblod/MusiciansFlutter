@@ -1506,7 +1506,7 @@ void main() {
       ));
       await pumpUiTransitions(tester);
 
-      expect(find.text('Finalize Event & Lock RSVPs'), findsOneWidget);
+      expect(find.text('Finalize Event'), findsOneWidget);
     });
 
     testWidgets('28. RSVP Prepopulation Audit: YES never drafted, NO drafted, UNCERTAIN & NO ANSWER require confirmation', (tester) async {

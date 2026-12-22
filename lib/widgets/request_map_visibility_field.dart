@@ -11,9 +11,7 @@ import 'package:google_fonts/google_fonts.dart';
 class MapPinLocationInfo extends StatelessWidget {
   const MapPinLocationInfo({super.key, this.message = addressHelp});
 
-  static const addressHelp = 'Include the street number and city. If the exact address is '
-      'unavailable, use Set Map Pin to choose the exact spot. Otherwise, a known '
-      'city is shown as approximate.';
+  static const addressHelp = 'If the exact address is unavailable, use “Set Map Pin” as backup.';
   static const selected = 'Map View will use the selected pin for this address.';
   final String message;
 
@@ -21,11 +19,37 @@ class MapPinLocationInfo extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Semantics(
-        header: true,
-        child: Text('Map View Pin Location', style: GoogleFonts.inter(
-          fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white,
-        )),
+      Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text('Map View Pin Location', style: GoogleFonts.inter(
+                fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white,
+              )),
+            ),
+          ),
+          if (message == addressHelp || message == selected)
+            IconButton(
+              tooltip: 'About map pins',
+              icon: const Icon(Icons.info_outline, size: 20),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Map View Pin Location'),
+                  content: const SingleChildScrollView(child: Text(
+                    'Include the street number and city for an exact match. '
+                    'If only the city is recognized, the pin shows an approximate location. '
+                    'Use Set Map Pin to choose the exact spot.\n\n'
+                    'To share audio on a separate music pin, open Map View and choose Upload Map View Pin / Audio.',
+                  )),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
       const SizedBox(height: 4),
       Text(message, style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),

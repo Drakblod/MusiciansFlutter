@@ -14,14 +14,11 @@ import '../models/band.dart';
 import '../models/user_profile.dart';
 import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
-import '../services/location_service.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/location_picker_field.dart';
 import '../widgets/open_event_address_button.dart';
-import '../widgets/request_map_visibility_field.dart';
-import '../config/feature_toggles.dart';
 
 String? _substituteInstrument(UserProfile? profile, {String? savedInstrument}) {
   var hasBandleader = false;
@@ -97,7 +94,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
   // Attached Rehearsals
   List<EventRehearsal> _rehearsals = [];
   _ScheduleDraft? _draft;
-  // Keep the new part's controllers and pin while editing a previous part.
+  // Keep the new part's controllers while editing a previous part.
   _ScheduleDraft? _pendingPart;
   final _editorKey = GlobalKey();
 
@@ -497,8 +494,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
     if (type == 'Other') return Icons.more_horiz_rounded;
     return Icons.music_note_rounded;
   }
-  _ScheduleDraft _newDraft({int? editIndex, EventRehearsal? copy}) {
-    final source = editIndex == null ? copy : _rehearsals[editIndex];
+  _ScheduleDraft _newDraft({int? editIndex}) {
+    final source = editIndex == null ? null : _rehearsals[editIndex];
     final dateText = source?.date ?? (_rehearsals.isEmpty ? '' : _rehearsals.last.date);
     final date = DateTime.tryParse(dateText);
     return _ScheduleDraft(
@@ -548,29 +545,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
     final endStr = _formatTimeOfDay(draft.end);
     final location = draft.location.text.trim();
     final description = draft.description.text.trim();
-    final previousLocation = draft.savedLocation;
-    // Before the pin fields reached the editor, an unchanged part could have
-    // an exact pin (or be hidden). Let the server preserve that choice by ID.
-    final keepUnseenPin = draft.editIndex != null &&
-        draft.source?.location == location &&
-        draft.source?.locationStatus == null &&
-        previousLocation == null &&
-        draft.selectedPin == null &&
-        !draft.visibilityChanged &&
-        location.isNotEmpty;
-    final autoPin =
-        !keepUnseenPin &&
-        FeatureToggles.enableMapView &&
-        !draft.clearPin &&
-        previousLocation == null &&
-        draft.selectedPin == null &&
-        location.isNotEmpty;
-    final pin = draft.selectedPin ?? (autoPin ? LocationService.resolveEventCity(location) : null);
-    final missingPin = autoPin && pin == null;
-    final locationStatus =
-        pin?.status.name ??
-        previousLocation?.locationStatus ??
-        (missingPin ? LocationResolutionStatus.failed.name : LocationResolutionStatus.unresolved.name);
+    // New band events have no map pin. Preserve older metadata only for
+    // the same part and unchanged address, including unseen server-side pins.
+    final previous = draft.source?.location == location ? draft.source : null;
     final updatedRehearsal = EventRehearsal(
       id: draft.editIndex != null ? draft.source!.id : 'reh_${DateTime.now().microsecondsSinceEpoch}',
       title: title,
@@ -581,16 +558,12 @@ class _CreateEventPageState extends State<CreateEventPage> {
       venue: draft.venue.text.trim(),
       description: description,
       type: draft.type,
-      latitude: pin?.latitude ?? previousLocation?.latitude,
-      longitude: pin?.longitude ?? previousLocation?.longitude,
-      locationPrecision: pin?.precision.name ?? previousLocation?.locationPrecision,
-      city: pin?.precision == LocationPrecision.city
-          ? pin!.locationLabel
-          : pin == null
-          ? previousLocation?.city
-          : null,
-      placeId: pin == null ? previousLocation?.placeId : pin.placeId,
-      locationStatus: keepUnseenPin ? null : locationStatus,
+      latitude: previous?.latitude,
+      longitude: previous?.longitude,
+      locationPrecision: previous?.locationPrecision,
+      city: previous?.city,
+      placeId: previous?.placeId,
+      locationStatus: previous == null ? LocationResolutionStatus.unresolved.name : previous.locationStatus,
     );
     final index = draft.editIndex;
     if (index == null) {
@@ -600,21 +573,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
     }
     _updateDateRangeFromRehearsals();
     _closePart();
-    if (missingPin) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('City not recognized. Edit this part and enter the full city name or use Set Map Pin.'),
-        ),
-      );
-    }
   }
 
-  void _addNext({bool duplicate = false}) {
+  void _addNext() {
     if (_partCount >= 6) return;
     while (_draft != null) {
       _finishPart();
     }
-    _replaceDraft(_newDraft(copy: duplicate ? _rehearsals.last : null));
+    _replaceDraft(_newDraft());
   }
 
   Widget _buildPartEditor(_ScheduleDraft draft) {
@@ -825,71 +791,15 @@ class _CreateEventPageState extends State<CreateEventPage> {
           const SizedBox(height: 12),
           TextFormField(
             controller: draft.location,
-            onChanged: (_) => update(() {
-              draft.selectedPin = null;
-            }),
+            onChanged: markTouched,
             style: GoogleFonts.inter(color: Colors.white),
             decoration: const InputDecoration(
               labelText: 'Address (optional)',
-              hintText: 'Street No. Required',
+              hintText: 'Street number and city',
               prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
             ),
           ),
           EventAddressFieldLink(controller: draft.location),
-          if (FeatureToggles.enableMapView)
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: draft.location,
-              builder: (context, value, _) {
-                final address = value.text.trim();
-                if (address.isEmpty) {
-                  return const SizedBox.shrink();
-                }
-                final initialPin = draft.exactPin;
-                final needsCity = initialPin == null && draft.savedLocation == null &&
-                    LocationService.resolveEventCity(address) == null;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Show in Map View'),
-                      value: !draft.clearPin,
-                      onChanged: (show) => update(() {
-                        draft.visibilityChanged = true;
-                        draft.clearPin = !show;
-                        if (!show) draft.selectedPin = null;
-                      }),
-                    ),
-                    if (!draft.clearPin && !RegExp(r'[\r\n]|://|\bwww\.|@', caseSensitive: false).hasMatch(address)) ...[
-                      MapPinLocationInfo(
-                        message: initialPin != null
-                            ? MapPinLocationInfo.selected
-                            : needsCity
-                                ? 'Enter the full city name or use Set Map Pin. Otherwise this part will be saved without a pin.'
-                                : MapPinLocationInfo.addressHelp,
-                      ),
-                      TextButton(
-                        onPressed: () async {
-                          final pin = await showRequestMapPinPicker(
-                            context, address, initialPin: initialPin,
-                          );
-                          if (pin == null ||
-                              !context.mounted ||
-                              _draft != draft ||
-                              address != draft.location.text.trim())
-                            return;
-                          update(() {
-                            draft.selectedPin = pin;
-                            draft.clearPin = false;
-                          });
-                        },
-                        child: Text(initialPin != null ? 'Change Map Pin' : 'Set Map Pin'),
-                      ),
-                    ],
-                  ],
-                );
-              },
-            ),
           const SizedBox(height: 12),
           Wrap(
             alignment: WrapAlignment.end,
@@ -897,19 +807,13 @@ class _CreateEventPageState extends State<CreateEventPage> {
             children: [
               if (isEditing || _rehearsals.isNotEmpty || _originalEvent != null)
                 TextButton(onPressed: _closePart, child: const Text('Cancel')),
-              if (!isEditing && draft.touched && _partCount < 6)
-                TextButton.icon(
-                  onPressed: () => _addNext(duplicate: true),
-                  icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: const Text('Duplicate Event'),
-                ),
               if (isEditing)
                 OutlinedButton(onPressed: _finishPart, child: const Text('Save Changes'))
               else
                 OutlinedButton.icon(
                   onPressed: _finishPart,
                   icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-                  label: const Text('Add to Schedule'),
+                  label: const Text('Done'),
                 ),
             ],
           ),
@@ -1790,12 +1694,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
 
   String? get _rsvpSummary {
     if (!_requireResponse) return 'RSVP is not required for this event.';
-    if (_usesStagedRsvp) {
-      return 'After publication:\n'
-          '48 hours · First reminder\n'
-          '72 hours · Final reminder\n'
-          '84 hours · RSVP closes';
-    }
+    if (_usesStagedRsvp) return null;
     final minutes = _selectedResponseMinutes;
     if (minutes == null) return null;
     if (minutes == _keepSavedDeadline) {
@@ -1882,49 +1781,52 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                     ],
                     const SizedBox(height: 20),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: _titleController,
-                      builder: (context, value, _) {
-                        final showQuotes = value.text.trim().isNotEmpty;
-                        return TextFormField(
-                          controller: _titleController,
-                          style: GoogleFonts.inter(color: Colors.white),
-                          decoration: InputDecoration(
-                            labelText: 'Main Event Name',
-                            hintText: 'Single or Multiple Event(s) Main Name',
-                          hintMaxLines: 2,
-                            prefixText: showQuotes ? '“' : null,
-                            suffixText: showQuotes ? '”' : null,
-                            helperText: 'Use for a single gig, tour, project or season planning.',
-                            helperMaxLines: 2,
-                          ),
-                          validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return 'Please enter an event title';
-                            }
-                            return null;
-                          },
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _descriptionController,
-                      style: GoogleFonts.inter(color: Colors.white),
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                        labelText: 'Main Event Description',
-                        hintText: 'Single or Multiple Event(s) Description',
-                        hintMaxLines: 2,
-                        helperText: _partCount > 1 ? 'Shared by all dates' : null,
-                        alignLabelWithHint: true,
+                    if (!_editingPart || _partCount == 1 || _titleController.text.trim().isEmpty) ...[
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _titleController,
+                        builder: (context, value, _) {
+                          final showQuotes = value.text.trim().isNotEmpty;
+                          return TextFormField(
+                            controller: _titleController,
+                            style: GoogleFonts.inter(color: Colors.white),
+                            decoration: InputDecoration(
+                              labelText: 'Main Event Name',
+                              hintText: 'Single or Multiple Event(s) Main Name',
+                              hintMaxLines: 2,
+                              prefixText: showQuotes ? '“' : null,
+                              suffixText: showQuotes ? '”' : null,
+                              helperText: 'Use for a single gig, tour, project or season planning.',
+                              helperMaxLines: 2,
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Please enter an event title';
+                              }
+                              return null;
+                            },
+                          );
+                        },
                       ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _descriptionController,
+                        style: GoogleFonts.inter(color: Colors.white),
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          labelText: 'Main Event Description',
+                          hintText: 'Single or Multiple Event(s) Description',
+                          hintMaxLines: 2,
+                          helperText: _partCount > 1 ? 'Shared by all dates' : null,
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     // Older events without schedule entries can still be edited.
                     if (_showsLegacyEventFields) ...[
                       LocationPickerField(
                         controller: _locationController,
+                        showMapConfirmation: false,
                         initialLocation: _canonicalLocation,
                         onLocationChanged: (loc) {
                           setState(() {
@@ -2020,12 +1922,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                         style: GoogleFonts.inter(fontSize: 12,
                                           color: AppTheme.primaryAccent, fontWeight: FontWeight.bold),
                                       )),
-                                      if (_draft == null && _partCount < 6)
-                                        IconButton(
-                                          tooltip: 'Duplicate Event',
-                                          icon: const Icon(Icons.copy_rounded, size: 18),
-                                          onPressed: () => _replaceDraft(_newDraft(copy: rehearsal)),
-                                        ),
                                       IconButton(
                                         tooltip: 'Edit Event',
                                         icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryAccent, size: 18),
@@ -2117,7 +2013,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                           color: AppTheme.primaryAccent,
                         )),
                         const SizedBox(height: 4),
-                        const Text('These settings apply to the entire schedule.',
+                        const Text('Payment settings apply to the entire event (all parts combined).',
                           style: TextStyle(color: AppTheme.textSecondary)),
                         const SizedBox(height: 12),
                     _buildPaymentFields(),
@@ -2349,33 +2245,6 @@ class _ScheduleDraft {
   TimeOfDay end;
   String type;
   bool touched;
-  CanonicalLocation? selectedPin;
-  bool clearPin;
-  bool visibilityChanged = false;
-
-  // The picker and the save path must agree about which address owns the pin.
-  EventRehearsal? get savedLocation {
-    final part = source;
-    if (clearPin || part == null ||
-        LocationService.eventAddressKey(location.text) != LocationService.eventAddressKey(part.location) ||
-        !LocationService.isValidCoordinate(part.latitude, part.longitude)) {
-      return null;
-    }
-    return part;
-  }
-
-  CanonicalLocation? get exactPin {
-    if (selectedPin != null) return selectedPin;
-    final part = savedLocation;
-    if (part == null || part.locationPrecision == 'city') return null;
-    return CanonicalLocation.exact(
-      locationLabel: part.location,
-      latitude: part.latitude!,
-      longitude: part.longitude!,
-      placeId: part.placeId,
-    );
-  }
-
   _ScheduleDraft({
     required this.date,
     required this.start,
@@ -2383,11 +2252,7 @@ class _ScheduleDraft {
     this.editIndex,
     this.source,
   }) : type = source?.type ?? 'Rehearsal',
-       touched = source != null,
-       clearPin =
-           source?.location.isNotEmpty == true &&
-           source?.locationStatus == LocationResolutionStatus.unresolved.name &&
-           !LocationService.isValidCoordinate(source?.latitude, source?.longitude) {
+       touched = source != null {
     title.text = source?.title ?? '';
     venue.text = source?.venue ?? '';
     location.text = source?.location ?? '';

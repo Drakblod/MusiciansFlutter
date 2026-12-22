@@ -13,7 +13,15 @@ const publicationLocalities = new Map([
 function parseLocality(label) {
   const [city = '', country = ''] = label.split(',').map(part => part.trim())
     .filter(part => part && !/^\d{3}\s?\d{2}$/u.test(part));
-  return { city: city.replace(/^\d{3}\s?\d{2}\s+/u, ''), country };
+  // The event editor and resolveMapAddress accept these whole-city names.
+  // Never rewrite the entered street label or infer a foreign locality.
+  const town = city.replace(/^\d{3}\s?\d{2}\s+/u, '');
+  if (!country || sweden.test(country)) {
+    const key = normalize(town);
+    if (['lidingo', 'lidingo stad', 'lidingö stad'].includes(key)) return { city: 'Lidingö', country };
+    if (['stockholmstad', 'stockholm stad', 'stockholms stad'].includes(key)) return { city: 'Stockholm', country };
+  }
+  return { city: town, country };
 }
 
 function addressLocality(address) {

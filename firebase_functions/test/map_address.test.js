@@ -1,9 +1,29 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {addressOf, matchPoint, resolveMapAddress} = require('../map_address');
+const {resolvePublicationLocation} = require('../sub_request_publication_location');
 const {buildEventProjections} = require('../event_projection');
 
 describe('Map View address display', () => {
+  it('accepts the same explicit city spellings for publishing and pin lookup', () => {
+    const known = name => name === 'Stockholm' ? {name, lat:59.3293, lng:18.0686} : null;
+    for (const [location, city] of [
+      ['Agavägen 29, Lidingö stad', 'Lidingö'],
+      ['Askrikevägen 2, Lidingo', 'Lidingö'],
+      ['Kungsgatan 63, Stockholmstad', 'Stockholm'],
+    ]) {
+      const request = resolvePublicationLocation({location}, null, null, known);
+      assert.equal(request.location, location);
+      assert.equal(request.city, city);
+      assert.equal(request.locationPrecision, 'city');
+      assert.equal(addressOf(request).city, city.toLowerCase());
+    }
+    for (const location of ['Agavägen 29, Lidingön', 'Agavägen 29, Lidingo, France', 'Agavägen 29']) {
+      assert.throws(() => resolvePublicationLocation({location}, null, null, known),
+        err => err.details?.reason === 'map-address-unresolved');
+    }
+  });
+
   const row = {location:'Askrikevägen 2, 181 28 Lidingö, Sverige', city:'Lidingö',
     latitude:59.3642, longitude:18.131, locationPrecision:'city',
     showOnMapView:true, mapAddressResolved:true, requestType:'Substitute'};

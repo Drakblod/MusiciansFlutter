@@ -987,7 +987,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
               const SizedBox(height: 12),
               const Divider(height: 1, color: Color(0xFF231F45)),
 
-              // Bottom Action Bar: Only RSVPs and Event Details buttons
+              // New events use the results entry in Event Details.
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                 child: Wrap(
@@ -995,7 +995,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (isAuthorized) TextButton.icon(
+                    if (isAuthorized && tabType != EventTabType.newEvents) TextButton.icon(
                       style: TextButton.styleFrom(
                         foregroundColor: AppTheme.primaryAccent,
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

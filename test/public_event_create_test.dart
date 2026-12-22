@@ -287,7 +287,7 @@ void main() {
       expect(find.byType(LocationPickerField), findsNothing);
       expect(find.text('Street Address (Optional)'), findsNothing);
       expect(find.text('Map View Pin Location'), findsOneWidget);
-      final address = find.widgetWithText(TextFormField, 'e.g. Strandvägen 12, Stockholm');
+      final address = find.widgetWithText(TextFormField, 'Street No. Required');
       await tester.ensureVisible(address);
       await tester.enterText(
         address,
@@ -299,9 +299,12 @@ void main() {
       await pumpUiTransitions(tester);
       expect(tester.takeException(), isNull);
       expect(toggle.hitTestable(), findsOneWidget);
+      expect(tester.getBottomLeft(toggle).dy, lessThan(tester.getTopLeft(find.text('Map View Pin Location')).dy));
+      expect(find.byTooltip('About map pins'), findsOneWidget);
       expect(tester.getRect(toggle).right, lessThanOrEqualTo(430));
       expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
       expect(find.text('Approximate city pin available.'), findsOneWidget);
+      expect(find.text('City (Optional)'), findsNothing);
       await tester.tap(toggle);
       await pumpUiTransitions(tester);
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
@@ -332,7 +335,7 @@ void main() {
       await tester.enterText(find.widgetWithText(TextFormField,
           'e.g. Stockholm Live Showcase, Jazz Jam'), 'Address-only event');
       await tester.enterText(find.widgetWithText(TextFormField,
-          'e.g. Strandvägen 12, Stockholm'), 'Strandvägen 12, Stockholm');
+          'Street No. Required'), 'Strandvägen 12, Stockholm');
       await pumpUiTransitions(tester);
       expect(find.text('Open in Google Maps'), findsOneWidget);
       expect(find.byType(LocationPickerField), findsNothing);
@@ -376,7 +379,7 @@ void main() {
         ));
         await pumpUiTransitions(tester);
       }
-      final address = find.widgetWithText(TextFormField, 'e.g. Strandvägen 12, Stockholm');
+      final address = find.widgetWithText(TextFormField, 'Street No. Required');
       Future<void> tapVisible(Finder finder) async {
         // A new address can change the height of the map section.
         await pumpUiTransitions(tester);

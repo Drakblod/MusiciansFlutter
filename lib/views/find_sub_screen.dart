@@ -541,6 +541,20 @@ class _FindSubScreenState extends State<_FindSubForm> {
   @override
   void initState() {
     super.initState();
+    // Only the locality belongs in a member request. Never copy a street
+    // or a substitute's pin into the public recruitment fields.
+    final initial = widget.initialRequest;
+    if (initial != null && initial.isNewMember) {
+      final city = initial.city ?? initial.location ?? '';
+      _newMemberCanonicalLocation = initial.locationPrecision == LocationPrecision.city &&
+              LocationService.isValidCoordinate(initial.latitude, initial.longitude) && city.trim().isNotEmpty
+          ? CanonicalLocation.city(cityName: city, latitude: initial.latitude!, longitude: initial.longitude!)
+          : LocationService.resolveEventCity(city);
+      _newMemberLocationController.text = _newMemberCanonicalLocation?.locationLabel ?? city;
+    } else {
+      _newMemberCanonicalLocation = LocationService.resolveEventCity(widget.bandAddress ?? '');
+      _newMemberLocationController.text = _newMemberCanonicalLocation?.locationLabel ?? '';
+    }
     if (widget.initialRequest != null) {
       final init = widget.initialRequest!;
       final reqTypeNorm = init.requestType?.trim().toLowerCase();
@@ -1177,7 +1191,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   }
 
   CanonicalLocation? _draftMapLocation(EventStaffingSection section, {bool cityOnly = false}) {
-    final saved = cityOnly ? section.canonicalLocation : section.currentPin ?? _savedAddressLocation(section);
+    final saved = cityOnly ? _newMemberCanonicalLocation : section.currentPin ?? _savedAddressLocation(section);
     if (cityOnly) {
       return saved != null && saved.precision == LocationPrecision.city && saved.hasValidCoordinates
           ? saved : null;
@@ -1250,7 +1264,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     bool cityOnly = false,
     String? scopeLabel,
   }) => ValueListenableBuilder<TextEditingValue>(
-    valueListenable: section.locationController,
+    valueListenable: cityOnly ? _newMemberLocationController : section.locationController,
     builder: (context, _, _) => RequestMapVisibilityField(
       enabled: enabled,
       location: cityOnly && _hasBandAddress ? null : _draftMapLocation(section, cityOnly: cityOnly),
@@ -2093,11 +2107,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
                             }
                           } else if (val == 'New Member') {
                             _currentMode = 'new_member';
-                            // Changing to New Member: invalidate exact venue coordinates and require city-level confirmation
-                            _newMemberCanonicalLocation = null;
-                            for (final s in _eventSections) {
-                              s.canonicalLocation = CanonicalLocation.unresolved(s.locationController.text);
-                            }
                           } else {
                             _currentMode = 'other';
                             for (final s in _eventSections) {
@@ -2295,20 +2304,20 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   LocationPickerField(
                     wrapCitySuggestion: true,
                     key: ValueKey('location_picker_new_member_'),
-                    controller: section.locationController,
-                    initialLocation: section.canonicalLocation,
-                    onLocationChanged: (loc) => setState(() => section.canonicalLocation = loc),
+                    controller: _newMemberLocationController,
+                    initialLocation: _newMemberCanonicalLocation,
+                    onLocationChanged: (loc) => setState(() => _newMemberCanonicalLocation = loc),
                     cityPrecisionOnly: true,
                     label: 'City / Country',
                     hint: 'e.g. Solna, Sweden',
                     showMapConfirmation: false,
                   ),
-                  _mapVisibilityHeading(cityOnly: true),
                   _mapVisibilityField(section,
                     enabled: _showNewMemberOnMap,
                     onChanged: (value) => setState(() => _showNewMemberOnMap = value),
                     cityOnly: true,
                   ),
+                  _mapVisibilityHeading(cityOnly: true),
                 ] else ...[
                   // For Substitute and Other:
                   // 2. Event Type
@@ -2498,7 +2507,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     addressTextOnly: !FeatureToggles.enableMapAuthoringInForms,
                   ),
                   if (isSubstitute && section.slots.any((slot) => slot.status == 'draft')) ...[
-                    _mapVisibilityHeading(),
                     for (final (index, slot) in section.slots.indexed)
                       if (slot.status == 'draft')
                         _mapVisibilityField(
@@ -2506,16 +2514,17 @@ class _FindSubScreenState extends State<_FindSubForm> {
                           enabled: slot.showOnMapView,
                           onChanged: (value) => setState(() => slot.showOnMapView = value),
                           scopeLabel: section.slots.length > 1
-                              ? 'Substitute ${index + 1} · ${slot.instrument}'
+                              ? '${slot.instrument} · #${index + 1}'
                               : null,
                         ),
+                    _mapVisibilityHeading(),
                   ],
                   if (!isSubstitute && identical(section, _eventSections.first)) ...[
-                    _mapVisibilityHeading(),
                     _mapVisibilityField(section,
                       enabled: _showOtherOnMap,
                       onChanged: (value) => setState(() => _showOtherOnMap = value),
                     ),
+                    _mapVisibilityHeading(),
                   ],
                   if (isSubstitute
                       ? section.slots.any((slot) => slot.status == 'draft' && slot.showOnMapView)
@@ -3570,7 +3579,6 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   Future<void> _submitNewMemberRequest() async {
     final appState = Provider.of<AppState>(context, listen: false);
-    final profile = appState.currentUserProfile;
     final effectiveBandId = widget.bandId ?? appState.activeBandId;
 
     if (_selectedNewMemberInstrument.trim().isEmpty) {
@@ -3600,14 +3608,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
       final newMemberDesc = (sec != null && sec.descriptionController.text.trim().isNotEmpty)
           ? sec.descriptionController.text.trim()
           : _newMemberDescriptionController.text.trim();
-      final newMemberLoc = (sec != null && sec.locationController.text.trim().isNotEmpty)
-          ? sec.locationController.text.trim()
-          : (_newMemberLocationController.text.trim().isNotEmpty
-              ? _newMemberLocationController.text.trim()
-              : (_locationController.text.trim().isNotEmpty
-                  ? _locationController.text.trim()
-                  : (profile?.location ?? 'Stockholm, Sweden')));
-      final effectiveCanon = sec?.canonicalLocation ?? _newMemberCanonicalLocation;
+      final newMemberLoc = _newMemberLocationController.text.trim();
+      final effectiveCanon = _newMemberCanonicalLocation;
       // New Band Member strictly requires confirmed city-level location.
       // Exact venue coordinates from a previous selection or unconfirmed text must never be silently accepted.
       if (effectiveCanon == null || !effectiveCanon.hasValidCoordinates || effectiveCanon.precision != LocationPrecision.city) {
@@ -3626,7 +3628,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       String? mPlaceId; // Stale placeId and exact-address metadata are cleared for New Band Member
       LocationResolutionStatus mStatus = LocationResolutionStatus.resolved;
       final cleanCityLabel = LocationService.extractCityLabel(newMemberLoc);
-      final finalLocLabel = cleanCityLabel.isNotEmpty ? cleanCityLabel : (newMemberLoc.isNotEmpty ? newMemberLoc : 'Stockholm');
+      final finalLocLabel = cleanCityLabel.isNotEmpty ? cleanCityLabel : effectiveCanon.locationLabel;
       final effectiveBandName = _bandName ?? appState.activeBandName ?? 'Freelance Band';
       final now = DateTime.now();
       final groupId = 'req_group_member_${now.microsecondsSinceEpoch}';

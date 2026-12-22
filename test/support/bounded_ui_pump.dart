@@ -44,7 +44,7 @@ Future<void> addBandEventScheduleItem(WidgetTester tester, String venueName) asy
   await tester.ensureVisible(venue);
   await tester.enterText(venue, venueName);
   await tester.pump();
-  final confirm = find.text('Add to Schedule');
+  final confirm = find.text('Done');
   await tester.ensureVisible(confirm);
   await tester.tap(confirm);
   await pumpUiTransitions(tester);

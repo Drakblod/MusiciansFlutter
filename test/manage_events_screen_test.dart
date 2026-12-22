@@ -240,8 +240,8 @@ void main() {
       // Finalized event should NOT be in NEW EVENTS tab
       expect(find.text('”Finalized Stadium Tour”'), findsNothing);
 
-      // RSVPs and Event Details buttons
-      expect(find.text('RSVPs'), findsWidgets);
+      // New events have one route to the results, through Event Details.
+      expect(find.text('RSVPs'), findsNothing);
       expect(find.text('Event Details'), findsWidgets);
     });
 

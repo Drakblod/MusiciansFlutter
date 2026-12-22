@@ -584,14 +584,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      final field = find.widgetWithText(TextFormField, 'City / Country');
-      expect(find.text('Enter a city, then tap Confirm city.'), findsOneWidget);
-      await tester.enterText(field, 'Solna, Sweden');
-      await tester.pump();
-      final confirm = find.text('Confirm city · Solna');
-      expect(confirm, findsOneWidget);
-      await tester.tap(confirm);
-      await tester.pump();
+      expect(find.text('Confirm city · Solna'), findsNothing);
       expect(find.text('City confirmed · Solna'), findsOneWidget);
       expect(find.textContaining('Official Band Address (Torget 7, Solna)'), findsOneWidget);
       expect(find.text('Approximate city pin available.'), findsNothing);
@@ -739,7 +732,7 @@ void main() {
       final cityHelp = find.text('Show this request in Map View. Confirm your city to show an approximate pin. No street address is shown.');
       expect(cityHelp, findsOneWidget);
       expect(tester.getTopLeft(cityHelp).dy, greaterThan(tester.getBottomLeft(heading).dy));
-      expect(tester.getTopLeft(mapSwitch).dy, closeTo(tester.getBottomLeft(cityHelp).dy, 0.1));
+      expect(tester.getBottomLeft(mapSwitch).dy, lessThan(tester.getTopLeft(heading).dy));
       expect(find.text(_addressMapHelp), findsNothing);
 
       expect(find.textContaining('An exact pin needs'), findsNothing);
@@ -1017,11 +1010,11 @@ void main() {
       expect(tester.widget<Text>(heading).style, tester.widget<Text>(find.text('Paid Gig')).style);
       expect(tester.getTopLeft(heading).dy, greaterThan(tester.getBottomLeft(find.byType(LocationPickerField)).dy));
       expect(tester.getTopLeft(help).dy, greaterThan(tester.getBottomLeft(heading).dy));
-      expect(tester.getTopLeft(switches.first).dy, closeTo(tester.getBottomLeft(help).dy, 0.1));
+      expect(tester.getBottomLeft(switches.last).dy, lessThan(tester.getTopLeft(heading).dy));
       expect(tester.getBottomLeft(find.text('Description / Details')).dy,
           lessThan(tester.getTopLeft(find.text('Date & Time')).dy));
-      expect(find.textContaining('Substitute 1 · Electric Guitar'), findsOneWidget);
-      expect(find.textContaining('Substitute 2 · Electric Guitar'), findsOneWidget);
+      expect(tester.widgetList<RequestMapVisibilityField>(switches).map((w) => w.scopeLabel),
+          ['Electric Guitar · #1', 'Electric Guitar · #2']);
 
       await tester.ensureVisible(switches.first);
       await tester.tap(switches.first);
@@ -1351,7 +1344,7 @@ void main() {
       expect(heading, findsOneWidget);
       expect(help, findsOneWidget);
       expect(tester.getTopLeft(heading).dy, greaterThan(tester.getBottomLeft(find.byType(LocationPickerField)).dy));
-      expect(tester.getTopLeft(mapSwitch).dy, closeTo(tester.getBottomLeft(help).dy, 0.1));
+      expect(tester.getBottomLeft(mapSwitch).dy, lessThan(tester.getTopLeft(heading).dy));
       await tester.ensureVisible(mapSwitch);
       await tester.tap(mapSwitch);
       await tester.pump();
