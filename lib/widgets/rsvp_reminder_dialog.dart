@@ -92,7 +92,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     return deadline == null ? null : deadline - _nowMs;
   }
 
-  int? get _nextReminderMs {
+  String? get _nextReminder {
     if (widget.event.rsvpTimeline != BandEvent.stagedRsvpTimeline ||
         !widget.event.requireResponse) {
       return null;
@@ -100,7 +100,9 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     final published = widget.event.createdAt;
     if (published <= 0) return null;
     final first = published + const Duration(hours: 48).inMilliseconds - _nowMs;
-    return first > 0 ? first : null;
+    if (first > 0) return 'First reminder in ${_formatRemainingTime(first)}';
+    final last = first + const Duration(hours: 24).inMilliseconds;
+    return last > 0 ? 'Final reminder in ${_formatRemainingTime(last)}' : null;
   }
 
   // Receipt state
@@ -368,6 +370,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
 
   Widget _buildSchedulePreview(EventRehearsal item, int number) {
     final title = bandEventScheduleItemTitle(item, widget.event.title);
+    final type = bandEventSpecificTypeLabel(item.type);
     final dateTime = formatBandEventScheduleItemDateTime(item);
     final place = formatBandEventVenueAddress(item.venue, item.location);
     final description = item.description.trim();
@@ -381,6 +384,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
           title == null ? 'Event $number' : 'Event $number · $title',
           style: style.copyWith(fontWeight: FontWeight.bold),
         ),
+        if (type != null) Text(type, style: style),
         if (dateTime.isNotEmpty) Text(dateTime, style: style),
         if (place != null) Text(place, style: style),
         if (description.isNotEmpty)
@@ -392,6 +396,15 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
     );
   }
 
+  Widget _paymentInfo(BandEventPayment payment, TextStyle style) {
+    final amount = NumberFormat('#,##0', 'en_US').format(payment.amount);
+    return Text(
+      'Payment: $amount SEK${payment.details.trim().isEmpty ? '' : '\n${payment.details.trim()}'}',
+      textAlign: TextAlign.center,
+      style: style,
+    );
+  }
+
   Widget _buildPromptContent() {
     final remainingMs = _remainingMs;
     final dateFormatted = _formatEventDate();
@@ -399,9 +412,13 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
         ? null
         : bandEventOverviewVenueAddress(widget.event);
     final schedule = widget.event.rehearsals;
-    final description = (schedule.length == 1
-        ? schedule.single.description
-        : widget.event.description).trim();
+    final band = widget.bandName?.trim() ?? '';
+    final event = widget.event;
+    final type = bandEventSpecificTypeLabel(schedule.length == 1 ? schedule.single.type : '') ??
+        bandEventSpecificTypeLabel(event.eventType);
+    final description = schedule.length == 1 && schedule.single.description.trim().isNotEmpty
+        ? schedule.single.description.trim() : event.description.trim();
+    final infoStyle = GoogleFonts.inter(fontSize: 13, color: Colors.black87);
 
     return Container(
       width: double.infinity,
@@ -421,14 +438,16 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (RsvpDeadlineUtils.stagedReminderCopy(widget.event, nowMs: _nowMs)
-              case final String copy) ...[
-            Text(copy, textAlign: TextAlign.center,
+              case final copy?) ...[
+            Text(copy.title, textAlign: TextAlign.center,
+                style: infoStyle.copyWith(fontWeight: FontWeight.bold)),
+            Text(copy.body, textAlign: TextAlign.center,
                 style: GoogleFonts.inter(fontSize: 13, color: Colors.black87)),
             const SizedBox(height: 8),
           ],
-          if (_nextReminderMs case final int remaining)
+          if (_nextReminder case final String next)
             Text(
-              'First reminder in ${_formatRemainingTime(remaining)}',
+              next,
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(fontSize: 13, color: Colors.black87),
             ),
@@ -469,26 +488,26 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                 ),
           const SizedBox(height: 14),
 
-          if (_hasMultipleItems)
+          if (band.isNotEmpty)
             Text(
-              (widget.bandName?.trim().isNotEmpty ?? false)
-                  ? widget.bandName!.trim()
-                  : 'Band',
+              band,
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(fontSize: 13, color: Colors.black87),
             ),
-          // Event Title
-          Text(
-            widget.event.title,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.outfit(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: Colors.black,
+          if (event.title.trim().isNotEmpty)
+            Text(
+              event.title.trim(),
+              textAlign: TextAlign.center,
+              style: GoogleFonts.outfit(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: Colors.black,
+              ),
             ),
-          ),
           const SizedBox(height: 4),
 
+          if (!_hasMultipleItems && type != null)
+            Text(type, textAlign: TextAlign.center, style: infoStyle),
           if (venueAddress != null) ...[
             Text(
               venueAddress,
@@ -508,9 +527,12 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
               fontWeight: FontWeight.w500,
             ),
           ),
+          if (!_hasMultipleItems && event.payment != null)
+            _paymentInfo(event.payment!, infoStyle),
           if (!_hasMultipleItems && description.isNotEmpty) ...[
             TextButton(
               onPressed: () => setState(() => _showDescription = !_showDescription),
+              style: TextButton.styleFrom(foregroundColor: const Color(0xFF6A1B9A)),
               child: Text(_showDescription
                   ? 'Hide description'
                   : 'Description / Details'),
@@ -534,9 +556,13 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
               icon: Icon(_showDescription ? Icons.expand_less : Icons.expand_more),
               label: Text(_showDescription ? 'Hide event details' : 'Show event details'),
             ),
-            if (_showDescription)
+            if (_showDescription) ...[
+              if (type != null && schedule.every((item) => bandEventSpecificTypeLabel(item.type) == null))
+                Text(type, style: infoStyle),
+              if (event.payment != null) _paymentInfo(event.payment!, infoStyle),
               for (final (index, item) in sortedBandEventSchedule(schedule).indexed)
                 _buildSchedulePreview(item, index + 1),
+            ],
           ] else if (_isSubmitting)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),

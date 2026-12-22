@@ -40,20 +40,26 @@ class RsvpDeadlineUtils {
     return null;
   }
 
-  static String? stagedReminderCopy(BandEvent event, {required int nowMs}) {
-    if (!event.requireResponse || event.rsvpTimeline != BandEvent.stagedRsvpTimeline) return null;
-    final published = event.createdAt;
-    if (published <= 0 || hasRsvpDeadlinePassed(event, nowMs: nowMs)) {
+  static ({String title, String body})? stagedReminderCopy(
+    BandEvent event, {required int nowMs}
+  ) {
+    if (!event.requireResponse || event.rsvpTimeline != BandEvent.stagedRsvpTimeline ||
+        event.createdAt <= 0 || hasRsvpDeadlinePassed(event, nowMs: nowMs)) {
       return null;
     }
-    final elapsed = Duration(milliseconds: nowMs - published);
+    final elapsed = Duration(milliseconds: nowMs - event.createdAt);
     if (elapsed >= const Duration(hours: 72)) {
-      return "FINAL REMINDER: Please note that if you don't respond within "
-          '12 hours, your Bandleader or Event Creator may start looking for a substitute.';
+      return (
+        title: 'EVENT REQUEST - FINAL REMINDER',
+        body: 'Please be aware that if you do not respond to your event request '
+            'within 12 hours, your Bandleader (or other Event Creator) reserves '
+            'the right to look for a substitute.',
+      );
     }
-    return elapsed >= const Duration(hours: 48)
-        ? 'ACTION REQUIRED: Please respond within 24 hours.'
-        : null;
+    if (elapsed >= const Duration(hours: 48)) {
+      return (title: 'EVENT REQUEST REMINDER', body: 'Please respond within 24 hours.');
+    }
+    return (title: 'EVENT REQUEST', body: 'Please respond within 48 hours.');
   }
 
   static bool hasRsvpDeadlinePassed(BandEvent event, {required int nowMs}) {

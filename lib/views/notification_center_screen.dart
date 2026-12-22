@@ -667,8 +667,10 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
       _ => false,
     };
 
-    final isReminder = item.type == 'event_reminder';
-    final wrapTitle = isRequest || isReminder;
+    final isEventNotice = const {
+      'event_invite', 'event_reminder', 'event_finalized', 'event_ready_to_finalize',
+    }.contains(item.type);
+    final wrapTitle = isRequest || isEventNotice;
     final title = Text(
       item.title,
       style: GoogleFonts.outfit(
@@ -768,8 +770,8 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                       height: 1.3,
                     ),
                     // The remaining RSVP time is at the end of the reminder.
-                    maxLines: isReminder ? null : 2,
-                    overflow: isReminder ? TextOverflow.visible : TextOverflow.ellipsis,
+                    maxLines: isEventNotice ? null : 2,
+                    overflow: isEventNotice ? TextOverflow.visible : TextOverflow.ellipsis,
                   ),
                 ],
               ),

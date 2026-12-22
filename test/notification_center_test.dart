@@ -512,12 +512,15 @@ void main() {
       await pumpUiTransitions(tester);
 
       for (final (type, title, body) in [
-        ('event_reminder', 'Event RSVP Reminder',
-            "FINAL REMINDER: Please note that if you don't respond within 12 hours, "
-            'your Bandleader or Event Creator may start looking for a substitute. '
+        ('event_invite', 'EVENT REQUEST', 'Test band • Concert\nPlease respond within 48 hours. RSVP closes in 84h.'),
+        ('event_reminder', 'EVENT REQUEST - FINAL REMINDER',
+            'Please be aware that if you do not respond to your event request within 12 hours, '
+            'your Bandleader (or other Event Creator) reserves the right to look for a substitute. '
             'RSVP closes in 11h 43m.'),
-        ('event_reminder', 'Event RSVP Reminder',
-            'ACTION REQUIRED: Please respond within 24 hours. RSVP closes in 35h 55m.'),
+        ('event_reminder', 'EVENT REQUEST REMINDER',
+            'Please respond within 24 hours. RSVP closes in 35h 55m.'),
+        ('event_finalized', 'Event Finalized',
+            'Test band • Concert\nYour Band Event has been Finalized (see more details in "Events").'),
         ('sub_request', 'Substitute · Electric Guitar', 'Test band'),
         ('grouped_sub_request', 'New Band Member · Tenor Sax, Electric Guitar', 'Test band'),
       ]) {

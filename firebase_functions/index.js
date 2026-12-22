@@ -305,6 +305,7 @@ exports.onBandEventReadModelWritten = onValueWritten({
   await eventReadModels.reconcile(db, bandId, eventId);
   const before = event.data.before.val();
   const after = event.data.after.val();
+  await eventRsvpReminders.notifyFinalized(db, bandId, eventId, before, after, publishNotification);
   if (eventReadiness.eventAudienceChanged(before, after)) {
     await eventReadiness.notifyEventChange(db, bandId, eventId, before, after, publishNotification);
   }
@@ -344,6 +345,7 @@ function resolveNotificationFeatureId(notif) {
       return 'collabs';
     case 'band_room_message':
     case 'band_section_chat':
+    case 'event_finalized':
     case 'event_invite':
     case 'event_reminder':
     case 'event_ready_to_finalize':

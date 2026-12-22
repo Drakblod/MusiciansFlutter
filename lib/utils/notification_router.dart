@@ -216,6 +216,7 @@ class NotificationRouter {
         return EventDetailsPage(
           bandId: bandId, eventId: eventId, initialEvent: event,
           notificationNotice: route['eventNotice'] as String?,
+          notificationType: route['type'] as String?,
         );
       case 'other':
         final conversationId = route['conversationId'] as String?;

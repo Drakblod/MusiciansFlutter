@@ -95,12 +95,14 @@ void main() {
     Map<String, EventResponse> responses = const {},
     int? rsvpDeadline,
     DateTime? publishedAt,
+    BandEventPayment? payment,
   }) {
     return BandEvent(
       id: id,
       title: title,
       description: description,
       eventType: 'Concert',
+      payment: payment,
       location: location,
       startDateTime: startDateTime,
       endDateTime: endDateTime,
@@ -266,13 +268,16 @@ void main() {
       expect(start, greaterThanOrEqualTo(0));
       expect(lines.skip(start), [
         'Event 1',
+        'Rehearsal',
         'Tuesday, December 8, 2026 • 17:30 - 18:30',
         'Rehearsal Studio',
         'Event 2 · Main show',
+        'Rehearsal',
         'Tuesday, December 8, 2026 • 19:00 - 21:00',
         'Concert Hall · Hall Street 12',
         'Bring the printed score.',
         'Event 3 · Encore',
+        'Rehearsal',
         'Thursday, December 10, 2026 • 17:30 - 20:00',
         'Other Street 34',
         'Bring the keyboard.',
@@ -360,6 +365,29 @@ void main() {
       expect(find.text('Response deadline passed'), findsOneWidget);
     });
 
+    testWidgets('Invitation shows the band, part type, optional payment and expandable details', (tester) async {
+      final published = DateTime.utc(2027, 1, 1);
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(
+          publishedAt: published,
+          rehearsals: [gig.copyWith(type: 'Concert')],
+          payment: const BandEventPayment(amount: 1500, details: 'After soundcheck'),
+        ),
+        mockFirebase: MockRsvpFirebaseService(),
+        clock: () => published,
+      ));
+      await tester.pumpAndSettle();
+      for (final label in ['EVENT REQUEST', 'Demo Band', 'Concert',
+        'Payment: 1,500 SEK\nAfter soundcheck', 'YES', 'NO', 'UNCERTAIN']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.text('Bring the printed score.'), findsNothing);
+      await tester.ensureVisible(find.text('Description / Details'));
+      await tester.tap(find.text('Description / Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bring the printed score.'), findsOneWidget);
+    });
+
     testWidgets('Staged RSVP countdown and copy follow the publication clock', (tester) async {
       final published = DateTime.utc(2027, 1, 1);
       var now = published.add(const Duration(hours: 47, minutes: 59));
@@ -369,16 +397,20 @@ void main() {
         clock: () => now,
       ));
       expect(find.text('First reminder in 1m'), findsOneWidget);
-      expect(find.textContaining('ACTION REQUIRED'), findsNothing);
+      expect(find.text('EVENT REQUEST'), findsOneWidget);
+      expect(find.text('Please respond within 48 hours.'), findsOneWidget);
 
       now = published.add(const Duration(hours: 48));
       await tester.pump(const Duration(minutes: 1));
-      expect(find.text('ACTION REQUIRED: Please respond within 24 hours.'), findsOneWidget);
+      expect(find.text('EVENT REQUEST REMINDER'), findsOneWidget);
+      expect(find.text('Please respond within 24 hours.'), findsOneWidget);
+      expect(find.text('Final reminder in 24h'), findsOneWidget);
       expect(find.text('RSVP closes in: 36h', findRichText: true), findsOneWidget);
 
       now = published.add(const Duration(hours: 72, minutes: 17));
       await tester.pump(const Duration(minutes: 1));
-      expect(find.textContaining('FINAL REMINDER'), findsOneWidget);
+      expect(find.text('EVENT REQUEST - FINAL REMINDER'), findsOneWidget);
+      expect(find.textContaining('reserves the right to look for a substitute.'), findsOneWidget);
       expect(find.text('RSVP closes in: 11h 43m', findRichText: true), findsOneWidget);
 
       now = published.add(const Duration(hours: 84));

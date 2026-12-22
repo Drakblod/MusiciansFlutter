@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { validMember } = require('./band_membership_index');
 const { authorizeRequest, normalize } = require('./membership_authority');
 const { canFinalizeReadyEvent, substituteReadiness } = require('./event_readiness');
+const { finalizationTarget, owesRsvp } = require('./event_rsvp_reminders');
 const { effectiveRsvpDeadlineMs, stagedRsvpTimeline } = require('./rsvp_deadline');
 const {
   safeKey, feedPath, routesPath, signalPath, isAccountRevoked, withNotificationWriter,
@@ -91,7 +92,18 @@ async function authorizedEvent(db, uid, bandId, eventId) {
   const memberAccess = currentMember(member);
   if (!event || ['deleted', 'cancelled', 'canceled', 'inactive', 'archived'].includes(normalize(field(event, 'Status'))) ||
       (!memberAccess && !directlyInvited)) throw unavailable();
-  return { event, bandName, memberAccess };
+  return { event, bandName, memberAccess, member };
+}
+
+function durationLabel(totalMinutes) {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return [hours ? `${hours}h` : '', minutes ? `${minutes}m` : ''].filter(Boolean).join(' ');
+}
+
+function eventMessage(bandName, event, notice) {
+  const heading = [bandName, event.title || event.eventType].filter(Boolean).join(' • ');
+  return [heading, notice].filter(Boolean).join('\n');
 }
 
 function summaryParts(source, bandName, format, isEvent = false) {
@@ -142,7 +154,7 @@ async function resolveRoute(db, uid, route, options, { preview = false, slotId }
     if (!current) throw unavailable();
     const ready = current.generation != null;
     const body = ready
-      ? 'Your substitutes have now been confirmed. Would you like to finalize this event?'
+      ? 'Your substitute(s) have now been confirmed and your band seems complete. Would you like to finalize this event?'
       : 'This event is no longer ready to finalize. Review its current status in Event Details.';
     return { kind: 'event', title: ready ? 'Event Ready to Finalize' : 'Event Status Changed',
       body, eventNotice: body, bandId, eventId, memberAccess: true };
@@ -154,24 +166,50 @@ async function resolveRoute(db, uid, route, options, { preview = false, slotId }
       body: 'All RSVPs received. ' + summary(ready.event, ready.bandName, options.format, true),
       bandId, eventId, memberAccess: true };
   }
-  if (eventTypes.has(type)) {
-    const { event, bandName, memberAccess } = await authorizedEvent(db, uid, bandId, eventId);
-    const title = type === 'event_invite' ? 'Event Request' :
-      type === 'event_reminder' ? 'Event RSVP Reminder' : 'Event RSVP Milestone';
-    const stage = event.rsvpTimeline === stagedRsvpTimeline ? route.reminderStage : null;
-    let eventNotice;
-    if (type === 'event_reminder' && ['48h', '72h'].includes(stage)) {
-      const remainingMinutes = Math.ceil((effectiveRsvpDeadlineMs(event) - Date.now()) / 60_000);
-      const copy = stage === '48h'
-        ? 'ACTION REQUIRED: Please respond within 24 hours.'
-        : "FINAL REMINDER: Please note that if you don't respond within 12 hours, your Bandleader or Event Creator may start looking for a substitute.";
-      const hours = Math.floor(remainingMinutes / 60);
-      const minutes = remainingMinutes % 60;
-      const time = [hours > 0 ? `${hours}h` : '', minutes > 0 ? `${minutes}m` : ''].filter(Boolean).join(' ');
-      eventNotice = remainingMinutes > 0 ? `${copy} RSVP closes in ${time}.` : 'Response deadline passed.';
+  if (type === 'event_finalized') {
+    if (!safeKey(bandId) || !safeKey(eventId)) throw unavailable();
+    const target = await finalizationTarget(db, uid, route);
+    if (!target) throw unavailable();
+    const title = 'Event Finalized';
+    if (target.kind === 'request') {
+      return { kind: 'request', title, body: summary(target.request, null, options.format),
+        ...(preview ? {} : { request: requestItem(target.id, target.request, options) }) };
     }
-    return { kind: 'event', title, body: eventNotice ?? summary(event, bandName, options.format, true),
-      ...(eventNotice ? { eventNotice } : {}), bandId, eventId, memberAccess };
+    const { event, bandName, memberAccess } = await authorizedEvent(db, uid, bandId, eventId);
+    const eventNotice = 'Your Band Event has been Finalized (see more details in "Events").';
+    return { kind: 'event', title, body: eventMessage(bandName, event, eventNotice),
+      eventNotice, bandId, eventId, memberAccess };
+  }
+  if (eventTypes.has(type)) {
+    const { event, bandName, memberAccess, member } = await authorizedEvent(db, uid, bandId, eventId);
+    let title = type === 'event_invite' ? 'Event Request' :
+      type === 'event_reminder' ? 'Event RSVP Reminder' : 'Event RSVP Milestone';
+    let eventNotice;
+    const stage = type === 'event_invite' ? 'invite' : type === 'event_reminder' ? route.reminderStage : null;
+    const staged = event.rsvpTimeline === stagedRsvpTimeline && event.requireResponse &&
+      ['invite', '48h', '72h'].includes(stage);
+    if (staged) {
+      title = stage === 'invite' ? 'EVENT REQUEST' :
+        stage === '48h' ? 'EVENT REQUEST REMINDER' : 'EVENT REQUEST - FINAL REMINDER';
+      if (!event.isLocked && owesRsvp(event, { [uid]: member }, uid)) {
+        const remaining = Math.ceil((effectiveRsvpDeadlineMs(event) - Date.now()) / 60_000);
+        // Historical rows must not ask for a reply in a window that has passed.
+        const current = remaining > 36 * 60 ? 'invite' : remaining > 12 * 60 ? '48h' : '72h';
+        if (remaining <= 0) eventNotice = 'Response deadline passed.';
+        else if (stage === current) {
+          const copy = stage === 'invite' ? 'Please respond within 48 hours.' :
+            stage === '48h' ? 'Please respond within 24 hours.' :
+              'Please be aware that if you do not respond to your event request within 12 hours, ' +
+              'your Bandleader (or other Event Creator) reserves the right to look for a substitute.';
+          const next = stage === 'invite' ? 'First reminder' : 'Final reminder';
+          const until = stage === 'invite' ? remaining - 36 * 60 : remaining - 12 * 60;
+          const reminder = until > 0 ? `${next} in ${durationLabel(until)}. ` : '';
+          eventNotice = `${copy} ${reminder}RSVP closes in ${durationLabel(remaining)}.`;
+        }
+      }
+    }
+    const body = staged ? eventMessage(bandName, event, eventNotice) : summary(event, bandName, options.format, true);
+    return { kind: 'event', title, body, ...(eventNotice ? { eventNotice } : {}), bandId, eventId, memberAccess };
   }
   if (responseTypes.has(type)) {
     if (!safeKey(subRequestId) || !safeKey(responderId)) throw unavailable();

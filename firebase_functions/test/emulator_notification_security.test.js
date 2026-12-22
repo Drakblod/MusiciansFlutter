@@ -35,6 +35,7 @@ describe('Native notification payloads and sound resources', () => {
       ['grouped_sub_request', 'Substitute Request'],
       ['sub_request_response', 'Substitute Request Response'],
       ['event_invite', 'Event Request'],
+      ['event_finalized', 'Event Finalized'],
       ['event_reminder', 'Event Request'],
       ['event_ready_to_finalize', 'Event Ready to Finalize'],
       ['gig_finalized', 'Gig Confirmed'],
@@ -450,6 +451,64 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal((await get(db, `${eventPath}/ScheduleResponses/early_show/${member.uid}`)).status, 'Yes');
     });
 
+    it('notifies attending members and guests once per finalized event, even with vacancies', async () => {
+      const [leader, yes, no, guest, uncertain, excluded] =
+        await Promise.all(Array.from({length:6}, () => client()));
+      const bandId = 'final_' + suffix;
+      const eventId = 'concert_' + suffix;
+      const path = `Bands/${bandId}/Events/${eventId}`;
+      const when = new Date(Date.now() + 10 * 86_400_000).toISOString();
+      const member = {Role:'Member', Status:'active'};
+      const reply = status => ({status, timestamp:new Date().toISOString()});
+      const before = {
+        createdBy:leader.uid, title:'Final concert', startDateTime:when, endDateTime:when,
+        requireResponse:true, rsvpTimeline:'48h-72h-84h-v1', createdAt:Date.now(),
+        excludedMemberIds:[excluded.uid],
+        externalInvitees:{[guest.uid]:{source:'manual',status:'pending'}},
+        rehearsals:[{id:'early'},{id:'late'}],
+        Responses:{[no.uid]:reply('Yes')},
+        ScheduleResponses:{
+          early:{[yes.uid]:reply('No'), [no.uid]:reply('No'), [uncertain.uid]:reply('Uncertain')},
+          late:{[yes.uid]:reply('Yes'), [guest.uid]:reply('Yes'), [no.uid]:reply('No'),
+            [excluded.uid]:reply('Yes'), [uncertain.uid]:reply('Maybe')},
+        },
+      };
+      await db.ref(`Bands/${bandId}`).set({
+        Name:'Demo', Members_band:{[leader.uid]:{Role:'Leader',Status:'active'},
+          [yes.uid]:member,[no.uid]:member,[uncertain.uid]:member,[excluded.uid]:member},
+        Events:{[eventId]:before},
+      });
+      const finalized = row => row.type === 'event_finalized' && row.eventId === eventId;
+      const action = action => leader.call('mutateBandEvent',{action,bandId,eventId});
+      const id = await waitForRoute(db, yes.uid, finalized, () => action('lock'));
+      const guestId = await waitForRoute(db, guest.uid, finalized, async () => {});
+      const after = await get(db, path);
+      const reminders = require('../event_rsvp_reminders');
+      const sent = [];
+      const record = async (uid, type, key, route, options) => {
+        if (await options.canPublish()) sent.push(uid);
+      };
+      await reminders.notifyFinalized(db, bandId, eventId, before, after, record);
+      assert.deepEqual(sent.sort(), [yes.uid, guest.uid].sort());
+      await reminders.notifyFinalized(db, bandId, eventId, before, after,
+        (...args) => delivery.publish(db, {}, ...args));
+      for (const actor of [leader, yes, no, guest, uncertain, excluded]) {
+        const rows = Object.values(await get(db, `notificationRoutesV2/${actor.uid}`) || {}).filter(finalized);
+        assert.equal(rows.length, [yes,guest].includes(actor) ? 1 : 0);
+      }
+      const open = (actor, notificationId) => actor.call('resolveNotification', {notificationId});
+      const notice = await open(yes, id);
+      assert.deepEqual([notice.kind, notice.bandId, notice.eventId], ['event',bandId,eventId]);
+      assert.equal(notice.eventNotice, 'Your Band Event has been Finalized (see more details in "Events").');
+      assert.equal((await open(guest, guestId)).memberAccess, false);
+      await assert.rejects(open(no, id), notFound);
+      await action('unlock');
+      await assert.rejects(open(yes, id), notFound);
+      sent.length = 0;
+      await reminders.notifyFinalized(db, bandId, eventId, before, after, record);
+      assert.deepEqual(sent, []);
+    });
+
     it('waits for unpublished scheduled substitute positions and rechecks readiness on open', async () => {
       const [creator, leader, member, substitute] =
         await Promise.all([client(), client(), client(), client()]);
@@ -519,7 +578,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       const resolve = () => creator.call('resolveNotification', {notificationId:ready[0][0]});
       const before = await resolve();
       assert.deepEqual([before.kind,before.bandId,before.eventId], ['event',bandId,eventId]);
-      assert.equal(before.body, 'Your substitutes have now been confirmed. Would you like to finalize this event?');
+      assert.equal(before.body, 'Your substitute(s) have now been confirmed and your band seems complete. Would you like to finalize this event?');
       const revoked = await leader.call('revokeSubstituteAssignment', last);
       assert.equal(revoked.status, 'published');
       assert.equal(await get(db, `${eventPath}/substituteAssignments/${last.subRequestId}`), null);
@@ -538,6 +597,15 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal(fallback.length, 1);
       const fallbackRoute = await leader.call('resolveNotification', {notificationId:fallback[0][0]});
       assert.equal(fallbackRoute.body, before.body);
+      const confirmationId = await waitForRoute(db, substitute.uid,
+        row => row.type === 'event_finalized' && row.eventId === eventId,
+        () => leader.call('mutateBandEvent', {action:'lock', bandId, eventId}));
+      const notice = await substitute.call('resolveNotification', {notificationId:confirmationId});
+      assert.equal(notice.kind, 'request');
+      assert.ok([first.subRequestId, last.subRequestId].includes(notice.request.id));
+      assert.equal(notice.eventId, undefined);
+      assert.equal(Object.values(await get(db, `notificationRoutesV2/${substitute.uid}`))
+        .filter(row => row.type === 'event_finalized' && row.eventId === eventId).length, 1);
     });
 
     it('claims ready Events once per canonical RSVP audience and rechecks exact-band manager authority', async () => {

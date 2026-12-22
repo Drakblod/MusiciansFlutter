@@ -64,6 +64,7 @@ class EventDetailsPage extends StatefulWidget {
   final bool? isFromNewEvents;
   final DateTime Function()? clock;
   final String? notificationNotice;
+  final String? notificationType;
 
   const EventDetailsPage({
     super.key,
@@ -74,6 +75,7 @@ class EventDetailsPage extends StatefulWidget {
     this.isFromNewEvents,
     this.clock,
     this.notificationNotice,
+    this.notificationType,
   });
 
   @override
@@ -718,6 +720,16 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final needsScheduleResponse = scheduleItems.any((item) =>
         responseIds.contains(item.scheduleItemId) &&
         classifyEventResponse(item.status) == EventResponseStatus.noAnswer);
+    // A notification is a snapshot. Only the current saved responses determine
+    // whether its call to action still applies, even while the page is open.
+    final showNotice = switch (widget.notificationType) {
+      'event_invite' || 'event_reminder' => !isRsvpDisabled && event.requireResponse &&
+          (hasSchedule ? needsScheduleResponse :
+              classifyEventResponse(legacyDetails?.status) == EventResponseStatus.noAnswer),
+      'event_finalized' => event.isLocked,
+      'event_ready_to_finalize' => !event.isLocked,
+      _ => true,
+    };
 
     return GradientScaffold(
       appBar: const CustomTopBar(
@@ -738,7 +750,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                   containerId: widget.bandId,
                 ),
               ),
-            if (widget.notificationNotice case final String notice)
+            if (widget.notificationNotice case final String notice when showNotice)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(notice),
@@ -767,7 +779,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Event Finalized & Confirmed',
+                            'Event Finalized',
                             style: GoogleFonts.inter(
                               fontSize: 14,
                               fontWeight: FontWeight.bold,
@@ -778,7 +790,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                           Text(
                             event.lockedAt != null
                                 ? 'Finalized by ${_cachedProfiles[event.lockedBy]?.displayName ?? _cachedProfiles[event.lockedBy]?.nickname ?? "Organizer"} on ${DateFormat('MMM d, yyyy HH:mm').format(DateTime.fromMillisecondsSinceEpoch(event.lockedAt!))}'
-                                : 'All subs and members confirmed. RSVPs locked.',
+                                : 'RSVPs locked.',
                             style: GoogleFonts.inter(
                               fontSize: 11,
                               color: AppTheme.textSecondary,
@@ -1516,7 +1528,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                     builder: (context) => AlertDialog(
                       backgroundColor: const Color(0xFF0F0C20),
                       title: Text("Finalize Event?", style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold)),
-                      content: Text("Are you sure all subs and members are confirmed and everything is a go? Finalizing locks RSVPs for all schedule items and sets the event status to Finalized.", style: GoogleFonts.inter(color: AppTheme.textSecondary)),
+                      content: Text("Finalizing locks RSVPs for all dates. You can finalize with open positions and keep looking for substitutes in Find Musician.", style: GoogleFonts.inter(color: AppTheme.textSecondary)),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(context, false), child: Text("Cancel", style: GoogleFonts.inter(color: AppTheme.textSecondary))),
                         ElevatedButton(
@@ -1565,7 +1577,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text("Event finalized successfully! All subs/members confirmed."), backgroundColor: AppTheme.success),
+                          const SnackBar(content: Text("Event finalized. RSVPs are locked."), backgroundColor: AppTheme.success),
                         );
                       }
                     } catch (e) {

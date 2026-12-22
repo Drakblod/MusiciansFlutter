@@ -198,6 +198,7 @@ void main() {
     String role = 'Member',
     String currentUserId = 'user_1',
     DateTime Function()? clock,
+    String? reminderNotice,
   }) {
     mockFirebase.mockEvent = event;
     mockFirebase.mockMembers = [
@@ -211,10 +212,41 @@ void main() {
           bandId: 'band_1',
           eventId: event.id ?? 'evt_1',
           initialEvent: event,
+          notificationType: reminderNotice == null ? null : 'event_reminder',
+          notificationNotice: reminderNotice,
           clock: clock,
         ),
       ),
     );
+  }
+
+  for (final pending in [true, false]) {
+    testWidgets('Reminder notice depends on remaining scheduled answers (pending: $pending)', (tester) async {
+      final published = DateTime.utc(2027, 1, 1);
+      const notice = 'Please respond within 24 hours.';
+      final event = BandEvent.fromJson({
+        'title': 'Two sets',
+        'startDateTime': '2027-01-08T19:00:00Z',
+        'endDateTime': '2027-01-09T21:00:00Z',
+        'createdAt': published.millisecondsSinceEpoch,
+        'requireResponse': true,
+        'rsvpTimeline': BandEvent.stagedRsvpTimeline,
+        'rehearsals': [
+          {'id':'set1', 'date':'2027-01-08', 'startTime':'19:00', 'endTime':'21:00'},
+          {'id':'set2', 'date':'2027-01-09', 'startTime':'19:00', 'endTime':'21:00'},
+        ],
+        'ScheduleResponses': {
+          'set1': {'user_1': {'status':'YES', 'timestamp':published.toIso8601String()}},
+          if (!pending) 'set2': {'user_1': {'status':'Uncertain', 'timestamp':published.toIso8601String()}},
+        },
+      }, 'evt_1');
+      await tester.pumpWidget(createTestWidget(
+        event: event, mockFirebase: MockEventDetailsFirebaseService(),
+        clock: () => published.add(const Duration(hours: 49)), reminderNotice: notice,
+      ));
+      await tester.pump();
+      expect(find.text(notice), pending ? findsOneWidget : findsNothing);
+    });
   }
 
   for (final scenario in ['member', 'leader', 'answered', 'removed']) {
@@ -596,7 +628,7 @@ void main() {
       await tester.tap(find.text('No thanks'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
-      expect(find.text('Event finalized successfully! All subs/members confirmed.'), findsOneWidget);
+      expect(find.text('Event finalized. RSVPs are locked.'), findsOneWidget);
 
       await tester.ensureVisible(delete);
       await tester.tap(delete);
@@ -755,7 +787,7 @@ void main() {
 
           await tester.tap(find.text('Event Details'));
           await pumpRoute();
-          expect(find.text('Event Finalized & Confirmed'), findsOneWidget);
+          expect(find.text('Event Finalized'), findsOneWidget);
           expectDetails(onEventDetails: true);
           if (isMultiDate) {
             expect(find.text('Travel included'), findsNothing);

@@ -59,6 +59,7 @@ class AppNotification {
         return 'collabs';
       case 'band_room_message':
       case 'band_section_chat':
+      case 'event_finalized':
       case 'event_invite':
       case 'event_reminder':
       case 'event_ready_to_finalize':
@@ -91,6 +92,7 @@ class AppNotification {
       case 'band_room_message':
       case 'band_section_chat':
         return 'messages';
+      case 'event_finalized':
       case 'event_invite':
       case 'event_reminder':
       case 'event_ready_to_finalize':
