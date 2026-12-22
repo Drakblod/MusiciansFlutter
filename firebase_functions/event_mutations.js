@@ -1,10 +1,10 @@
 'use strict';
 const {HttpsError}=require('firebase-functions/v2/https');
-const {createHash}=require('node:crypto');
+const {createHash,randomUUID}=require('node:crypto');
 const {key,manualInvite,legacyCalendarEvent,eventPayment,schedulePin}=require('./event_read_models');
 const {requireManager}=require('./membership_authority');
 const {eligible,scheduleObligations}=require('./event_readiness');
-const {assertActive,filterFields,filterText}=require('./user_safety');
+const {assertActive,filterFields,filterText,eventChat}=require('./user_safety');
 const {effectiveRsvpDeadlineMs,isBeforeRsvpDeadline,stagedRsvpTimeline}=require('./rsvp_deadline');
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const text=(value,max=4000)=>typeof value==='string'&&value.trim().length>0&&
@@ -114,6 +114,13 @@ async function mutate(db,uid,data) {
   const {action,bandId,eventId}=data;
   if(!key(bandId)||!key(eventId))throw new HttpsError('invalid-argument','Invalid Event identity.');
   const ref=db.ref(`Bands/${bandId}/Events/${eventId}`);
+  if(action==='openChat'){
+    const chat=await eventChat(db,uid,bandId,eventId);
+    if(data.roomId!==chat.roomId)throw new HttpsError('permission-denied','Event room unavailable.');
+    // Rules also require live membership and the same room and audience.
+    await db.ref(chat.path+'/access/'+uid).set(chat.audience);
+    return {success:true,eventId};
+  }
   if(action==='inviteResponse'){
     const status=text(data.status,20)?.toLowerCase();
     if(!['attending','maybe','declined'].includes(status))
@@ -153,10 +160,48 @@ async function mutate(db,uid,data) {
     await db.ref(`Bands/${bandId}/Calendar/${eventId}`).set({...safe,CreatorId:uid});
     return {success:true,eventId};
   }
-  if(action==='delete'){
-    await ref.remove();return {success:true,eventId};
-  }
   const prior=(await ref.get()).val();
+  const roomId=prior?.temporaryRoomId;
+  const roomPath=key(roomId) ? `Bands/${bandId}/eventRooms/${roomId}` : null;
+  if(action==='delete'){
+    const changes={[`Bands/${bandId}/Events/${eventId}`]:null,
+      [`eventRoomChats/${bandId}/${eventId}`]:null};
+    if(roomPath){
+      const room=(await db.ref(roomPath).get()).val();
+      if(room?.eventId===eventId && room.bandId===bandId)changes[roomPath]=null;
+    }
+    await db.ref().update(changes);
+    return {success:true,eventId};
+  }
+  if(action==='closeChat'||action==='deleteChat'){
+    // requireManager above checks the current band role. The menu belongs to
+    // the creator only. Never accept a room from a different event or band.
+    if(!roomPath || data.roomId!==roomId || prior.createdBy!==uid)
+      throw new HttpsError('permission-denied','Event room unavailable.');
+    const roomRef=db.ref(roomPath);
+    const matches=room=>room?.bandId===bandId && room.eventId===eventId && room.createdBy===uid;
+    if(!matches((await roomRef.get()).val()))
+      throw new HttpsError('permission-denied','Event room unavailable.');
+    if(action==='closeChat'){
+      // Do not recreate a room if a concurrent deletion wins.
+      const result=await roomRef.transaction(room=>{
+        if(room==null)return room;
+        if(!matches(room))return;
+        return {...room,isClosed:true};
+      });
+      if(!result.committed || !result.snapshot.exists())
+        throw new HttpsError('not-found','Event room unavailable.');
+    }else{
+      // Remove only this chat, its grants and the event pointer in one write.
+      await db.ref().update({
+        [roomPath]:null,
+        [`eventRoomChats/${bandId}/${eventId}/${roomId}`]:null,
+        [`Bands/${bandId}/Events/${eventId}/temporaryRoomId`]:null,
+        [`Bands/${bandId}/Events/${eventId}/chatAudienceVersion`]:null,
+      });
+    }
+    return {success:true,eventId};
+  }
   if(action==='save'){
     const {createEventChat}=data;
     if(createEventChat!==undefined && typeof createEventChat!=='boolean')
@@ -185,6 +230,7 @@ async function mutate(db,uid,data) {
           eventId,bandId,name:`${event.title} Chat`,createdAt:now,createdBy:uid,
           isTemporary:true,isClosed:false,members:{[uid]:'leader'},
         };
+        event.chatAudienceVersion=randomUUID();
         await db.ref(`Bands/${bandId}`).update({
           [`Events/${eventId}`]:{...event,temporaryRoomId:roomId},
           [`eventRooms/${roomId}`]:room,
@@ -197,6 +243,12 @@ async function mutate(db,uid,data) {
         delete safe.rsvpDeadline;
         safe.reminderIntervalHours=null;
       }
+      // An exclusion list is an array, so RTDB rules cannot query it by uid.
+      // Invalidate prior room access atomically when that audience changes.
+      if(prior.temporaryRoomId && Object.hasOwn(safe,'excludedMemberIds') &&
+          JSON.stringify(safe.excludedMemberIds)!==JSON.stringify(prior.excludedMemberIds??[])){
+        safe.chatAudienceVersion=randomUUID();
+      }
       await ref.update({...safe,updatedAt:Date.now()});
     }
     return {success:true,eventId};
@@ -208,7 +260,7 @@ async function mutate(db,uid,data) {
       lockedBy:locked?uid:null,updatedAt:Date.now()});
   }else if(action==='setRoom'){
     if(!key(data.roomId))throw new HttpsError('invalid-argument','Invalid Event room.');
-    await ref.update({temporaryRoomId:data.roomId,updatedAt:Date.now()});
+    await ref.update({temporaryRoomId:data.roomId,chatAudienceVersion:randomUUID(),updatedAt:Date.now()});
   }else if(action==='addInvitees'){
     if(!Array.isArray(data.userIds)||data.userIds.length>100||!data.userIds.every(key))
       throw new HttpsError('invalid-argument','Invalid invitation targets.');

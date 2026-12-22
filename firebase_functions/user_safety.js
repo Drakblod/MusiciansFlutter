@@ -2,7 +2,7 @@
 
 const {createHash} = require('node:crypto');
 const {HttpsError} = require('firebase-functions/v2/https');
-const {key, manualInvite, memberEvent} = require('./event_read_models');
+const {key, manualInvite, memberEvent, excludedIds} = require('./event_read_models');
 const {currentMember, authorizedEvent} = require('./notification_access');
 const authority = require('./membership_authority');
 const {withContentWrite} = require('./account_deletion');
@@ -85,6 +85,21 @@ function chatMember(value) {
   return value && typeof value === 'object' && Object.keys(value).length > 0 &&
     ['Status', 'status'].every(field => value[field] == null ||
       (typeof value[field] === 'string' && /^ *(active|on_hold|temporarily_off) *$/i.test(value[field])));
+}
+
+// Use the canonical event and room, never a client-provided list of participants.
+async function eventChat(db, uid, bandId, eventId) {
+  if (!key(bandId) || !key(eventId)) throw badInput();
+  const base = 'Bands/' + bandId + '/';
+  const member = await at(db, base + 'Members_band/' + uid);
+  if (!chatMember(member)) throw unavailable();
+  const event = await at(db, base + 'Events/' + eventId);
+  const roomId = event?.temporaryRoomId;
+  if (!key(roomId) || excludedIds(event).includes(uid)) throw unavailable();
+  const room = await at(db, base + 'eventRooms/' + roomId);
+  if (room?.eventId !== eventId || room.bandId !== bandId || room.isClosed !== false) throw unavailable();
+  return {roomId, path: 'eventRoomChats/' + bandId + '/' + eventId + '/' + roomId,
+    audience: event.chatAudienceVersion ?? 'original'};
 }
 
 const categories = {
@@ -197,6 +212,12 @@ async function target(db, uid, input) {
     record = conversation.messages?.[id];
     ownerId = record?.senderId ?? record?.SenderId;
     fields = messageFields;
+  } else if (kind === 'event_message') {
+    const chat = await eventChat(db, uid, containerId, input.eventId);
+    path = chat.path + '/messages/' + id;
+    record = await at(db, path);
+    ownerId = record?.SenderId;
+    fields = messageFields;
   } else if (kind === 'band_message' || kind === 'band_file') {
     if (!key(containerId)) throw badInput();
     if (!chatMember(await at(db, 'Bands/' + containerId + '/Members_band/' + uid))) throw unavailable();
@@ -308,7 +329,7 @@ async function redactRsvpNote(db, row) {
 
 async function hide(db, row) {
   const {kind, itemId: id, path} = row;
-  if (kind === 'message' || kind === 'band_message') return redactMessage(db, row);
+  if (kind === 'message' || kind === 'band_message' || kind === 'event_message') return redactMessage(db, row);
   if (rsvpNoteKinds.has(kind)) return redactRsvpNote(db, row);
   if (kind === 'band_file') {
     const media = await at(db, 'storageMediaObjects/' + id);
@@ -468,4 +489,4 @@ async function handler(admin, request) {
   }
 }
 
-module.exports = {assertActive, contactAllowed, filterFields, filterText, handler, mediaKinds, requireContact, requireReviewedUpload};
+module.exports = {eventChat, assertActive, contactAllowed, filterFields, filterText, handler, mediaKinds, requireContact, requireReviewedUpload};

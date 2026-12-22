@@ -664,6 +664,39 @@
       ".read": false,
       ".write": false
     },
+    "eventRoomChats": {
+      "$bandId": {
+        "$eventId": {
+          "$roomId": {
+            "messages": {
+              ".read": "auth != null && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && !root.child('accountContentState').child(auth.uid).child('deleting').exists() && root.child('moderationSuspensions').child(auth.uid).val() != true && root.child('Bands').child($bandId).child('Events').child($eventId).child('temporaryRoomId').val() == $roomId && root.child('Bands').child($bandId).child('eventRooms').child($roomId).child('eventId').val() == $eventId && root.child('Bands').child($bandId).child('eventRooms').child($roomId).child('bandId').val() == $bandId && root.child('Bands').child($bandId).child('eventRooms').child($roomId).child('isClosed').val() == false && root.child('eventRoomChats').child($bandId).child($eventId).child($roomId).child('access').child(auth.uid).val() == (root.child('Bands').child($bandId).child('Events').child($eventId).child('chatAudienceVersion').exists() ? root.child('Bands').child($bandId).child('Events').child($eventId).child('chatAudienceVersion').val() : 'original')",
+              ".indexOn": [
+                "Timestamp"
+              ],
+              "$messageId": {
+                ".write": "auth != null && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).hasChildren() && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('Status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && (!root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').exists() || (root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').isString() && root.child('Bands').child($bandId).child('Members_band').child(auth.uid).child('status').val().matches(/^ *(active|on_hold|temporarily_off) *$/i))) && !root.child('accountContentState').child(auth.uid).child('deleting').exists() && root.child('moderationSuspensions').child(auth.uid).val() != true && root.child('Bands').child($bandId).child('Events').child($eventId).child('temporaryRoomId').val() == $roomId && root.child('Bands').child($bandId).child('eventRooms').child($roomId).child('eventId').val() == $eventId && root.child('Bands').child($bandId).child('eventRooms').child($roomId).child('bandId').val() == $bandId && root.child('Bands').child($bandId).child('eventRooms').child($roomId).child('isClosed').val() == false && root.child('eventRoomChats').child($bandId).child($eventId).child($roomId).child('access').child(auth.uid).val() == (root.child('Bands').child($bandId).child('Events').child($eventId).child('chatAudienceVersion').exists() ? root.child('Bands').child($bandId).child('Events').child($eventId).child('chatAudienceVersion').val() : 'original') && !data.exists() && newData.child('SenderId').val() == auth.uid",
+                ".validate": "newData.hasChildren(['SenderId','Text','Timestamp'])",
+                "SenderId": {
+                  ".validate": "newData.isString()"
+                },
+                "SenderName": {
+                  ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i) && newData.val().length <= 200"
+                },
+                "Text": {
+                  ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i) && newData.val().length > 0 && newData.val().length <= 4000"
+                },
+                "Timestamp": {
+                  ".validate": "newData.isString() && newData.val().length <= 40"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "bandconversations": {
       ".read": false,
       ".write": false,

@@ -4477,6 +4477,7 @@ exports.deleteBand = onCall({ region: 'europe-west1' }, async (request) => {
 
     // 2. Remove band conversations & section conversations
     updates[`/bandconversations/${trimmedBandId}`] = null;
+    updates[`/eventRoomChats/${trimmedBandId}`] = null;
     updates[`/bandSectionConversations/${trimmedBandId}`] = null;
 
     // Atomically revalidate ownership and delete canonical band; no client fallback.

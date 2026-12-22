@@ -155,7 +155,18 @@ function noteChanges(event, uid) {
 
 async function cleanupSharedContent(db, uid) {
   await forEachPage(db, 'conversations', (id, row) => cleanConversation(db, id, row, uid));
-  // Both ordinary band and temporary event-room messages live here.
+  await forEachPage(db, 'eventRoomChats', async (bandId, events) => {
+    for (const [eventId, rooms] of Object.entries(events)) {
+      for (const [roomId, room] of Object.entries(rooms)) {
+        const {changes} = chatChanges(room, uid);
+        if (room.access?.[uid] != null) changes['access/' + uid] = null;
+        if (Object.keys(changes).length) {
+          await db.ref(`eventRoomChats/${bandId}/${eventId}/${roomId}`).update(changes);
+        }
+      }
+    }
+  });
+  // Ordinary band messages and legacy composite event-room paths.
   await forEachPage(db, 'bandconversations', async (id, row) => {
     const {changes} = chatChanges(row, uid);
     if (Object.keys(changes).length) await db.ref('bandconversations/' + id).update(changes);

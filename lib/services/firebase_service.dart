@@ -2257,9 +2257,35 @@ class FirebaseService {
   // ==========================================
 
   Stream<List<Message>> subscribeToBandMessages(String bandId) {
-    return _dbRef(
-      'bandconversations/$bandId/messages',
-    ).orderByChild('Timestamp').onValue.map((event) {
+    return _chatMessages('bandconversations/$bandId/messages');
+  }
+
+  String _roomPath(EventRoom room) =>
+      'eventRoomChats/${room.bandId}/${room.eventId}/${room.roomId}/messages';
+
+  Stream<List<Message>> subscribeToEventMessages(EventRoom room) async* {
+    await _functions.httpsCallable('mutateBandEvent').call({
+      'action': 'openChat',
+      'bandId': room.bandId,
+      'eventId': room.eventId,
+      'roomId': room.roomId,
+    });
+    yield* _chatMessages(_roomPath(room));
+  }
+
+  Future<void> sendEventMessageAsync(EventRoom room, String text, String senderName) async {
+    final uid = currentUserId;
+    if (uid == null) throw StateError('Sign in to send messages.');
+    await _dbRef(_roomPath(room)).push().set({
+      'SenderId': uid,
+      'SenderName': senderName,
+      'Text': text,
+      'Timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  Stream<List<Message>> _chatMessages(String path) {
+    return _dbRef(path).orderByChild('Timestamp').onValue.map((event) {
       final List<Message> list = [];
       final data = event.snapshot.value;
       if (data is Map) {
@@ -3740,20 +3766,19 @@ class FirebaseService {
     }
   }
 
-  Future<void> closeOrDeleteEventRoomAsync(
-    String bandId,
-    String roomId,
-    bool deleteRoom,
-  ) async {
-    try {
-      if (deleteRoom) {
-        await _dbRef('Bands/$bandId/eventRooms/$roomId').remove();
-      } else {
-        await _dbRef('Bands/$bandId/eventRooms/$roomId/isClosed').set(true);
-      }
-    } catch (e) { _rethrowAccessDenied(e);
-      debugPrint('[FirebaseService] closeOrDeleteEventRoomAsync notice: $e');
-    }
+  Stream<bool?> watchEventRoomClosed(String bandId, String roomId) =>
+      _dbRef('Bands/$bandId/eventRooms/$roomId/isClosed')
+          .onValue
+          .map((event) => event.snapshot.value as bool?)
+          .distinct();
+
+  Future<void> closeOrDeleteEventRoomAsync(EventRoom room, {required bool deleteRoom}) async {
+    await _functions.httpsCallable('mutateBandEvent').call({
+      'action': deleteRoom ? 'deleteChat' : 'closeChat',
+      'bandId': room.bandId,
+      'eventId': room.eventId,
+      'roomId': room.roomId,
+    });
   }
 
   // ==========================================

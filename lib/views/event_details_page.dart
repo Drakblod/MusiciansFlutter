@@ -103,6 +103,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
   }
   bool _eventResolved = false;
   StreamSubscription<BandEvent?>? _eventSubscription;
+  Stream<bool?>? _roomClosed;
   String? _bandName;
   String? _ownBandMusicalRole;
   Map<String, UserProfile> _cachedProfiles = {};
@@ -213,6 +214,11 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
             _eventResolved=true;
             _canManageEvent=false;
           }else{
+            final roomId = updatedEvent?.temporaryRoomId;
+            if (roomId != _event?.temporaryRoomId) {
+              _roomClosed = roomId == null || roomId.isEmpty ? null
+                  : appState.firebaseService.watchEventRoomClosed(widget.bandId, roomId);
+            }
             _event=updatedEvent;
             _eventResolved=true;
             if (updatedEvent != null) {
@@ -1771,62 +1777,74 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
             // Open Event Chat (Single Button Near Bottom - Hidden for Past Events)
             if (!isEventPast && event.temporaryRoomId != null && event.temporaryRoomId!.isNotEmpty) ...[
-              AnimatedTapDetector(
-                onTap: () {
-                  final eventRoom = EventRoom(
-                    roomId: event.temporaryRoomId!,
-                    eventId: widget.eventId,
-                    bandId: widget.bandId,
-                    name: '${event.title} Chat',
-                    createdAt: event.createdAt,
-                    createdBy: event.createdBy,
-                  );
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => EventRoomChatScreen(
+              StreamBuilder<bool?>(
+                key: ValueKey(event.temporaryRoomId),
+                stream: _roomClosed,
+                builder: (context, snapshot) {
+                  if (!snapshot.hasData) return const SizedBox.shrink();
+                  final closed = snapshot.data!;
+                  if (closed && (!_canManageEvent || currentUserId != event.createdBy)) {
+                    return const Text('Event chat closed', style: TextStyle(color: AppTheme.textSecondary));
+                  }
+                  return AnimatedTapDetector(
+                    onTap: () {
+                      final eventRoom = EventRoom(
+                        roomId: event.temporaryRoomId!,
+                        eventId: widget.eventId,
                         bandId: widget.bandId,
-                        eventRoom: eventRoom,
+                        name: '${event.title} Chat',
+                        createdAt: event.createdAt,
+                        createdBy: event.createdBy,
+                      );
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => EventRoomChatScreen(
+                            bandId: widget.bandId,
+                            eventRoom: eventRoom,
+                            canManage: _canManageEvent,
+                          ),
+                        ),
+                      );
+                    },
+                    child: Container(
+                      height: 48,
+                      margin: const EdgeInsets.only(bottom: 20),
+                      decoration: BoxDecoration(
+                        color: AppTheme.cardBackground,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.primaryAccent, width: 1.5),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.forum_outlined, color: AppTheme.primaryAccent, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            closed ? 'Event Chat Closed' : 'Open Event Chat',
+                            style: GoogleFonts.inter(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryAccent,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'CHAT',
+                              style: GoogleFonts.inter(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );
                 },
-                child: Container(
-                  height: 48,
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.primaryAccent, width: 1.5),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.forum_outlined, color: AppTheme.primaryAccent, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        "Open Event Chat",
-                        style: GoogleFonts.inter(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryAccent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          'CHAT',
-                          style: GoogleFonts.inter(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ],
 

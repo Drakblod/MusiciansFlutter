@@ -273,6 +273,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       const uid = owner + '_shared';
       const sender = await client(uid);
       const group = 'group_' + tag, room = band + '_room_event_1', session = 'session_' + tag;
+      const chatPath = 'eventRoomChats/' + band + '/shared/' + room;
       const section = 'section_' + tag;
       const sectionBand = 'section_band_' + tag;
       const members = {[uid]:true,[viewer]:true};
@@ -290,6 +291,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         ['conversations/' + session]:{conversationType:'session_chat',participants:members,Participants:[uid],messages},
         ['userConversations/' + viewer + '/' + group]:{participantCount:2,lastMessageSenderId:uid,
           lastMessageText:'Deleted quote',lastMessageSenderName:'Former member',hasUnread:true},
+        [chatPath]:{messages, access:{[uid]:'original', [viewer]:'original'}},
         ['bandconversations/' + room + '/messages']:messages,
         ['bandconversations/' + band + '/messages']:messages,
         ['Bands/' + band + '/GigsNews']:{mine:{authorId:uid,content:'My news'},other:{authorId:viewer,content:'Keep news'}},
@@ -324,7 +326,8 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal(inbox.lastMessageSenderName,undefined);
       assert.equal(inbox.lastMessageText,undefined);
       assert.equal(inbox.participantCount,1);
-      for (const path of ['bandconversations/' + room,'bandconversations/' + band,
+      assert.deepEqual(await read(chatPath + '/access'), {[viewer]:'original'});
+      for (const path of [chatPath,'bandconversations/' + room,'bandconversations/' + band,
         'conversations/' + session,'conversations/' + group,'conversations/legacy_' + tag + '_9']) {
         const after = await read(path + '/messages');
         assert.equal(after.mine,undefined);
