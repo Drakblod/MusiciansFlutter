@@ -223,7 +223,7 @@ void main() {
   for (final pending in [true, false]) {
     testWidgets('Reminder notice depends on remaining scheduled answers (pending: $pending)', (tester) async {
       final published = DateTime.utc(2027, 1, 1);
-      const notice = 'Please respond within 24 hours.';
+      const notice = 'Please respond before the final reminder. Final reminder in 23h. RSVP closes in 35h.';
       final event = BandEvent.fromJson({
         'title': 'Two sets',
         'startDateTime': '2027-01-08T19:00:00Z',

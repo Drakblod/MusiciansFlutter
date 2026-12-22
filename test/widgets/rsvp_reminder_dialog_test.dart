@@ -398,20 +398,35 @@ void main() {
       ));
       expect(find.text('First reminder in 1m'), findsOneWidget);
       expect(find.text('EVENT REQUEST'), findsOneWidget);
-      expect(find.text('Please respond within 48 hours.'), findsOneWidget);
+      expect(find.text('Please respond before the first reminder.'), findsOneWidget);
 
       now = published.add(const Duration(hours: 48));
       await tester.pump(const Duration(minutes: 1));
       expect(find.text('EVENT REQUEST REMINDER'), findsOneWidget);
-      expect(find.text('Please respond within 24 hours.'), findsOneWidget);
+      expect(find.text('Please respond before the final reminder.'), findsOneWidget);
       expect(find.text('Final reminder in 24h'), findsOneWidget);
       expect(find.text('RSVP closes in: 36h', findRichText: true), findsOneWidget);
+
+      now = published.add(const Duration(hours: 50, minutes: 17));
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.text('Final reminder in 21h 43m'), findsOneWidget);
+      expect(find.textContaining('within 24 hours'), findsNothing);
 
       now = published.add(const Duration(hours: 72, minutes: 17));
       await tester.pump(const Duration(minutes: 1));
       expect(find.text('EVENT REQUEST - FINAL REMINDER'), findsOneWidget);
       expect(find.textContaining('reserves the right to look for a substitute.'), findsOneWidget);
       expect(find.text('RSVP closes in: 11h 43m', findRichText: true), findsOneWidget);
+
+      now = published.add(const Duration(hours: 78));
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.textContaining('before RSVP closes'), findsOneWidget);
+      expect(find.textContaining('within 12 hours'), findsNothing);
+      expect(find.text('RSVP closes in: 6h', findRichText: true), findsOneWidget);
+
+      now = published.add(const Duration(hours: 83, minutes: 59, seconds: 59));
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.text('RSVP closes in: Less than 1 min', findRichText: true), findsOneWidget);
 
       now = published.add(const Duration(hours: 84));
       await tester.pump(const Duration(minutes: 1));

@@ -95,7 +95,9 @@ async function authorizedEvent(db, uid, bandId, eventId) {
   return { event, bandName, memberAccess, member };
 }
 
-function durationLabel(totalMinutes) {
+function durationLabel(ms) {
+  const totalMinutes = Math.floor(ms / 60_000);
+  if (totalMinutes < 1) return 'less than 1 min';
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return [hours ? `${hours}h` : '', minutes ? `${minutes}m` : ''].filter(Boolean).join(' ');
@@ -192,19 +194,21 @@ async function resolveRoute(db, uid, route, options, { preview = false, slotId }
       title = stage === 'invite' ? 'EVENT REQUEST' :
         stage === '48h' ? 'EVENT REQUEST REMINDER' : 'EVENT REQUEST - FINAL REMINDER';
       if (!event.isLocked && owesRsvp(event, { [uid]: member }, uid)) {
-        const remaining = Math.ceil((effectiveRsvpDeadlineMs(event) - Date.now()) / 60_000);
+        const remaining = effectiveRsvpDeadlineMs(event) - Date.now();
+        const hour = 3_600_000;
         // Historical rows must not ask for a reply in a window that has passed.
-        const current = remaining > 36 * 60 ? 'invite' : remaining > 12 * 60 ? '48h' : '72h';
+        const current = remaining > 36 * hour ? 'invite' : remaining > 12 * hour ? '48h' : '72h';
         if (remaining <= 0) eventNotice = 'Response deadline passed.';
         else if (stage === current) {
-          const copy = stage === 'invite' ? 'Please respond within 48 hours.' :
-            stage === '48h' ? 'Please respond within 24 hours.' :
-              'Please be aware that if you do not respond to your event request within 12 hours, ' +
-              'your Bandleader (or other Event Creator) reserves the right to look for a substitute.';
-          const next = stage === 'invite' ? 'First reminder' : 'Final reminder';
-          const until = stage === 'invite' ? remaining - 36 * 60 : remaining - 12 * 60;
-          const reminder = until > 0 ? `${next} in ${durationLabel(until)}. ` : '';
-          eventNotice = `${copy} ${reminder}RSVP closes in ${durationLabel(remaining)}.`;
+          const closes = `RSVP closes in ${durationLabel(remaining)}.`;
+          if (stage === '72h') {
+            eventNotice = 'Please be aware that if you do not respond to your event request before RSVP closes, ' +
+              'your Bandleader (or other Event Creator) reserves the right to look for a substitute. ' + closes;
+          } else {
+            const next = stage === 'invite' ? 'First reminder' : 'Final reminder';
+            const until = remaining - (stage === 'invite' ? 36 : 12) * hour;
+            eventNotice = `Please respond before the ${next.toLowerCase()}. ${next} in ${durationLabel(until)}. ${closes}`;
+          }
         }
       }
     }

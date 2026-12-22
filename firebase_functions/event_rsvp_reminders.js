@@ -12,8 +12,10 @@ function audience(event, members) {
 }
 
 function stageFor(event, now) {
-  if (event?.requireResponse !== true || !eventIsOpen(event, now) ||
-      !isBeforeRsvpDeadline(effectiveRsvpDeadlineMs(event), now)) return null;
+  if (event?.requireResponse !== true || !eventIsOpen(event, now)) return null;
+  // An open-ended RSVP can still accept replies, but must not trigger catch-up sends.
+  const deadline = effectiveRsvpDeadlineMs(event);
+  if (deadline == null || !isBeforeRsvpDeadline(deadline, now)) return null;
   if (event.rsvpTimeline === stagedRsvpTimeline) return rsvpTimelineStage(event, now);
   if (event.startDateTime && Date.parse(event.startDateTime) <= now) return null;
 

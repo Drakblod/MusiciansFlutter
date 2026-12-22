@@ -319,6 +319,42 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       }
     });
 
+    it('skips automatic catch-up for open-ended legacy events but respects a saved future deadline', async () => {
+      const { sendReminders } = require('../event_rsvp_reminders');
+      const bandId = 'legacy_clock_' + suffix;
+      const hour = 3_600_000;
+      const now = Date.now();
+      const base = {
+        requireResponse: true, createdAt: now - 100 * hour,
+        startDateTime: new Date(now + 120 * hour).toISOString(),
+      };
+      const deadline = now + 24 * hour;
+      const events = {
+        missing: base,
+        disabled: { ...base, reminderIntervalHours: 0, rsvpDeadline: deadline },
+        expired: { ...base, reminderIntervalHours: 48 },
+        active: { ...base, rsvpDeadline: deadline },
+      };
+      const member = await client();
+      const band = db.ref(`Bands/${bandId}`);
+      await band.set({ Members_band: { [member.uid]: { Status: 'active', Role: 'Member' } }, Events: events });
+      const published = [];
+      const publish = async (uid, type, key, route, options) => {
+        if (route.bandId !== bandId) return null;
+        assert.equal(await options.canPublish(), true);
+        published.push([uid, type, key]);
+        return true;
+      };
+      for (const hours of [48, 72, 84, 100, 101]) {
+        await sendReminders(db, publish, () => base.createdAt + hours * hour);
+      }
+      assert.deepEqual(published, ['48h', '72h', '84h'].map(stage =>
+        [member.uid, 'event_reminder', [bandId, 'active', stage]]));
+      for (const id of ['disabled', 'missing', 'expired']) {
+        assert.deepEqual((await band.child('Events/' + id).get()).val(), events[id]);
+      }
+    });
+
     it('uses the original publication clock, pending schedule obligations and two retry-safe reminder windows', async () => {
       const [leader, member, guest, excluded, pending] =
         await Promise.all([client(), client(), client(), client(), client()]);
@@ -412,6 +448,31 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.deepEqual(await reminders(member), ['48h']);
       assert.deepEqual(await reminders(guest), ['48h','72h']);
       assert.deepEqual(await reminders(guest, missedId), ['72h']);
+
+      // Resolve the same stored routes at read time, both in the feed and on tap.
+      const access = require('../notification_access');
+      const originalNow = Date.now;
+      const noticeAt = async (stage, ms, expected) => {
+        Date.now = () => ms;
+        const id = idFor(guest.uid, 'event_reminder', [bandId, eventId, stage]);
+        const row = (await access.list(db, guest.uid, {})).find(item => item.id === id);
+        const opened = await access.resolve(db, guest.uid, id, null, {});
+        assert.equal(opened.eventNotice, expected);
+        assert.equal(row.body, opened.body);
+        if (expected) assert.ok(row.body.includes(expected));
+      };
+      try {
+        await noticeAt('48h', at(50) + 17 * 60_000,
+          'Please respond before the final reminder. Final reminder in 21h 43m. RSVP closes in 33h 43m.');
+        await noticeAt('48h', at(72), undefined);
+        const finalCopy = 'Please be aware that if you do not respond to your event request before RSVP closes, ' +
+          'your Bandleader (or other Event Creator) reserves the right to look for a substitute. ';
+        await noticeAt('72h', at(78), finalCopy + 'RSVP closes in 6h.');
+        await noticeAt('72h', at(84) - 1, finalCopy + 'RSVP closes in less than 1 min.');
+        await noticeAt('72h', at(84), 'Response deadline passed.');
+      } finally {
+        Date.now = originalNow;
+      }
 
       for (const [ms, expected] of [[at(84)-1,true], [at(84),false], [at(84)+1,false]]) {
         assert.equal(clock.isBeforeRsvpDeadline(clock.effectiveRsvpDeadlineMs(published), ms), expected);

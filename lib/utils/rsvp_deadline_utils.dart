@@ -52,14 +52,14 @@ class RsvpDeadlineUtils {
       return (
         title: 'EVENT REQUEST - FINAL REMINDER',
         body: 'Please be aware that if you do not respond to your event request '
-            'within 12 hours, your Bandleader (or other Event Creator) reserves '
+            'before RSVP closes, your Bandleader (or other Event Creator) reserves '
             'the right to look for a substitute.',
       );
     }
     if (elapsed >= const Duration(hours: 48)) {
-      return (title: 'EVENT REQUEST REMINDER', body: 'Please respond within 24 hours.');
+      return (title: 'EVENT REQUEST REMINDER', body: 'Please respond before the final reminder.');
     }
-    return (title: 'EVENT REQUEST', body: 'Please respond within 48 hours.');
+    return (title: 'EVENT REQUEST', body: 'Please respond before the first reminder.');
   }
 
   static bool hasRsvpDeadlinePassed(BandEvent event, {required int nowMs}) {

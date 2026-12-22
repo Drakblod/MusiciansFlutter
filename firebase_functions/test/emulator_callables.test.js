@@ -321,7 +321,7 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
     assert.notStrictEqual(res2.data.status, 'already_sent');
   });
 
-  it('Manual and scheduled reminders stop at the effective RSVP deadline', async () => {
+  it('Stops at the RSVP deadline and allows only manual reminders without a deadline', async () => {
     assert.strictEqual(adminDb.app.options.projectId, PROJECT_ID);
     const { triggerEventReminder, checkEventReminders } = require('../index');
     const bandId = 'deadline_probe', eventId = 'deadline_event';
@@ -371,8 +371,10 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
           const result = await triggerEventReminder.run(reminder);
           assert.strictEqual(result.successCount, 1);
           assert.strictEqual((await triggerEventReminder.run(reminder)).status, 'already_sent');
+          const expected = { type: 'event_reminder', at: deadline + offset };
+          assert.deepStrictEqual(deliveries, [expected]);
           await checkEventReminders.run({});
-          assert.deepStrictEqual(deliveries, Array(2).fill({ type: 'event_reminder', at: deadline + offset }));
+          assert.deepStrictEqual(deliveries, interval === 0 ? [expected] : [expected, expected]);
         } else {
           await assert.rejects(triggerEventReminder.run(reminder), { code: 'failed-precondition' });
           await checkEventReminders.run({});
