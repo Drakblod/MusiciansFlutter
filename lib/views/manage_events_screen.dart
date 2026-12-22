@@ -749,7 +749,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
         : Icons.event;
 
     final appState = Provider.of<AppState>(context, listen: false);
-    final canEdit = isAuthorized;
+    final canEdit = isAuthorized && !event.isLocked;
     final canDelete = isAuthorized;
 
     void openEvent() {
@@ -867,7 +867,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                             final managerEvent = await appState.firebaseService
                                 .getManagerBandEventOnceAsync(bandId, event.id!);
                             if (!context.mounted || appState.currentUserId != uid ||
-                                managerEvent == null) {
+                                managerEvent == null || managerEvent.isLocked) {
                               return;
                             }
                             Navigator.push(

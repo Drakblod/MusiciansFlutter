@@ -339,7 +339,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
 
             // Description Section
             Text(
-              'Description',
+              'Request Description / Details',
               style: GoogleFonts.outfit(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,

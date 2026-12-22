@@ -656,7 +656,7 @@ void main() {
             if (typeLabel != null) typeLabel,
             '$dateLabel • ${item.startTime} - ${item.endTime}',
             '${item.venue} · ${item.location}',
-            'Description / Details',
+            'Event Description / Details',
             item.description,
           ]) {
             final field = find.descendant(of: card, matching: find.text(label));
@@ -873,10 +873,10 @@ void main() {
     final secondText = find.descendant(of: laterResult, matching: find.text('Bring the evening scores.'));
     expect(firstText, findsNothing);
     expect(secondText, findsNothing);
-    await _tapBandRoom(tester, find.descendant(of: earlierResult, matching: find.text('Description / Details')));
+    await _tapBandRoom(tester, find.descendant(of: earlierResult, matching: find.text('Event Description / Details')));
     expect(firstText, findsOneWidget);
     expect(secondText, findsNothing);
-    await _tapBandRoom(tester, find.descendant(of: laterResult, matching: find.text('Description / Details')));
+    await _tapBandRoom(tester, find.descendant(of: laterResult, matching: find.text('Event Description / Details')));
     expect(secondText, findsOneWidget);
   });
 

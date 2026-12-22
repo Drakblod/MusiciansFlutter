@@ -199,7 +199,7 @@ void main() {
             expect(find.textContaining('Hall Street 12'), findsNothing);
             expect(find.textContaining('Other Street 34'), findsNothing);
             expect(find.textContaining('Rehearsal Studio'), findsNothing);
-            expect(find.text('Description / Details'), findsNothing);
+            expect(find.text('Event Description / Details'), findsNothing);
             expect(find.byWidgetPredicate((widget) {
               if (widget is! Text || widget.data == null) return false;
               final label = widget.data!;
@@ -311,7 +311,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('December 8, 2026, 19:00–21:00'), findsOneWidget);
       expect(find.text('Stockholm Stage'), findsOneWidget);
-      await tester.tap(find.text('Description / Details'));
+      await tester.tap(find.text('Event Description / Details'));
       await tester.pumpAndSettle();
       expect(find.text('Main festival stage performance'), findsOneWidget);
       expect(firebase.lastStatus, isNull);
@@ -324,7 +324,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.text('Bring the printed score.'), findsNothing);
-      await tester.tap(find.text('Description / Details'));
+      await tester.tap(find.text('Event Description / Details'));
       await tester.pumpAndSettle();
       expect(find.text('Bring the printed score.'), findsOneWidget);
       expect(find.text('Main festival stage performance'), findsNothing);
@@ -382,8 +382,8 @@ void main() {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.text('Bring the printed score.'), findsNothing);
-      await tester.ensureVisible(find.text('Description / Details'));
-      await tester.tap(find.text('Description / Details'));
+      await tester.ensureVisible(find.text('Event Description / Details'));
+      await tester.tap(find.text('Event Description / Details'));
       await tester.pumpAndSettle();
       expect(find.text('Bring the printed score.'), findsOneWidget);
     });

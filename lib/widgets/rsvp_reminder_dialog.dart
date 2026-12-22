@@ -535,7 +535,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
               style: TextButton.styleFrom(foregroundColor: const Color(0xFF6A1B9A)),
               child: Text(_showDescription
                   ? 'Hide description'
-                  : 'Description / Details'),
+                  : 'Event Description / Details'),
             ),
             if (_showDescription)
               Text(

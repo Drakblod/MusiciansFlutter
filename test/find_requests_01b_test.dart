@@ -608,7 +608,7 @@ void main() {
       final fReqType = find.text('Request Type');
       final fLocation = find.text('Location / Venue');
       final fDateTime = find.text('Date & Time');
-      final fDesc = find.text('Description / Details');
+      final fDesc = find.text('Request Description / Details');
       final fRole = find.text('Role / Instrument');
 
       expect(fEventType, findsOneWidget);

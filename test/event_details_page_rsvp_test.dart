@@ -249,6 +249,46 @@ void main() {
     });
   }
 
+  for (final (creator, second, showMyRsvp) in [
+    ('user_1', 'YES', false),
+    ('user_1', 'Uncertain', true),
+    ('user_1', null, true),
+    ('other', 'YES', true),
+  ]) {
+    testWidgets('Manager My RSVP for creator $creator and last answer $second', (tester) async {
+      tester.view.physicalSize = const Size(430, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime.utc(2027, 1, 1);
+      final event = BandEvent.fromJson({
+        'title': 'Two dates',
+        'createdBy': creator,
+        'startDateTime': '2027-01-08T19:00:00Z',
+        'endDateTime': '2027-01-09T21:00:00Z',
+        'createdAt': now.millisecondsSinceEpoch,
+        'requireResponse': true,
+        'rehearsals': [
+          {'id':'first', 'date':'2027-01-08', 'startTime':'19:00', 'endTime':'21:00'},
+          {'id':'second', 'date':'2027-01-09', 'startTime':'19:00', 'endTime':'21:00'},
+        ],
+        'Responses': {'user_1': {'status':'YES', 'timestamp':now.toIso8601String()}},
+        'ScheduleResponses': {
+          'first': {'user_1': {'status':'YES', 'timestamp':now.toIso8601String()}},
+          if (second != null) 'second': {'user_1': {'status':second, 'timestamp':now.toIso8601String()}},
+        },
+      }, 'evt_1');
+      await tester.pumpWidget(createTestWidget(
+        event: event, mockFirebase: MockEventDetailsFirebaseService(), role: 'Leader', clock: () => now,
+      ));
+      await pumpUiTransitions(tester);
+      expect(find.text('My RSVP'), showMyRsvp ? findsOneWidget : findsNothing);
+      expect(find.text('RSVP RESULTS'), findsOneWidget);
+      expect(find.text('Finalize Event'), findsOneWidget);
+      expect(find.text('Edit Event'), findsOneWidget);
+    });
+  }
+
   for (final scenario in ['member', 'leader', 'answered', 'removed']) {
     testWidgets('Map preview to Band Room keeps the selected date ($scenario)', (tester) async {
       tester.view.physicalSize = const Size(360, 1050);
@@ -502,7 +542,7 @@ void main() {
         find.text('Event Type: Concert'),
         find.textContaining('Date & Time:'),
         find.text('Central Arena · Arena Road 12'),
-        find.text('Description / Details'),
+        find.text('Event Description / Details'),
         find.text('Important rehearsal before summer gig.'),
       ];
       for (final field in fields) {
@@ -745,7 +785,7 @@ void main() {
               }
               for (final value in [
                 '${item.venue} · ${item.location}',
-                'Description / Details: ${item.description}',
+                'Event Description / Details: ${item.description}',
               ]) {
                 expect(find.descendant(of: card, matching: find.text(value)), findsOneWidget);
                 expect(find.text(value), findsOneWidget);
@@ -756,13 +796,13 @@ void main() {
             }
 
             if (isLegacy) {
-              expect(find.text('Description / Details: Saved legacy description'), findsOneWidget);
+              expect(find.text('Event Description / Details: Saved legacy description'), findsOneWidget);
               expect(find.textContaining(RegExp(r'^(Venue|Address):')), findsNothing);
               return;
             }
             if (isMultiDate) {
               expect(find.text('Festival Grounds · Festival Avenue 1'), findsOneWidget);
-              expect(find.text('Description / Details: Information for the whole festival'), findsOneWidget);
+              expect(find.text('Event Description / Details: Information for the whole festival'), findsOneWidget);
               expectOccurrence(second, first);
             }
             expectOccurrence(first, second);
@@ -788,6 +828,10 @@ void main() {
           await tester.tap(find.text('Event Details'));
           await pumpRoute();
           expect(find.text('Event Finalized'), findsOneWidget);
+          expect(find.text('Edit Event'), findsNothing);
+          expect(find.text('Edit Event Series'), findsNothing);
+          expect(find.text('Re-open RSVPs / Unlock'), findsOneWidget);
+          expect(find.text('Find Substitute(s)'), findsOneWidget);
           expectDetails(onEventDetails: true);
           if (isMultiDate) {
             expect(find.text('Travel included'), findsNothing);

@@ -216,7 +216,7 @@ class FinalizedBandEventFields extends StatelessWidget {
       if (formatBandEventVenueAddress(venue, address) case final String place)
         place,
       if (description.trim().isNotEmpty)
-        'Description / Details: ${description.trim()}',
+        'Event Description / Details: ${description.trim()}',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

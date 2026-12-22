@@ -752,7 +752,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const SizedBox(height: 12),
-                        Text('Description / Details', style: GoogleFonts.inter(
+                        Text('Event Description / Details', style: GoogleFonts.inter(
                           fontSize: 12, fontWeight: FontWeight.w600,
                           color: AppTheme.primaryAccent,
                         )),
@@ -847,7 +847,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
                       dense: true,
                       expandedCrossAxisAlignment: CrossAxisAlignment.start,
                       expandedAlignment: Alignment.centerLeft,
-                      title: Text('Description / Details', style: GoogleFonts.inter(
+                      title: Text('Event Description / Details', style: GoogleFonts.inter(
                         fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white,
                       )),
                       children: [

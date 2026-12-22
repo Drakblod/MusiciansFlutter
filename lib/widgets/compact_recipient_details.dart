@@ -41,6 +41,7 @@ class CompactSubstituteDetails extends StatelessWidget {
             ? null
             : formatSubRequestStoredAmount(request),
         paymentDetails: request.payDetails,
+        descriptionLabel: 'Request Description / Details',
         description: request.description,
       );
 }
@@ -58,6 +59,7 @@ class CompactRecipientDetails extends StatelessWidget {
     this.addressAction,
     this.payment,
     this.paymentDetails,
+    this.descriptionLabel = 'Event Description / Details',
     this.description,
   });
 
@@ -71,6 +73,7 @@ class CompactRecipientDetails extends StatelessWidget {
   final Widget? addressAction;
   final String? payment;
   final String? paymentDetails;
+  final String descriptionLabel;
   final String? description;
 
   String? _line(String? first, [String? second]) {
@@ -123,7 +126,7 @@ class CompactRecipientDetails extends StatelessWidget {
           ],
         ),
       if (_line(description) case final String value)
-        labelled('Description / Details', value),
+        labelled(descriptionLabel, value),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

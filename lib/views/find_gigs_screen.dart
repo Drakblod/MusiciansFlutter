@@ -1150,7 +1150,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       // 7. Description / Details (clean omission if missing)
                       if (!compact && presentation.description != null && presentation.description!.trim().isNotEmpty) ...[
                         Text(
-                          'Description / Details',
+                          showSavedEventDetails ? 'Request Description / Details' : 'Description / Details',
                           style: GoogleFonts.outfit(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,

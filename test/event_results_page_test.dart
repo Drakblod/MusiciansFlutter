@@ -946,7 +946,7 @@ void main() {
         expect(find.text('Wembley Stadium, London'), findsOneWidget);
 
         // 6. Description section and exact label
-        expect(find.text('Description / Details'), findsOneWidget);
+        expect(find.text('Event Description / Details'), findsOneWidget);
         expect(find.text('A special outdoor stadium show.'), findsOneWidget);
 
         // 7. RSVP groups intact with counts

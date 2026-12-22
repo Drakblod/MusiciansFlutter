@@ -519,7 +519,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      final description = find.text('Description / Details');
+      final description = find.text('Request Description / Details');
       final payment = find.text('Payment');
       final paymentDetails = find.text('Payment Details');
       expect(description, findsOneWidget);
@@ -557,7 +557,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Request Description / Details'), findsOneWidget);
       expect(find.text(fullDesc), findsOneWidget);
     });
 

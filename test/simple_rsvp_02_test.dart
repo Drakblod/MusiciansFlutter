@@ -323,7 +323,7 @@ void main() {
 
       final results = find.byType(EventResultsPage);
       final description = find.descendant(of: results, matching: find.text('Use the rear door.'));
-      final toggle = find.descendant(of: results, matching: find.text('Description / Details'));
+      final toggle = find.descendant(of: results, matching: find.text('Event Description / Details'));
       expect(description, findsNothing);
       await tester.ensureVisible(toggle);
       await tester.tap(toggle);

@@ -359,7 +359,7 @@ void main() {
       expect(find.textContaining('18.00–21.30'), findsWidgets);
       expect(find.text('Location / Venue'), findsOneWidget);
       expect(find.text('Fasching, Kungsgatan 63, Stockholm'), findsWidgets);
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Request Description / Details'), findsOneWidget);
       expect(find.text('Controlled QA description'), findsOneWidget);
       expect(find.text('Payment Details'), findsOneWidget);
       expect(find.text('Paid after completed performance'), findsOneWidget);
@@ -525,7 +525,7 @@ void main() {
       // Verify strict omission of event fields
       expect(find.text('Event Type'), findsNothing);
       expect(find.text('Date & Time'), findsNothing);
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Request Description / Details'), findsOneWidget);
       expect(find.text('Searching for a permanent lead guitarist for studio recording and live touring.'), findsOneWidget);
       expect(find.text('Location / Venue'), findsOneWidget);
       expect(find.text('Stockholm'), findsWidgets);
@@ -580,7 +580,7 @@ void main() {
       // Missing sections are cleanly omitted
       expect(find.text('Event Type'), findsNothing);
       expect(find.text('Payment Details'), findsNothing);
-      expect(find.text('Description / Details'), findsNothing);
+      expect(find.text('Request Description / Details'), findsNothing);
       expect(find.text('Location / Venue'), findsNothing);
       expect(find.text('Not provided'), findsNothing);
       expect(find.text('null'), findsNothing);

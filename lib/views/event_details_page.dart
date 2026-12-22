@@ -713,7 +713,15 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     final hasSchedule = event.rehearsals.isNotEmpty;
     final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
     final legacyDetails = hasSchedule ? null : scheduleItems.single;
-    final personalRsvp = _managerCheckComplete && (!_isAdmin || _showPersonalRsvp);
+    // A creator may still need to answer a date added after publication.
+    final creatorConfirmed = currentUserId == event.createdBy &&
+        (!hasSchedule || responseIds.length == scheduleItems.length) &&
+        scheduleItems.every((item) =>
+            classifyEventResponse(item.status) == EventResponseStatus.yes);
+    final showMyRsvp = event.requireResponse && !creatorConfirmed &&
+        !event.excludedMemberIds.contains(currentUserId);
+    final personalRsvp = _managerCheckComplete &&
+        (!_isAdmin || (showMyRsvp && _showPersonalRsvp));
     final canReplyToSchedule = personalRsvp && event.requireResponse && !isRsvpDisabled &&
         currentUserId != null && !event.excludedMemberIds.contains(currentUserId);
 
@@ -866,7 +874,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                 eventId: widget.eventId,
                 embedded: true,
               ),
-              if (event.requireResponse && !event.excludedMemberIds.contains(currentUserId))
+              if (showMyRsvp)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -1630,64 +1638,64 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
               ),
               const SizedBox(height: 10),
 
-              // Edit Event
-              AnimatedTapDetector(
-                onTap: () async {
-                  final appState = Provider.of<AppState>(context, listen: false);
-                  final uid = appState.currentUserId;
-                  final selectedBand = appState.activeBandId;
-                  final managerEvent = await appState.firebaseService
-                      .getManagerBandEventOnceAsync(widget.bandId, widget.eventId);
-                  if (!context.mounted || !mounted || uid == null || appState.currentUserId != uid ||
-                      appState.activeBandId != selectedBand || !_canManageEvent ||
-                      managerEvent == null) {
-                    return;
-                  }
-                  final managerGroup = await appState.firebaseService
-                      .getManagerBandEventsListAsync(widget.bandId);
-                  if (!context.mounted || !mounted || appState.currentUserId != uid ||
-                      appState.activeBandId != selectedBand || !_canManageEvent) {
-                    return;
-                  }
-                  final related = managerGroup.where((item) =>
-                      item.id == managerEvent.id ||
-                      (managerEvent.parentEventId != null &&
-                          item.parentEventId == managerEvent.parentEventId) ||
-                      item.parentEventId == managerEvent.id).toList();
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => CreateEventPage(
-                        bandId: widget.bandId,
-                        existingEvent: managerEvent,
-                        existingGroupEvents: related,
-                      ),
-                    ),
-                  );
-                },
-                child: Container(
-                  height: 48,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.primaryAccent, width: 1.5),
-                  ),
-                  child: Center(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.edit_calendar_outlined, color: AppTheme.primaryAccent, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          _linkedSubEvents.length > 1 ? "Edit Event Series" : "Edit Event",
-                          style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+              if (!event.isLocked)
+                AnimatedTapDetector(
+                  onTap: () async {
+                    final appState = Provider.of<AppState>(context, listen: false);
+                    final uid = appState.currentUserId;
+                    final selectedBand = appState.activeBandId;
+                    final managerEvent = await appState.firebaseService
+                        .getManagerBandEventOnceAsync(widget.bandId, widget.eventId);
+                    if (!context.mounted || !mounted || uid == null || appState.currentUserId != uid ||
+                        appState.activeBandId != selectedBand || !_canManageEvent ||
+                        managerEvent == null || managerEvent.isLocked) {
+                      return;
+                    }
+                    final managerGroup = await appState.firebaseService
+                        .getManagerBandEventsListAsync(widget.bandId);
+                    if (!context.mounted || !mounted || appState.currentUserId != uid ||
+                        appState.activeBandId != selectedBand || !_canManageEvent) {
+                      return;
+                    }
+                    final related = managerGroup.where((item) =>
+                        item.id == managerEvent.id ||
+                        (managerEvent.parentEventId != null &&
+                            item.parentEventId == managerEvent.parentEventId) ||
+                        item.parentEventId == managerEvent.id).toList();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => CreateEventPage(
+                          bandId: widget.bandId,
+                          existingEvent: managerEvent,
+                          existingGroupEvents: related,
                         ),
-                      ],
+                      ),
+                    );
+                  },
+                  child: Container(
+                    height: 48,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardBackground,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.primaryAccent, width: 1.5),
+                    ),
+                    child: Center(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.edit_calendar_outlined, color: AppTheme.primaryAccent, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            _linkedSubEvents.length > 1 ? "Edit Event Series" : "Edit Event",
+                            style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
 
               if (event.isLocked)
                 AnimatedTapDetector(
@@ -1905,7 +1913,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         const Divider(height: 1, color: Color(0xFF2E2A4E)),
         const SizedBox(height: 12),
         Text(
-          'Description / Details',
+          'Event Description / Details',
           style: GoogleFonts.outfit(
             fontSize: 12,
             fontWeight: FontWeight.bold,

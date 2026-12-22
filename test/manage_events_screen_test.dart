@@ -266,6 +266,11 @@ void main() {
       // Finalized event is visible
       expect(find.text('”Finalized Stadium Tour”'), findsOneWidget);
       expect(find.text('Fully booked locked concert'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.more_vert).first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Edit Event'), findsNothing);
+      expect(find.text('Delete Event'), findsOneWidget);
 
       // Non-finalized event needing RSVP should NOT be visible
       expect(find.text('”Summer Arena Concert”'), findsNothing);
