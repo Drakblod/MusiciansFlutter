@@ -49,6 +49,14 @@ class MockFirebaseService extends Fake implements FirebaseService {
   Future<void> initializePushNotifications() async {}
 
   @override
+  Future<BandEvent?> getManagerBandEventOnceAsync(String bandId, String eventId) =>
+      getBandEventOnceAsync(bandId, eventId);
+
+  @override
+  Future<List<BandEvent>> getManagerBandEventsListAsync(String bandId) =>
+      getBandEventsListAsync(bandId);
+
+  @override
   Future<BandEvent?> getBandEventOnceAsync(String bandId, String eventId) async {
     return events[eventId];
   }

@@ -189,8 +189,46 @@ function publicationSlot(scope) {
   };
 }
 
+// Managers may continue staffing after finalization. They use the same
+// saved performance IDs, but never acquire a member's self-service binding.
+function managerPerformance(event, request) {
+  const id = canonicalField(request, 'ScheduleItemId', 'scheduleItemId');
+  if (!stableScheduleItemId(id) || !record(event) ||
+      event.isDeleted || event.isCancelled || event.isCanceled ||
+      ['cancelled', 'canceled', 'deleted', 'removed'].includes(normalize(event.status ?? event.Status)) ||
+      normalize(canonicalField(request, 'RequestType', 'requestType')) !== 'substitute') {
+    throw new HttpsError('failed-precondition', 'A saved performance is required.');
+  }
+  const details = performance(event, id);
+  const date = clean(canonicalField(request, 'Date', 'date')).split('T')[0];
+  if (!datePattern.test(date) || date !== details.date.split('T')[0] ||
+      !timePattern.test(details.startTime) || !timePattern.test(details.endTime) ||
+      details.startTime !== canonicalField(request, 'StartTime', 'startTime') ||
+      details.endTime !== canonicalField(request, 'EndTime', 'endTime')) {
+    throw new HttpsError('failed-precondition', 'The performance time changed. Open the request again.');
+  }
+  return details;
+}
+
+function managerBinding(requestId, request) {
+  const scheduleItemId = canonicalField(request, 'ScheduleItemId', 'scheduleItemId');
+  if (scheduleItemId == null) return null;
+  const slotId = canonicalField(request, 'SlotId', 'slotId');
+  if (!stableScheduleItemId(scheduleItemId) || slotId !== requestId) {
+    throw new HttpsError('failed-precondition', 'The original performance could not be verified.');
+  }
+  return {
+    managerRequest: request,
+    bandId: bandKey(canonicalField(request, 'BandId', 'bandId')),
+    eventId: key(canonicalField(request, 'EventId', 'eventId'), 'event ID'),
+    scheduleItemId, slotId,
+    uid: canonicalField(request, 'ReplacedMemberId', 'replacedMemberId') ?? null,
+    role: request.VoicePart,
+  };
+}
+
 function binding(requestId, request) {
-  if (!reservedId(requestId)) return null;
+  if (!reservedId(requestId)) return managerBinding(requestId, request);
   const bandId = canonicalField(request, 'BandId', 'bandId');
   const eventId = canonicalField(request, 'EventId', 'eventId');
   const uid = canonicalField(request, 'CreatorUserId', 'creatorUserId');
@@ -208,7 +246,11 @@ function binding(requestId, request) {
     role: request.VoicePart, stamp: request.OwnEventStamp};
 }
 
-function currentPlace(db, place) {
+async function currentPlace(db, place) {
+  if (place.managerRequest) {
+    const event = (await db.ref('Bands/' + place.bandId + '/Events/' + place.eventId).get()).val();
+    return managerPerformance(event, place.managerRequest);
+  }
   return loadScope(db, place.bandId, place.eventId, place.uid, {
     scheduleItemId: place.scheduleItemId,
     allowLegacyScheduled: place.scheduleItemId == null,
@@ -217,7 +259,7 @@ function currentPlace(db, place) {
 
 async function verifiedCurrentPlace(db, place) {
   const scope = await currentPlace(db, place);
-  if (scope.stamp !== place.stamp) {
+  if (!place.managerRequest && scope.stamp !== place.stamp) {
     throw new HttpsError('failed-precondition', 'The original Event place has changed.');
   }
   return scope;
@@ -236,7 +278,8 @@ function agreementPerformanceFields(place, request, verifiedTitle = '') {
 
 async function canRepublish(db, place) {
   try {
-    return (await currentPlace(db, place)).stamp === place.stamp;
+    await verifiedCurrentPlace(db, place);
+    return true;
   } catch (error) {
     if (['permission-denied', 'failed-precondition'].includes(error.code)) return false;
     throw error;
@@ -280,6 +323,6 @@ async function commitPublication(db, scope, updates) {
 }
 
 module.exports = {
-  loadScope, publicationSlot, binding, reservedId, existingPublication, commitPublication,
+  managerPerformance, loadScope, publicationSlot, binding, reservedId, existingPublication, commitPublication,
   currentPlace, verifiedCurrentPlace, canRepublish, agreementPerformanceFields,
 };

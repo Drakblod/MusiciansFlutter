@@ -1509,6 +1509,79 @@ void main() {
       expect(find.text('Finalize Event'), findsOneWidget);
     });
 
+    for (final single in [true, false]) {
+      testWidgets('Locked event staffing uses manager answers per saved date (single=$single)', (tester) async {
+        tester.view.physicalSize = const Size(430, 5600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final mock = MockMultiSubsFirebaseService();
+        final now = DateTime.now();
+        final date = now.add(const Duration(days: 8));
+        String day(DateTime value) => value.toIso8601String().split('T').first;
+        EventResponse answer(String status) => EventResponse(status: status, timestamp: now);
+        final first = EventRehearsal(
+          id: 'early', title: 'Blue Stage', date: day(date), type: 'Concert',
+          startTime: '19:00', endTime: '21:00', venue: 'Blue Hall',
+          location: 'Agavägen 29, Lidingö', description: 'Blue score',
+        );
+        final second = EventRehearsal(
+          id: 'late', title: 'Green Stage', date: day(date.add(const Duration(days: 1))),
+          startTime: '16:00', endTime: '17:00', venue: 'Green Hall',
+          location: 'Torggatan 14, Ljusdal', description: 'Green score',
+        );
+        mock.storedBandEvents['event_1'] = BandEvent(
+          id: 'event_1', title: 'Main event', description: 'Main description',
+          additionalNotes: '', eventType: 'Concert', location: 'Wrong place',
+          venue: 'Main venue', startDateTime: day(date), endDateTime: day(date),
+          createdBy: 'user_leader', createdAt: 100, updatedAt: 100,
+          isLocked: true, requireResponse: true, excludedMemberIds: ['user_bass'],
+          responses: {'user_guitar': answer('Yes'), 'user_leader': answer('No')},
+          rehearsals: [if (!single) second, first],
+          scheduleResponses: {
+            first.id: {'user_leader': answer('Yes'), 'user_guitar': answer('No'),
+              'user_drums': answer('Yes'), 'user_bass': answer('No')},
+            if (!single) second.id: {'user_leader': answer('Yes'),
+              'user_guitar': answer('Uncertain'), 'user_drums': answer('No')},
+          },
+        );
+        await tester.pumpWidget(createMultiSubsTestApp(
+          mockService: mock,
+          child: const FindSubScreen(eventId: 'event_1', bandId: 'band_123'),
+        ));
+        await pumpUiTransitions(tester);
+        expect(find.text('Main venue'), findsNothing);
+        expect(find.text('Wrong place'), findsNothing);
+        expect(find.text('Alice Leader'), findsNothing);
+        expect(find.text('Suggested (NO ANSWER)'), findsNothing);
+        expect(find.text('Suggested (UNCERTAIN)'), single ? findsNothing : findsOneWidget);
+        expect(find.text('Blue Hall'), findsOneWidget);
+        if (!single) {
+          expect(tester.getTopLeft(find.text('Blue Hall')).dy,
+              lessThan(tester.getTopLeft(find.text('Green Hall')).dy));
+        }
+        expect(mock.batchSaveCalls, 0);
+        final publish = find.text(single ? 'PUBLISH SUBSTITUTE REQUESTS (1)' : 'PUBLISH MULTIPLE REQUEST');
+        await tester.ensureVisible(publish);
+        await tester.tap(publish);
+        await pumpUiTransitions(tester);
+        final saved = mock.storedSubRequests.values.toList();
+        expect(saved.length, single ? 1 : 2);
+        for (final part in [first, if (!single) second]) {
+          final req = saved.singleWhere((r) => r.scheduleItemId == part.id);
+          expect(req.eventId, 'event_1');
+          expect(req.replacedMemberId, part == first ? 'user_guitar' : 'user_drums');
+          expect(req.date!.split('T').first, part.date);
+          expect(req.startTime, part.startTime);
+          expect(req.endTime, part.endTime);
+          expect(req.location, part.location);
+          expect(req.venue, part.venue);
+          expect(req.description, part.description);
+        }
+      });
+    }
+
     testWidgets('28. RSVP Prepopulation Audit: YES never drafted, NO drafted, UNCERTAIN & NO ANSWER require confirmation', (tester) async {
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1.0;

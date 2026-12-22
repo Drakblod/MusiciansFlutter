@@ -1196,9 +1196,6 @@ exports.publishSubRequestGroup = onCall({
     if (slot.showOnMapView !== undefined && typeof slot.showOnMapView !== 'boolean') {
       throw new HttpsError('invalid-argument', 'Map visibility must be a boolean.');
     }
-    if (!ownScope && (slot.ScheduleItemId != null || slot.scheduleItemId != null)) {
-      throw new HttpsError('invalid-argument', 'A performance must be published through its verified Event place.');
-    }
     if (slot.bandId != null && slot.bandId !== bandId) throw new HttpsError('invalid-argument','Mixed owning bands are not permitted.');
     if (slot.BandId != null && slot.BandId !== bandId) throw new HttpsError('invalid-argument','Mixed owning bands are not permitted.');
     slot.bandId = bandId;
@@ -1222,6 +1219,26 @@ exports.publishSubRequestGroup = onCall({
         linkedEventsMap.set(linkedEvent, event);
       }
     }
+    if (!ownScope) {
+      const partId = membershipAuthority.canonicalField(slot, 'ScheduleItemId', 'scheduleItemId');
+      const previous = existingMapVisibility.get(id);
+      if (previous && (partId != null || previous.ScheduleItemId != null || previous.scheduleItemId != null)) {
+        throw new HttpsError('failed-precondition', 'A saved performance request cannot be overwritten.');
+      }
+      if (partId != null) {
+        const linked = linkedEventsMap.get(linkedEvent);
+        if (!linked || isNewMemberRequest(slot)) {
+          throw new HttpsError('permission-denied', 'An authorized band event is required.');
+        }
+        const details = selfEventSubstitute.managerPerformance(linked, slot);
+        slot.ScheduleItemId = partId;
+        slot.ScheduleItemTitle = details.title;
+        slot.EventTitle = details.title;
+        slot.EventType = details.eventType;
+        // Never allow an organizer slot to masquerade as a self-service place.
+        delete slot.OwnEventStamp;
+      }
+    }
   }
 
   // 2. Fetch creator favorites to strictly validate targeted favorites
@@ -1242,12 +1259,15 @@ exports.publishSubRequestGroup = onCall({
         ? rawKey.trim()
         : (db.ref('SubRequests').push().key || `sub_${Date.now()}_${index}`);
 
-    const slotId = slot.slotId || slot.SlotId || slotKey;
+    // A client draft slot name can be reused on another date or on reopen.
+    const slotId = slot.ScheduleItemId != null ? slotKey : slot.slotId || slot.SlotId || slotKey;
     if (!ownScope && [slotKey, slotId].some(selfEventSubstitute.reservedId)) {
       throw new HttpsError('invalid-argument', 'This position must use the original Event request.');
     }
     const slotEventId = slot.eventId || slot.EventId || eventId;
-    const linkedEv = linkedEventsMap.get(slotEventId);
+    const linkedEv = slot.ScheduleItemId == null ? linkedEventsMap.get(slotEventId) :
+      Object.values(linkedEventsMap.get(slotEventId)?.rehearsals ??
+        linkedEventsMap.get(slotEventId)?.Rehearsals ?? {}).find(item => item?.id === slot.ScheduleItemId);
     const existing = existingMapVisibility.get(rawKey);
     const keepSavedVisibility = existing && (slot.showOnMapView === undefined ||
       membershipAuthority.normalize(existing.Status ?? existing.status) !== 'draft');
@@ -1805,7 +1825,9 @@ exports.assignSubstitute = onCall({
       // Let RTDB retry against the server value before checking the binding.
       if (current === null) return current;
       if (scheduleItemId != null &&
-          (current.OwnEventStamp !== ownPlace.stamp ||
+          ((current.ScheduleItemId ?? current.scheduleItemId) !== scheduleItemId ||
+            (current.SlotId ?? current.slotId) !== actualSlotId ||
+            current.OwnEventStamp !== ownPlace.stamp ||
             current.CreatedAt !== subReqData.CreatedAt)) return;
       const currentAssignedId = current.AssignedUserId || current.assignedUserId;
       const isSelected = current.IsSelected === true || current.Status === 'assigned' || current.Status === 'filled';
@@ -1865,8 +1887,8 @@ exports.assignSubstitute = onCall({
       assignedUserId: candidateUserId,
       assignedUserName: candidateName || `Candidate ${candidateUserId}`,
       instrument: assignedRole,
-      replacedMemberId: ownPlace?.uid || replacedMemberId || null,
-      replacedMemberName: ownPlace ? null : (replacedMemberName || null),
+      replacedMemberId: ownPlace ? ownPlace.uid : (replacedMemberId || null),
+      replacedMemberName: ownPlace ? (ownPlace.managerRequest?.ReplacedMemberName || null) : (replacedMemberName || null),
       status: 'assigned',
       assignedAt: now,
       assignedBy: callerId,

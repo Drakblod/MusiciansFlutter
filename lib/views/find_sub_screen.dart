@@ -59,6 +59,7 @@ class SubstituteSlotDraft {
   String? replacedMemberId;
   String? replacedMemberName;
   String? rsvpStatus;
+  bool get readyToPublish => status == 'draft' && (!isSuggested || isConfirmed);
   bool isSuggested;
   bool isConfirmed;
   String status;
@@ -102,6 +103,11 @@ class SubstituteSlotDraft {
 class EventStaffingSection {
   final BandEvent event;
   final int sequence;
+  final EventRehearsal? part;
+  final bool existingOnly;
+  // Only a local draft discriminator. The server binds a performance
+  // to the published request ID. Keep long member IDs out of those keys.
+  String get draftPrefix => part == null ? 'draft_${event.id ?? 'event'}_' : 'draft_s${sequence}_';
   final List<SubstituteSlotDraft> slots;
   final TextEditingController titleController;
   String? selectedEventType;
@@ -127,6 +133,8 @@ class EventStaffingSection {
   EventStaffingSection({
     required this.event,
     required this.sequence,
+    this.part,
+    this.existingOnly = false,
     required this.slots,
     required this.titleController,
     this.selectedEventType,
@@ -463,7 +471,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   String? _mapPublishError;
   bool _isLoading = true;
 
-  BandEvent? _primaryEvent;
+  String? _staffingError;
   String? get _bandName => widget.bandName;
   _FavoritesState _favoritesState = _FavoritesState.idle;
   int? _activeBandSubCount;
@@ -652,6 +660,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     AppState appState,
     String bandId,
     String eventId,
+    BandEvent managerEvent,
   ) async {
     final service = appState.firebaseService;
     final uid = appState.currentUserId;
@@ -661,15 +670,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
     // Assigned requests leave the candidate feeds. Use the already-authorized
     // manager model to find the exact requests, including removed performances.
-    BandEvent? managerEvent;
-    try {
-      managerEvent = await service.getManagerBandEventOnceAsync(bandId, eventId);
-    } catch (_) {
-      return current() ? requests : [];
-    }
     if (!current()) return [];
     final known = requests.map((request) => request.subRequestId ?? request.id).toSet();
-    for (final assignment in managerEvent?.substituteAssignments.values ?? const <SubstituteAssignment>[]) {
+    for (final assignment in managerEvent.substituteAssignments.values) {
       final requestId = assignment.subRequestId;
       if (requestId == null || assignment.scheduleItemId == null || known.contains(requestId)) continue;
       try {
@@ -692,7 +695,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
   }
 
   Future<void> _loadDataAsync() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _staffingError = null;
+    });
     final appState = Provider.of<AppState>(context, listen: false);
 
     // Existing requests can have preselected recipients. A blank form only
@@ -705,53 +711,43 @@ class _FindSubScreenState extends State<_FindSubForm> {
     final effectiveBandId = widget.bandId ?? appState.activeBandId;
     final effectiveEventId = widget.eventId;
 
-    if (_locationController.text.isEmpty && effectiveEventId != null && effectiveEventId.isNotEmpty) {
-      _locationController.text = appState.currentUserProfile?.location ?? '';
-    }
-
     if (effectiveBandId != null && effectiveBandId.isNotEmpty) {
       unawaited(_refreshActiveBandRequestCount(appState, effectiveBandId));
     }
 
     if (effectiveBandId != null && effectiveBandId.isNotEmpty && effectiveEventId != null && effectiveEventId.isNotEmpty) {
       try {
-        var event = await appState.firebaseService.getBandEventOnceAsync(effectiveBandId, effectiveEventId);
-        _primaryEvent = event;
-
-        event ??= BandEvent(
-          id: effectiveEventId,
-          title: _bandName ?? appState.activeBandName ?? 'Freelance Gig',
-          description: 'Single Gig',
-          additionalNotes: '',
-          eventType: 'Gig',
-          location: _locationController.text.isNotEmpty ? _locationController.text : (appState.currentUserProfile?.location ?? 'Stockholm, Sweden'),
-          startDateTime: _selectedDate.toIso8601String(),
-          endDateTime: _selectedDate.add(const Duration(hours: 3)).toIso8601String(),
-          createdBy: appState.currentUserId ?? 'user',
-          createdAt: DateTime.now().millisecondsSinceEpoch,
-          updatedAt: DateTime.now().millisecondsSinceEpoch,
-          requireResponse: true,
-        );
-
-        if (event.startDateTime.isNotEmpty) {
-            final parsedDate = DateTime.tryParse(event.startDateTime);
-            if (parsedDate != null) {
-              _selectedDate = parsedDate.toLocal();
-              _startTime = TimeOfDay(hour: _selectedDate.hour, minute: _selectedDate.minute);
+          // Personal event projections only contain the viewer's own answers.
+          final event = await appState.firebaseService
+              .getManagerBandEventOnceAsync(effectiveBandId, effectiveEventId);
+          if (!mounted) return;
+          if (event == null) {
+            // Existing requests may outlive their event. Keep management
+            // available without generating new positions from missing data.
+            final existing = await appState.firebaseService
+                .getSubRequestsForEventAsync(effectiveBandId, effectiveEventId);
+            if (existing.isEmpty) throw StateError('Manager RSVP data unavailable');
+            final section = await _staffingSection(
+              appState, BandEvent.fromJson(const {}, effectiveEventId),
+              effectiveEventId, null, existing, const [], {}, 1, existingOnly: true,
+            );
+            if (!mounted) {
+              section.dispose();
+              return;
             }
-          }
-          if (event.endDateTime.isNotEmpty) {
-            final parsedEnd = DateTime.tryParse(event.endDateTime);
-            if (parsedEnd != null) {
-              _endTime = TimeOfDay(hour: parsedEnd.toLocal().hour, minute: parsedEnd.toLocal().minute);
+            for (final previous in _eventSections) {
+              previous.dispose();
             }
+            setState(() {
+              _eventSections = [section];
+              _isLoading = false;
+            });
+            return;
           }
-          if (event.location.isNotEmpty) {
-            _locationController.text = event.location;
-          }
-
           List<BandEvent> relatedEvents = [];
-          final allBandEvents = await appState.firebaseService.getBandEventsListAsync(effectiveBandId);
+          final allBandEvents = event.rehearsals.isNotEmpty && event.parentEventId == null
+              ? <BandEvent>[]
+              : await appState.firebaseService.getManagerBandEventsListAsync(effectiveBandId);
           final parentId = event.parentEventId;
           final currentId = event.id ?? effectiveEventId;
           final hasChildEvents = allBandEvents.any((e) => e.parentEventId == currentId);
@@ -790,171 +786,67 @@ class _FindSubScreenState extends State<_FindSubForm> {
             relatedEvents = [event];
           }
 
-          final List<EventStaffingSection> sections = [];
-          for (int i = 0; i < relatedEvents.length; i++) {
-            final ev = relatedEvents[i];
-            final seq = ev.subEventSequence ?? (i + 1);
+          final sections = <EventStaffingSection>[];
+          final profiles = <String, UserProfile?>{};
+          List<BandMember>? members;
+          for (final ev in relatedEvents) {
             final evId = ev.id ?? effectiveEventId;
-
-            final existingSubRequests = await _loadStaffingRequests(appState, effectiveBandId, evId);
-
-            final List<SubstituteSlotDraft> slots = [];
-            for (int sIdx = 0; sIdx < existingSubRequests.length; sIdx++) {
-              final subReq = existingSubRequests[sIdx];
-              if (subReq.status == 'draft' && _existingRequestGroupId == null && subReq.requestGroupId != null && subReq.requestGroupId!.isNotEmpty) {
-                _existingRequestGroupId = subReq.requestGroupId;
+            final requests = await _loadStaffingRequests(appState, effectiveBandId, evId, ev);
+            if (!mounted) return;
+            final schedule = sortedBandEventSchedule(ev.rehearsals);
+            final ids = bandEventRsvpScheduleIds(schedule);
+            final covered = <String?>{};
+            for (final part in schedule.isEmpty ? <EventRehearsal?>[null] : schedule) {
+              if (part != null && (!ids.contains(part.id) || part.id != part.id.trim() ||
+                  schedule.where((item) => item.id.trim() == part.id).length != 1 ||
+                  RegExp(r'^\d+$').hasMatch(part.id))) {
+                continue;
               }
-              if (sIdx == 0) {
-                _isPaid = subReq.isPaid;
-                if (subReq.payAmount != null) {
-                  _amountController.text = ThousandsSeparatorInputFormatter.format(subReq.payAmount);
-                }
-                if (subReq.payDetails != null && subReq.payDetails!.isNotEmpty) {
-                  _payDetailsController.text = subReq.payDetails!;
-                }
+              covered.add(part?.id);
+              final matching = requests.where((r) => r.scheduleItemId == part?.id).toList();
+              if (matching.isEmpty && ev.requireResponse) {
+                members ??= await appState.firebaseService.getBandMembersAsync(effectiveBandId);
               }
-
-              final subVoicePart = (subReq.voicePart != null && subReq.voicePart!.isNotEmpty) ? subReq.voicePart! : 'Electric Guitar';
-              final subSlotId = (subReq.slotId != null && subReq.slotId!.isNotEmpty) ? subReq.slotId! : ('slot_' + evId + '_' + sIdx.toString());
-
-              final candidates = await _loadCandidatesForSubRequest(subReq);
-              final targetFavIds = subReq.targetUserIds != null && subReq.targetUserIds!.isNotEmpty
-                  ? subReq.targetUserIds!.toSet()
-                  : <String>{};
-
-              slots.add(
-                SubstituteSlotDraft(
-                  slotId: subSlotId,
-                  eventId: evId,
-                  subRequestId: subReq.id ?? subReq.subRequestId,
-                  performanceRequest: subReq.scheduleItemId == null ? null : subReq,
-                  instrument: subVoicePart,
-                  replacedMemberId: subReq.replacedMemberId,
-                  replacedMemberName: subReq.replacedMemberName,
-                  searchSource: subReq.searchSource ?? 'search_all',
-                  showOnMapView: subReq.showOnMapView ?? false,
-                  selectedFavoriteIds: targetFavIds,
-                  status: subReq.status,
-                  assignedUserId: subReq.assignedUserId,
-                  assignedUserName: subReq.assignedUserName,
-                  assignedAt: subReq.assignedAt,
-                  candidates: candidates,
-                  isExpanded: true,
-                ),
-              );
+              sections.add(await _staffingSection(
+                appState, ev, evId, part, matching, members ?? const [], profiles,
+                part == null ? ev.subEventSequence ?? sections.length + 1 : sections.length + 1,
+              ));
             }
-
-            if (slots.isEmpty) {
-              final bandMembers = await appState.firebaseService.getBandMembersAsync(effectiveBandId);
-              final rsvpResponses = ev.responses;
-
-              if (bandMembers.isNotEmpty && rsvpResponses.isNotEmpty) {
-                for (final member in bandMembers) {
-                  final memberUserId = member.userId ?? '';
-                  if (memberUserId.isEmpty) continue;
-                  final resp = rsvpResponses[memberUserId];
-                  final status = resp?.status.toUpperCase() ?? 'NO ANSWER';
-                  if (status == 'YES') continue;
-
-                  final memberProf = await appState.firebaseService.getUserProfileAsync(memberUserId);
-                  final roleStr = member.role ?? '';
-                  final nicknameStr = member.nickname ?? '';
-                  final String instrument = (memberProf?.instruments.isNotEmpty ?? false)
-                      ? memberProf!.instruments.first
-                      : ((memberProf?.userType != null && memberProf!.userType!.isNotEmpty)
-                          ? memberProf.userType!
-                          : (roleStr.isNotEmpty && roleStr != 'Member' && roleStr != 'Leader' ? roleStr : 'Electric Guitar'));
-
-                  final bool isNo = (status == 'NO');
-                  slots.add(
-                    SubstituteSlotDraft(
-                      slotId: 'draft_' + evId + '_' + memberUserId,
-                      eventId: evId,
-                      instrument: instrument,
-                      replacedMemberId: memberUserId,
-                      replacedMemberName: (memberProf?.displayName != null && memberProf!.displayName!.isNotEmpty)
-                          ? memberProf.displayName
-                          : (nicknameStr.isNotEmpty ? nicknameStr : ('Musician ' + memberUserId)),
-                      searchSource: 'search_all',
-                      selectedFavoriteIds: <String>{},
-                      status: 'draft',
-                      rsvpStatus: isNo ? null : status,
-                      isSuggested: !isNo,
-                      isConfirmed: isNo,
-                      isExpanded: true,
-                    ),
-                  );
-                }
-              }
-
-              if (slots.isEmpty) {
-                final defaultInstrument = _suggestDefaultInstrument(ev, seq);
-                slots.add(
-                  SubstituteSlotDraft(
-                    slotId: 'draft_' + evId + '_0',
-                    eventId: evId,
-                    instrument: defaultInstrument,
-                    searchSource: 'search_all',
-                    selectedFavoriteIds: <String>{},
-                    status: 'draft',
-                    isConfirmed: true,
-                    isExpanded: true,
-                  ),
-                );
-              }
+            // Keep earlier event-wide requests and removed dates manageable,
+            // without treating them as a vacancy on another performance.
+            final unmatched = requests.where((r) => !covered.contains(r.scheduleItemId)).toList();
+            if (unmatched.isNotEmpty) {
+              sections.add(await _staffingSection(
+                appState, ev, evId, null, unmatched, const [], profiles,
+                sections.length + 1, existingOnly: true,
+              ));
             }
-
-            DateTime secDate = _selectedDate;
-            TimeOfDay secStartTime = _startTime;
-            TimeOfDay secEndTime = _endTime;
-            if (ev.startDateTime.isNotEmpty) {
-              final parsed = DateTime.tryParse(ev.startDateTime)?.toLocal();
-              if (parsed != null) {
-                secDate = parsed;
-                secStartTime = TimeOfDay(hour: parsed.hour, minute: parsed.minute);
-              }
+            if (schedule.isNotEmpty && covered.length != schedule.length) {
+              _staffingError = 'A performance has no unique saved ID. Only verified dates can be staffed.';
             }
-            if (ev.endDateTime.isNotEmpty) {
-              final parsedEnd = DateTime.tryParse(ev.endDateTime)?.toLocal();
-              if (parsedEnd != null) {
-                secEndTime = TimeOfDay(hour: parsedEnd.hour, minute: parsedEnd.minute);
-              }
-            }
-
-            final initialRequest = widget.initialRequest;
-            final matchingRequest = initialRequest != null &&
-                    !initialRequest.isNewMember &&
-                    initialRequest.eventId == evId
-                ? initialRequest
-                : null;
-            sections.add(
-              EventStaffingSection(
-                event: ev,
-                sequence: seq,
-                slots: slots,
-                titleController: TextEditingController(text: ev.title),
-                selectedEventType: ev.eventType.isNotEmpty ? ev.eventType : null,
-                descriptionController: TextEditingController(text: ev.description.isNotEmpty ? ev.description : ev.additionalNotes),
-                locationController: TextEditingController(
-                  text: matchingRequest?.location ?? ev.location,
-                ),
-                venueController: TextEditingController(
-                  text: matchingRequest == null ? ev.venue : matchingRequest.venue,
-                ),
-                selectedDate: secDate,
-                startTime: secStartTime,
-                endTime: secEndTime,
-              ),
-            );
           }
-
+          if (!mounted) {
+            for (final section in sections) {
+              section.dispose();
+            }
+            return;
+          }
+          for (final previous in _eventSections) {
+            previous.dispose();
+          }
           _eventSections = sections;
       } catch (e) {
         debugPrint('Error loading event staffing structure: ' + e.toString());
+        if (!mounted) return;
+        _staffingError = 'Could not load event details and RSVP answers. Please try again.';
+        for (final previous in _eventSections) {
+          previous.dispose();
+        }
+        _eventSections = [];
       }
     }
 
-    if (_eventSections.isEmpty) {
+    if (_eventSections.isEmpty && _staffingError == null) {
       final isStandalone = (widget.eventId == null || widget.eventId!.isEmpty);
       final dummyEvent = BandEvent(
         id: widget.eventId,
@@ -1012,6 +904,160 @@ class _FindSubScreenState extends State<_FindSubForm> {
     if (mounted) setState(() => _isLoading = false);
   }
 
+  Future<EventStaffingSection> _staffingSection(
+    AppState appState,
+    BandEvent ev,
+    String evId,
+    EventRehearsal? part,
+    List<SubRequest> existingSubRequests,
+    List<BandMember> bandMembers,
+    Map<String, UserProfile?> profiles,
+    int seq, {
+    bool existingOnly = false,
+  }) async {
+    final List<SubstituteSlotDraft> slots = [];
+    for (int sIdx = 0; sIdx < existingSubRequests.length; sIdx++) {
+      final subReq = existingSubRequests[sIdx];
+      if (subReq.status == 'draft' && _existingRequestGroupId == null && subReq.requestGroupId != null && subReq.requestGroupId!.isNotEmpty) {
+        _existingRequestGroupId = subReq.requestGroupId;
+      }
+      if (sIdx == 0 && part == null && !existingOnly) {
+        _isPaid = subReq.isPaid;
+        if (subReq.payAmount != null) {
+          _amountController.text = ThousandsSeparatorInputFormatter.format(subReq.payAmount);
+        }
+        if (subReq.payDetails != null && subReq.payDetails!.isNotEmpty) {
+          _payDetailsController.text = subReq.payDetails!;
+        }
+      }
+
+      final subVoicePart = (subReq.voicePart != null && subReq.voicePart!.isNotEmpty) ? subReq.voicePart! : 'Electric Guitar';
+      final subSlotId = (subReq.slotId != null && subReq.slotId!.isNotEmpty) ? subReq.slotId! : ('slot_' + evId + '_' + sIdx.toString());
+
+      final candidates = await _loadCandidatesForSubRequest(subReq);
+      final targetFavIds = subReq.targetUserIds != null && subReq.targetUserIds!.isNotEmpty
+          ? subReq.targetUserIds!.toSet()
+          : <String>{};
+
+      slots.add(
+        SubstituteSlotDraft(
+          slotId: subSlotId,
+          eventId: evId,
+          subRequestId: subReq.id ?? subReq.subRequestId,
+          performanceRequest: subReq.scheduleItemId == null ? null : subReq,
+          instrument: subVoicePart,
+          replacedMemberId: subReq.replacedMemberId,
+          replacedMemberName: subReq.replacedMemberName,
+          searchSource: subReq.searchSource ?? 'search_all',
+          showOnMapView: subReq.showOnMapView ?? false,
+          selectedFavoriteIds: targetFavIds,
+          status: subReq.status,
+          assignedUserId: subReq.assignedUserId,
+          assignedUserName: subReq.assignedUserName,
+          assignedAt: subReq.assignedAt,
+          candidates: candidates,
+          isExpanded: true,
+        ),
+      );
+    }
+
+    if (slots.isEmpty) {
+      final rsvpResponses = part == null
+          ? ev.responses : ev.scheduleResponses[part.id] ?? const <String, EventResponse>{};
+
+      if (ev.requireResponse && (part != null || rsvpResponses.isNotEmpty)) {
+        for (final member in bandMembers) {
+          final memberUserId = member.userId ?? '';
+          if (memberUserId.isEmpty || !member.isActive ||
+              ev.excludedMemberIds.contains(memberUserId)) continue;
+          final response = classifyEventResponse(rsvpResponses[memberUserId]?.status);
+          if (response == EventResponseStatus.yes) continue;
+          final status = response == EventResponseStatus.uncertain ? 'UNCERTAIN' : 'NO ANSWER';
+          if (!profiles.containsKey(memberUserId)) {
+            profiles[memberUserId] = await appState.firebaseService.getUserProfileAsync(memberUserId);
+          }
+          final memberProf = profiles[memberUserId];
+          final roleStr = member.role ?? '';
+          final nicknameStr = member.nickname ?? '';
+          final String instrument = (memberProf?.instruments.isNotEmpty ?? false)
+              ? memberProf!.instruments.first
+              : ((memberProf?.userType != null && memberProf!.userType!.isNotEmpty)
+                  ? memberProf.userType!
+                  : (roleStr.isNotEmpty && roleStr != 'Member' && roleStr != 'Leader' ? roleStr : 'Electric Guitar'));
+
+          final isNo = response == EventResponseStatus.no;
+          slots.add(
+            SubstituteSlotDraft(
+              slotId: part == null ? 'draft_${evId}_$memberUserId' : 'draft_s${seq}_${slots.length}',
+              eventId: evId,
+              instrument: instrument,
+              replacedMemberId: memberUserId,
+              replacedMemberName: (memberProf?.displayName != null && memberProf!.displayName!.isNotEmpty)
+                  ? memberProf.displayName
+                  : (nicknameStr.isNotEmpty ? nicknameStr : ('Musician ' + memberUserId)),
+              searchSource: 'search_all',
+              selectedFavoriteIds: <String>{},
+              status: 'draft',
+              rsvpStatus: isNo ? null : status,
+              isSuggested: !isNo,
+              isConfirmed: isNo,
+              isExpanded: true,
+            ),
+          );
+        }
+      }
+
+      if (slots.isEmpty && part == null) {
+        final defaultInstrument = _suggestDefaultInstrument(ev, seq);
+        slots.add(
+          SubstituteSlotDraft(
+            slotId: 'draft_' + evId + '_0',
+            eventId: evId,
+            instrument: defaultInstrument,
+            searchSource: 'search_all',
+            selectedFavoriteIds: <String>{},
+            status: 'draft',
+            isConfirmed: true,
+            isExpanded: true,
+          ),
+        );
+      }
+    }
+
+
+    final initial = widget.initialRequest;
+    final matching = initial != null && !initial.isNewMember &&
+        initial.eventId == evId && initial.scheduleItemId == part?.id ? initial : null;
+    final start = DateTime.tryParse(ev.startDateTime)?.toLocal();
+    final end = DateTime.tryParse(ev.endDateTime)?.toLocal();
+    final title = part == null ? ev.title : bandEventScheduleItemTitle(part, ev.title) ?? ev.title;
+    final type = part?.type ?? ev.eventType;
+    final description = part?.description ?? (ev.description.isNotEmpty ? ev.description : ev.additionalNotes);
+    final location = part?.location ?? matching?.location ?? ev.location;
+    final venue = part?.venue ?? (matching == null ? ev.venue : matching.venue);
+    TimeOfDay wallTime(String value) {
+      final time = DateTime.parse('2000-01-01T$value');
+      return TimeOfDay(hour: time.hour, minute: time.minute);
+    }
+    return EventStaffingSection(
+      event: ev,
+      part: part,
+      existingOnly: existingOnly,
+      sequence: seq,
+      slots: slots,
+      titleController: TextEditingController(text: title),
+      selectedEventType: type.isEmpty ? null : type,
+      descriptionController: TextEditingController(text: description),
+      locationController: TextEditingController(text: location),
+      venueController: TextEditingController(text: venue),
+      selectedDate: part != null ? DateTime.parse(part.date) : start ?? _selectedDate,
+      startTime: part != null ? wallTime(part.startTime)
+          : start == null ? _startTime : TimeOfDay.fromDateTime(start),
+      endTime: part != null ? wallTime(part.endTime)
+          : end == null ? _endTime : TimeOfDay.fromDateTime(end),
+    );
+  }
+
   String _suggestDefaultInstrument(BandEvent ev, int sequence) {
     return 'Electric Guitar';
   }
@@ -1048,12 +1094,15 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   void _addSubstituteToEvent(EventStaffingSection section) {
     setState(() {
-      final newSlotIndex = section.slots.length;
+      var newSlotIndex = section.slots.length;
+      while (section.slots.any((slot) => slot.slotId == '${section.draftPrefix}$newSlotIndex')) {
+        newSlotIndex++;
+      }
       final defaultInstrument = 'Electric Guitar';
 
       section.slots.add(
         SubstituteSlotDraft(
-          slotId: 'draft_' + (section.event.id ?? widget.eventId ?? 'event') + '_' + newSlotIndex.toString(),
+          slotId: '${section.draftPrefix}$newSlotIndex',
           eventId: section.event.id ?? widget.eventId,
           instrument: defaultInstrument,
           searchSource: 'search_all',
@@ -1068,7 +1117,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   void _removeSlot(EventStaffingSection section, SubstituteSlotDraft slot) {
     setState(() {
       section.slots.remove(slot);
-      if (section.slots.isEmpty && _eventSections.length == 1) {
+      if (section.part == null && section.slots.isEmpty && _eventSections.length == 1) {
         section.slots.add(
           SubstituteSlotDraft(
             slotId: 'draft_0',
@@ -1179,6 +1228,13 @@ class _FindSubScreenState extends State<_FindSubForm> {
     if (selected != null && selected.hasValidCoordinates &&
         matches(selected.locationLabel)) {
       return selected;
+    }
+    final part = section.part;
+    if (part != null) {
+      if (!matches(part.location) || part.locationPrecision == 'city' ||
+          !LocationService.isValidCoordinate(part.latitude, part.longitude)) return null;
+      return CanonicalLocation.exact(locationLabel: address,
+          latitude: part.latitude!, longitude: part.longitude!);
     }
     final event = section.event;
     if (!matches(event.location) ||
@@ -1308,8 +1364,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
     final appState = Provider.of<AppState>(context, listen: false);
     final effectiveBandId = widget.bandId ?? appState.activeBandId;
 
-    if (_eventSections.isNotEmpty) {
-      final sec = _eventSections.first;
+    for (final sec in _eventSections) {
+      if (sec.existingOnly || !sec.slots.any((slot) => slot.readyToPublish)) continue;
       if (sec.selectedEventType == null || sec.selectedEventType!.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -1332,10 +1388,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
       }
     }
 
-    final List<SubstituteSlotDraft> draftSlots = [];
+    final draftSlots = <SubstituteSlotDraft>{};
     for (final section in _eventSections) {
       for (final slot in section.slots) {
-        if (slot.status == 'draft' && (!slot.isSuggested || slot.isConfirmed)) {
+        if (!section.existingOnly && slot.readyToPublish) {
           if (slot.instrument.trim().isEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
@@ -1394,6 +1450,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       final List<SubRequest> requestsToSave = [];
 
       for (final section in _eventSections) {
+        if (section.existingOnly || !section.slots.any(draftSlots.contains)) continue;
         final evId = section.event.id ?? widget.eventId ?? 'freelance_event';
         final evTitle = section.titleController.text.trim().isNotEmpty
             ? section.titleController.text.trim()
@@ -1414,7 +1471,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         }
 
         for (final slot in section.slots) {
-          if (slot.status != 'draft') continue;
+          if (!draftSlots.contains(slot)) continue;
 
           // A manual pin belongs only to roles opted into map visibility.
           final manual = slot.showOnMapView ? section.currentPin : null;
@@ -1427,6 +1484,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
             subRequestId: slot.subRequestId,
             slotId: slot.slotId,
             eventId: evId,
+            scheduleItemId: section.part?.id,
             bandId: effectiveBandId,
             bandName: bandName,
             role: 'Substitute',
@@ -1669,7 +1727,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
   @override
   Widget build(BuildContext context) {
     final appState = Provider.of<AppState>(context);
-    final activeDraftSlots = _eventSections.expand((s) => s.slots).where((slot) => slot.status == 'draft' && (!slot.isSuggested || slot.isConfirmed)).toList();
+    final activeDraftSlots = _eventSections
+        .where((section) => !section.existingOnly)
+        .expand((section) => section.slots)
+        .where((slot) => slot.readyToPublish)
+        .toList();
     final isMultipleEvents = _eventSections.length > 1;
 
     final String publishButtonLabel;
@@ -1690,6 +1752,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryAccent))
+          : _eventSections.isEmpty
+              ? Center(child: TextButton(onPressed: _loadDataAsync, child: Text(_staffingError ?? 'Retry')))
           : SafeArea(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16.0),
@@ -1812,6 +1876,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       ),
                     ],
 
+                    if (_staffingError != null)
+                      Text(_staffingError!, style: const TextStyle(color: Colors.orangeAccent)),
                     if (_selectedRequestType == 'New Member' || _currentMode == 'new_member') ...[
                       _buildEventInformationCard(_eventSections.first, context),
                       const SizedBox(height: 24),
@@ -1821,12 +1887,16 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       ..._eventSections.map((sec) => _buildEventInformationCard(sec, context)),
                       _buildOtherView(context, appState),
                     ] else ...[
-                      ..._eventSections.map((sec) => _buildEventInformationCard(sec, context)),
-                      ..._eventSections.map((sec) => _buildSubstituteSectionCard(sec)),
-                      _buildPaidGigSection(),
-                      const SizedBox(height: 24),
-                      if (_mapPublishError != null) _buildMapPublishError(),
-                      _buildPublishButton(publishButtonLabel),
+                      for (final sec in _eventSections) ...[
+                        if (!sec.existingOnly) _buildEventInformationCard(sec, context),
+                        _buildSubstituteSectionCard(sec),
+                      ],
+                      if (_eventSections.any((sec) => !sec.existingOnly)) ...[
+                        _buildPaidGigSection(),
+                        const SizedBox(height: 24),
+                        if (_mapPublishError != null) _buildMapPublishError(),
+                        _buildPublishButton(publishButtonLabel),
+                      ],
                       const SizedBox(height: 30),
                     ],
                   ],
@@ -1837,6 +1907,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
   }
 
   String _buildEventHeaderLabel(EventStaffingSection section) {
+    if (section.existingOnly) return 'Existing requests outside the current schedule';
     final title = section.titleController.text.trim();
     final rawType = (section.selectedEventType != null && section.selectedEventType!.trim().isNotEmpty)
         ? section.selectedEventType!.trim()
@@ -2014,7 +2085,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (_eventSections.length > 1 && !isNewMember)
+          if ((_eventSections.length > 1 || section.part != null) && !isNewMember)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: const BoxDecoration(
@@ -2044,7 +2115,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // 1. Request Type (always at the very top of the form)
-                if (section.sequence == 1) ...[
+                if (section.sequence == 1 && section.part == null) ...[
                   Text(
                     'Request Type',
                     style: GoogleFonts.inter(
@@ -2365,7 +2436,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                         child: Text(t, style: GoogleFonts.inter(color: Colors.white, fontSize: 14), overflow: TextOverflow.ellipsis),
                       )).toList();
                     }(),
-                    onChanged: (val) {
+                    onChanged: section.part != null ? null : (val) {
                       setState(() {
                         section.selectedEventType = val;
                       });
@@ -2391,7 +2462,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   Column(
                     children: [
                       InkWell(
-                        onTap: () => _pickDateForSection(section),
+                        onTap: section.part != null ? null : () => _pickDateForSection(section),
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -2420,7 +2491,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                         children: [
                           Expanded(
                             child: InkWell(
-                              onTap: () => _pickTimeForSection(section, true),
+                              onTap: section.part != null ? null : () => _pickTimeForSection(section, true),
                               borderRadius: BorderRadius.circular(10),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -2448,7 +2519,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: InkWell(
-                              onTap: () => _pickTimeForSection(section, false),
+                              onTap: section.part != null ? null : () => _pickTimeForSection(section, false),
                               borderRadius: BorderRadius.circular(10),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -2494,7 +2565,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   const SizedBox(height: 14),
                   LocationPickerField(
                     wrapCitySuggestion: true,
-                    key: ValueKey('location_picker_substitute_'),
+                    key: ValueKey('location_picker_substitute_${section.part?.id ?? ''}'),
                     controller: section.locationController,
                     initialLocation: section.canonicalLocation,
                     onLocationChanged: (loc) => setState(() => section.canonicalLocation = loc),
@@ -2555,7 +2626,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (_eventSections.length > 1)
+          if (section.existingOnly || _eventSections.length > 1)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: const BoxDecoration(
@@ -2591,7 +2662,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
                 const SizedBox(height: 8),
 
-                SizedBox(
+                if (!section.existingOnly) SizedBox(
                   width: double.infinity,
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
@@ -2602,7 +2673,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     ),
                     onPressed: () => _addSubstituteToEvent(section),
                     child: Text(
-                      '+ Add another Substitute',
+                      section.slots.isEmpty ? '+ Add Substitute' : '+ Add another Substitute',
                       style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -2951,16 +3022,14 @@ class _FindSubScreenState extends State<_FindSubForm> {
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: Colors.amber.withOpacity(0.4)),
                       ),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Icon(Icons.info_outline_rounded, color: Colors.amber, size: 18),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'RSVP: ' + (slot.rsvpStatus ?? 'Uncertain') + '. Explicitly confirm to publish this slot.',
-                              style: GoogleFonts.inter(fontSize: 12, color: Colors.white70),
-                            ),
+                          Text(
+                            'RSVP: ${slot.rsvpStatus ?? 'Uncertain'}. Explicitly confirm to publish this slot.',
+                            style: GoogleFonts.inter(fontSize: 12, color: Colors.white70),
                           ),
+                          const SizedBox(height: 8),
                           ElevatedButton(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.amber[700],

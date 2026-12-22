@@ -289,6 +289,55 @@ for (const ruleFile of ['database.rules.json','database.transitional.rules.json'
       assert.strictEqual((await db.ref(`SubRequests/${id}/Status`).get()).val(),'assigned');
     }
   });
+  it('keeps manager requests, assignments and revocation on the selected finalized date', async () => {
+    const eventPath = 'Bands/' + band + '/Events/event';
+    const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const first = {id:'early', title:'Opening set', type:'Rehearsal',
+      date:day(4), startTime:'09:00', endTime:'10:00', venue:'First Hall', location:'First Street 1'};
+    const second = {id:'late', title:'Evening concert', type:'Concert',
+      date:day(5), startTime:'19:00', endTime:'21:30', venue:'Main Hall', location:'Second Street 20'};
+    await db.ref(eventPath).update({
+      isLocked:true, rehearsals:[first, second],
+      ScheduleResponses:{early:{[uid.member]:{status:'Yes'}}, late:{[uid.member]:{status:'No'}}},
+    });
+    const id = 'scheduled_' + band;
+    const slot = {
+      SubRequestId:id, SlotId:'draft_same', BandId:band, EventId:'event', ScheduleItemId:second.id,
+      RequestType:'Substitute', VoicePart:'Trumpet', Date:second.date + 'T00:00:00.000',
+      StartTime:second.startTime, EndTime:second.endTime, Location:second.location, venue:second.venue,
+      ReplacedMemberId:uid.member, Description:'Bring score', SearchSource:'search_all',
+    };
+    const publish = (who, overrides = {}) => call(who, 'publishSubRequestGroup', {
+      bandId:band, requestGroupId:id, slots:[{...slot, ...overrides}],
+    });
+    await denied(publish('member'));
+    await denied(publish('leader', {ScheduleItemId:'missing'}));
+    await denied(publish('leader', {ScheduleItemId:first.id}));
+    await db.ref(eventPath + '/rehearsals').set([first, second, second]);
+    await denied(publish('leader'));
+    await db.ref(eventPath + '/rehearsals').set([first, second]);
+    await publish('leader');
+    const req = (await db.ref('SubRequests/' + id).get()).val();
+    assert.deepStrictEqual([req.ScheduleItemId, req.SlotId, req.EventTitle, req.Location],
+      [second.id, id, second.title, second.location]);
+    await call('target', 'respondToSubRequest', {subRequestId:id});
+    const assign = {subRequestId:id, candidateUserId:uid.target, slotId:'wrong', replacedMemberId:uid.leader};
+    await denied(call('member', 'assignSubstitute', assign));
+    const {conversationId} = await call('leader', 'assignSubstitute', assign);
+    const event = (await db.ref(eventPath).get()).val();
+    assert.strictEqual(event.substituteAssignments[id].scheduleItemId, second.id);
+    assert.strictEqual(event.substituteAssignments[id].replacedMemberId, uid.member);
+    assert(!event.externalInvitees?.[uid.target] && !event.Responses?.[uid.target]);
+    assert(!(await db.ref('Bands/' + band + '/Members_band/' + uid.target).get()).exists());
+    const agreement = (await db.ref('conversations/' + conversationId + '/agreement').get()).val();
+    assert.deepStrictEqual([agreement.scheduleItemId, agreement.eventTitle, agreement.venue, agreement.location],
+      [second.id, second.title, second.venue, second.location]);
+    await db.ref(eventPath + '/rehearsals').set([first]);
+    const revoked = await call('leader', 'revokeSubstituteAssignment', assign);
+    assert.strictEqual(revoked.status, 'closed');
+    assert(!(await db.ref(eventPath + '/substituteAssignments/' + id).get()).exists());
+  });
+
   it('takes an own-performance request through assignment, Agreement and removal', async () => {
     const eventPath = 'Bands/' + band + '/Events/event';
     const dateFor = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
