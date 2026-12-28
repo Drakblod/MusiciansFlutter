@@ -7,7 +7,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:file_picker/file_picker.dart';
 import 'edit_band_info_screen.dart';
 import 'public_band_profile_screen.dart';
 import '../providers/app_state.dart';
@@ -30,6 +29,7 @@ import '../widgets/custom_top_bar.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/what_is_map_view_dialog.dart';
 import '../widgets/searchable_category_multi_select_sheet.dart';
+import '../utils/description_labels.dart';
 import '../utils/map_crosshair_targeting.dart';
 import '../utils/map_event_activity_helper.dart';
 import '../utils/map_view_unified_feed_helper.dart';
@@ -504,7 +504,8 @@ class _RequestMapState extends State<GigMapPage> {
   @override
   void initState() {
     super.initState();
-    _addresses.update([widget.requestTarget!.request], () => setState(() {}));
+    final request = widget.requestTarget!.request;
+    if (request != null) _addresses.update([request], () => setState(() {}));
   }
 
   @override
@@ -516,7 +517,8 @@ class _RequestMapState extends State<GigMapPage> {
   @override
   Widget build(BuildContext context) {
     final request = widget.requestTarget!;
-    final street = _addresses.pointFor(request.request);
+    final published = request.request;
+    final street = published == null ? null : _addresses.pointFor(published);
     final approximate = request.approximate && street == null;
     final position = street ?? LatLng(request.latitude, request.longitude);
     return Scaffold(
@@ -540,7 +542,8 @@ class _RequestMapState extends State<GigMapPage> {
                   markerId: MarkerId(request.id),
                   position: position,
                   infoWindow: InfoWindow(
-                    title: approximate ? 'Approximate location' : 'Request location',
+                    title: approximate ? 'Approximate location'
+                        : published == null ? 'Selected location' : 'Request location',
                   ),
                 ),
               },
@@ -2842,28 +2845,28 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     );
   }
 
-  Future<void> _showUploadEventSheet({SubRequest? editingPin}) async {
-    final isEditing = editingPin != null;
-    String selectedCategory = editingPin?.extraFields['subCategory']?.toString() ?? 'Music';
-    String selectedType = editingPin?.requestType ?? 'Music Promotion';
+  Future<void> editMapPin(SubRequest editingPin) async {
+    if (!editingPin.isMapOnlyPin || editingPin.canonicalTargetId == null) return;
+    String selectedCategory = editingPin.extraFields['subCategory']?.toString() ?? 'Music';
+    String selectedType = editingPin.requestType ?? 'Music Promotion';
     List<String> selectedGenres = [
-      editingPin?.extraFields['genre']?.toString() ?? editingPin?.style ?? 'Big Band Contemporary'
+      editingPin.extraFields['genre']?.toString() ?? editingPin.style ?? 'Big Band Contemporary'
     ];
-    DateTime selectedDate = editingPin?.date != null
-        ? (DateTime.tryParse(editingPin!.date!) ?? DateTime.now())
+    DateTime selectedDate = editingPin.date != null
+        ? (DateTime.tryParse(editingPin.date!) ?? DateTime.now())
         : DateTime.now();
     TimeOfDay selectedStartTime = const TimeOfDay(hour: 18, minute: 0);
     TimeOfDay selectedEndTime = const TimeOfDay(hour: 21, minute: 0);
-    if (editingPin?.startTime != null) {
-      final parts = editingPin!.startTime!.split(':');
+    if (editingPin.startTime != null) {
+      final parts = editingPin.startTime!.split(':');
       if (parts.length >= 2) {
         final h = int.tryParse(parts[0]);
         final m = int.tryParse(parts[1]);
         if (h != null && m != null) selectedStartTime = TimeOfDay(hour: h, minute: m);
       }
     }
-    if (editingPin?.endTime != null) {
-      final parts = editingPin!.endTime!.split(':');
+    if (editingPin.endTime != null) {
+      final parts = editingPin.endTime!.split(':');
       if (parts.length >= 2) {
         final h = int.tryParse(parts[0]);
         final m = int.tryParse(parts[1]);
@@ -2871,27 +2874,27 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       }
     }
 
-    final initialTargetCoord = isEditing
-        ? LatLng(editingPin.latitude ?? _currentCameraPosition.target.latitude, editingPin.longitude ?? _currentCameraPosition.target.longitude)
-        : _currentCameraPosition.target;
+    final initialTargetCoord = LatLng(
+      editingPin.latitude ?? _currentCameraPosition.target.latitude,
+      editingPin.longitude ?? _currentCameraPosition.target.longitude,
+    );
     final previewLocation = 'Map Center (${initialTargetCoord.latitude.toStringAsFixed(3)}, ${initialTargetCoord.longitude.toStringAsFixed(3)})';
 
-    final bandNameController = TextEditingController(text: editingPin?.bandName ?? '');
-    final venueController = TextEditingController(text: editingPin?.extraFields['venue']?.toString() ?? '');
-    final locationController = TextEditingController(text: editingPin?.location ?? '');
-    final descriptionController = TextEditingController(text: editingPin?.description ?? '');
+    final bandNameController = TextEditingController(text: editingPin.bandName ?? '');
+    final venueController = TextEditingController(text: editingPin.extraFields['venue']?.toString() ?? '');
+    final locationController = TextEditingController(text: editingPin.location ?? '');
+    final descriptionController = TextEditingController(text: editingPin.description ?? '');
     final audioTrackController = TextEditingController(
-      text: editingPin?.audioSnippetTitle ??
-          editingPin?.extraFields['audioSnippetTitle']?.toString() ??
-          editingPin?.extraFields['audioTitle']?.toString() ??
+      text: editingPin.audioSnippetTitle ??
+          editingPin.extraFields['audioSnippetTitle']?.toString() ??
+          editingPin.extraFields['audioTitle']?.toString() ??
           '',
     );
     final infoAudioTrackController = TextEditingController(
-      text: editingPin?.extraFields['infoAudioTrack']?.toString() ??
-          editingPin?.extraFields['audioInfo']?.toString() ??
+      text: editingPin.extraFields['infoAudioTrack']?.toString() ??
+          editingPin.extraFields['audioInfo']?.toString() ??
           '',
     );
-    PlatformFile? pickedAudioFile;
     bool isPublishing = false;
     String? uploadErrorMessage;
 
@@ -2938,7 +2941,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                           const Icon(Icons.add_location_alt_rounded, color: AppTheme.primaryAccent, size: 22),
                           const SizedBox(width: 8),
                           Text(
-                            'Upload Map View Pin / Audio',
+                            'Edit Map Pin',
                             style: GoogleFonts.outfit(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
@@ -2955,7 +2958,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    isEditing ? 'Update pin details, venue or audio track info.' : 'Post a pin to Map View and attach an audio track for other musicians and audiences to discover.',
+                    'Update this existing pin.',
                     style: GoogleFonts.inter(fontSize: 12, color: Colors.white70),
                   ),
                   const SizedBox(height: 16),
@@ -3085,7 +3088,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                     maxLines: 2,
                     style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
                     decoration: InputDecoration(
-                      labelText: 'Description / Details',
+                      labelText: eventDescriptionLabel,
                       labelStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white60),
                       filled: true,
                       fillColor: const Color(0xFF1A1633),
@@ -3257,145 +3260,62 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                   ),
                   const SizedBox(height: 10),
 
-                  // Audio Track Info (title + info)
-                  Text.rich(
-                    TextSpan(
-                      text: 'Audio Track Info ',
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                      children: [
-                        TextSpan(
-                          text: '(title + info)',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.normal,
-                            color: Colors.white70,
-                          ),
+                  if (editingPin.hasAudioSnippet) ...[
+                    // Audio Track Info (title + info)
+                    Text.rich(
+                      TextSpan(
+                        text: 'Audio Track Info ',
+                        style: GoogleFonts.outfit(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-
-                  // Title field
-                  TextField(
-                    controller: audioTrackController,
-                    style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
-                    decoration: InputDecoration(
-                      labelText: 'Title',
-                      hintText: 'e.g. Live at Montreux, rough horn mix',
-                      hintStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white38),
-                      labelStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white60),
-                      filled: true,
-                      fillColor: const Color(0xFF1A1633),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  // Info field
-                  TextField(
-                    controller: infoAudioTrackController,
-                    style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
-                    decoration: InputDecoration(
-                      labelText: 'Info',
-                      hintText: 'e.g. Recorded live with rough horn mix',
-                      hintStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white38),
-                      labelStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white60),
-                      filled: true,
-                      fillColor: const Color(0xFF1A1633),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Upload Track Button (File Picker)
-                  InkWell(
-                    onTap: () async {
-                      try {
-                        final result = await FilePicker.platform.pickFiles(
-                          type: FileType.custom,
-                          allowedExtensions: ['mp3', 'm4a', 'wav', 'aac', 'ogg'],
-                          withData: true,
-                        );
-                        if (result != null && result.files.isNotEmpty) {
-                          final file = result.files.first;
-                          setSheetState(() {
-                            pickedAudioFile = file;
-                            if (audioTrackController.text.trim().isEmpty) {
-                              audioTrackController.text = file.name;
-                            }
-                          });
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Could not open the file picker. Please try again.')),
-                          );
-                        }
-                      }
-                    },
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1E1A38),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: pickedAudioFile != null ? AppTheme.success : const Color(0xFF2E2A4E),
-                          width: 1.2,
-                        ),
-                      ),
-                      child: Row(
                         children: [
-                          Icon(
-                            pickedAudioFile != null ? Icons.check_circle_rounded : Icons.upload_file_rounded,
-                            color: pickedAudioFile != null ? AppTheme.success : AppTheme.primaryAccent,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  pickedAudioFile != null ? 'Selected: ${pickedAudioFile!.name}' : 'Upload Track (Choose Audio File)',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: pickedAudioFile != null ? Colors.white : Colors.white70,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  pickedAudioFile != null
-                                      ? '${(pickedAudioFile!.size / 1024).toStringAsFixed(1)} KB · Ready to attach'
-                                      : 'Tap to choose .mp3, .m4a or .wav from device',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 10.5,
-                                    color: Colors.white54,
-                                  ),
-                                ),
-                              ],
+                          TextSpan(
+                            text: '(title + info)',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.normal,
+                              color: Colors.white70,
                             ),
                           ),
-                          if (pickedAudioFile != null)
-                            GestureDetector(
-                              onTap: () {
-                                setSheetState(() {
-                                  pickedAudioFile = null;
-                                });
-                              },
-                              child: const Icon(Icons.close_rounded, size: 16, color: Colors.white54),
-                            ),
                         ],
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 6),
+
+                    // Title field
+                    TextField(
+                      controller: audioTrackController,
+                      style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+                      decoration: InputDecoration(
+                        labelText: 'Title',
+                        hintText: 'e.g. Live at Montreux, rough horn mix',
+                        hintStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white38),
+                        labelStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white60),
+                        filled: true,
+                        fillColor: const Color(0xFF1A1633),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Info field
+                    TextField(
+                      controller: infoAudioTrackController,
+                      style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+                      decoration: InputDecoration(
+                        labelText: 'Info',
+                        hintText: 'e.g. Recorded live with rough horn mix',
+                        hintStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white38),
+                        labelStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white60),
+                        filled: true,
+                        fillColor: const Color(0xFF1A1633),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   const SizedBox(height: 18),
 
                   // In-modal error banner (visible inside sheet)
@@ -3500,46 +3420,11 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                               final audioText = audioTrackController.text.trim();
                               final audioInfo = infoAudioTrackController.text.trim();
 
-                              String? audioUrl;
-                              if (pickedAudioFile != null) {
-                                try {
-                                  final userId = appState.currentUserId ?? 'map_user';
-                                  Uint8List? audioBytes = pickedAudioFile!.bytes;
-                                  String? audioPath;
-                                  if (!kIsWeb) {
-                                    try {
-                                      audioPath = pickedAudioFile!.path;
-                                    } catch (_) {}
-                                  }
-
-                                  audioUrl = await appState.firebaseService.uploadMapAudioAsync(
-                                    userId,
-                                    audioBytes,
-                                    audioPath,
-                                    bandId: appState.activeBandId,
-                                  );
-                                  if (audioUrl.isEmpty) {
-                                    throw Exception('Audio upload returned an empty URL.');
-                                  }
-                                } catch (e) {
-                                  debugPrint('[UploadPin] Storage upload failed: $e');
-                                  if (ctx.mounted) {
-                                    setSheetState(() {
-                                      isPublishing = false;
-                                      uploadErrorMessage = 'Failed to upload audio file. Please try again.';
-                                    });
-                                  }
-                                  return;
-                                }
-                              } else if (audioText.isNotEmpty) {
-                                audioUrl = audioText;
-                              }
-
                               final isStaffingSearch = selectedCategory == 'Sub & Member Search';
 
                               final draftGig = SubRequest(
                                 bandName: band,
-                                bandId: appState.activeBandId,
+                                bandId: editingPin.bandId,
                                 role: isStaffingSearch ? title : null,
                                 voicePart: isStaffingSearch ? title : null,
                                 requestType: selectedType,
@@ -3555,8 +3440,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                                 responses: const {},
                                 style: selectedGenres.isNotEmpty ? selectedGenres.first : 'Big Band Contemporary',
                                 extraFields: {
-                                  if (audioUrl != null && audioUrl.isNotEmpty) ...{
-                                    'audioSnippetUrl': audioUrl,
+                                  if (editingPin.hasAudioSnippet) ...{
                                     'audioSnippetTitle': audioText.isNotEmpty ? audioText : '$band Audio Track',
                                     if (audioInfo.isNotEmpty) 'infoAudioTrack': audioInfo,
                                   },
@@ -3570,18 +3454,12 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
                               SubRequest publishedGig;
                               try {
-                                if (isEditing) {
-                                  final pinId = editingPin.canonicalTargetId ?? editingPin.id;
-                                  final updateDraft = draftGig.copyWith(
-                                    id: pinId,
-                                    subRequestId: pinId,
-                                  );
-                                  publishedGig = await appState.firebaseService.updateMapPinAsync(updateDraft);
-                                } else {
-                                  publishedGig = await appState.firebaseService.saveMapPinAsync(draftGig);
-                                }
+                                final pinId = editingPin.canonicalTargetId!;
+                                publishedGig = await appState.firebaseService.updateMapPinAsync(
+                                  draftGig.copyWith(id: pinId, subRequestId: pinId),
+                                );
                               } catch (e) {
-                                debugPrint('[UploadPin] Database write failed: $e');
+                                debugPrint('[EditPin] Database write failed: $e');
                                 if (ctx.mounted) {
                                   setSheetState(() {
                                     isPublishing = false;
@@ -3591,7 +3469,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: Text('Failed to publish pin. Please try again.'),
+                                      content: Text('Failed to update pin. Please try again.'),
                                       backgroundColor: Colors.redAccent,
                                     ),
                                   );
@@ -3632,7 +3510,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Pin published at $effectiveLocation!'),
+                                    content: Text('Pin updated at $effectiveLocation!'),
                                     backgroundColor: AppTheme.success,
                                   ),
                                 );
@@ -3649,7 +3527,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                               child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                             )
                           : Text(
-                              isEditing ? 'Save Changes' : 'Publish Map View Pin / Audio',
+                              'Save Changes',
                               style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
                             ),
                     ),
@@ -3856,6 +3734,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
+                          _buildMainFilterChip('All', 0),
                           _buildMainFilterChip('Music', _getFilterCount('Music', appState.currentUserProfile), displayLabel: 'Music'),
                           _buildMainFilterChip('Sub & Member Search', _getFilterCount('Sub & Member Search', appState.currentUserProfile), displayLabel: 'Subs/Members'),
                           _buildMainFilterChip('This Week', _getFilterCount('This Week', appState.currentUserProfile), displayLabel: 'This week'),
@@ -3980,47 +3859,13 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                       _buildBottomCardContent(_selectedGig!, appState, markerItems)
                     else if (_selectedRehearsal != null)
                       _buildRehearsalBottomCardContent(_selectedRehearsal!)
-                    else
-                      // Default Action buttons (Upload, Go Live, 20 Sthlm Pins)
+                    else if (widget.showDemoData ||
+                        (FeatureFlags.enableRealLiveBroadcasts && _currentPublishingBroadcast == null))
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: _showUploadEventSheet,
-                              child: Container(
-                                height: 38,
-                                padding: const EdgeInsets.symmetric(horizontal: 14),
-                                decoration: BoxDecoration(
-                                  gradient: AppTheme.primaryGradient,
-                                  borderRadius: BorderRadius.circular(19),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppTheme.primaryAccent.withOpacity(0.35),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 3),
-                                    ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.add_location_alt_rounded, color: Colors.white, size: 16),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Upload Map View Pin / Audio',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
                             if (FeatureFlags.enableRealLiveBroadcasts && _currentPublishingBroadcast == null) ...[
                               const SizedBox(width: 8),
                               GestureDetector(
@@ -4525,7 +4370,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
               );
             },
             onEditPin: (pin) {
-              _showUploadEventSheet(editingPin: pin);
+              editMapPin(pin);
             },
             onDeletePin: (pin) {
               _confirmDeletePin(pin);
@@ -4743,8 +4588,12 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   }
 
   Widget _buildMainFilterChip(String label, int count, {String? displayLabel}) {
-    final isSelected = _selectedMainCategory == label;
-    return Padding(
+    final isAll = label == 'All';
+    final isSelected = isAll
+        ? _selectedMainCategory == null &&
+            _musicFilters.length == MapMusicFilter.values.length
+        : _selectedMainCategory == label;
+    final chip = Padding(
       padding: const EdgeInsets.only(right: 4.0),
       child: GestureDetector(
         onTap: () {
@@ -4752,11 +4601,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             _audioController?.setFocusedTargetId(null);
           }
           setState(() {
-            if (_selectedMainCategory == label) {
-              _selectedMainCategory = null;
-            } else {
-              _selectedMainCategory = label;
-            }
+            _selectedMainCategory = isAll || isSelected ? null : label;
+            if (isAll) _musicFilters.addAll(MapMusicFilter.values);
             _selectedSubCategory = null;
             if (_selectedMainCategory != 'Sub & Member Search') {
               _instrumentQuery = '';
@@ -4825,6 +4671,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
         ),
       ),
     );
+    return Semantics(button: true, selected: isSelected, child: chip);
   }
 
   Widget _buildSubFilterChip(

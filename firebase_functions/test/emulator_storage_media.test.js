@@ -137,6 +137,119 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal((await request(uids[2],'DELETE',{id:object})).status,200);
       assert.equal((await request(uids[0],'GET',{id:object})).status,403);
     });
+    it('only signed-in users can check for map audio support', async () => {
+      const query = {action:'capabilities'};
+      assert.equal((await request(null, 'GET', query)).status,403);
+      const result = await request(uids[1], 'GET', query);
+      assert.equal(result.status,200);
+      assert.deepEqual(await result.json(), {mapTrack:true});
+    });
+
+    // A short mono PCM track exercises real upload, review and byte-range reads.
+    const wave = Buffer.alloc(844, 128);
+    wave.write('RIFF'); wave.writeUInt32LE(wave.length - 8, 4); wave.write('WAVEfmt ', 8);
+    wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22);
+    wave.writeUInt32LE(8000, 24); wave.writeUInt32LE(8000, 28);
+    wave.writeUInt16LE(1, 32); wave.writeUInt16LE(8, 34); wave.write('data', 36);
+    wave.writeUInt32LE(wave.length - 44, 40);
+    async function track(band) {
+      const start = await request(uids[0], 'POST', {action:'begin'}, {
+        kind:'mapTrack', bandId:band, fileName:'demo.wav', contentType:'audio/wav',
+        trackTitle:'Solna demo', trackInfo:'Live', byteLength:wave.length,
+      });
+      assert.equal(start.status, 200);
+      const {id} = await start.json();
+      assert.equal((await request(uids[0],'PUT',{action:'part',id,index:'0'},wave)).status,200);
+      assert.equal((await request(uids[0],'POST',{action:'finish',id})).status,200);
+      const report = (await db.ref('moderationReports/media_' + id).get()).val();
+      assert.equal(report.evidence.trackTitle,'Solna demo');
+      return {id, report};
+    }
+
+    it('Calendar audio requires a matching published event, moderation and an active pin', async () => {
+      const {id, report} = await track(null);
+      const targetId = 'calendar_track_' + tag;
+      const query = {id, source:'public_calendar', targetId};
+      const event = {createdBy:uids[0], status:'published', title:'Music', address:'Torget 7, Solna',
+        latitude:59.36, longitude:18.001, mapTrackId:id, locationPrecision:'city',
+        startDateTime:new Date(Date.now()+86400000).toISOString(),
+        endDateTime:new Date(Date.now()+90000000).toISOString()};
+      const path = 'PublicEvents/' + targetId;
+      const owner = env.authenticatedContext(uids[0]).database().ref(path);
+      await assertFails(env.authenticatedContext(uids[3]).database().ref(path + '_copy')
+        .set({...event,createdBy:uids[3]}));
+      await owner.set(event);
+      const feed = db.ref('publicMapEventFeed/event:public:' + targetId);
+      for (let i=0; i<150 && !(await feed.get()).exists(); ++i) await new Promise(r=>setTimeout(r,200));
+      assert.equal((await feed.get()).val()?.mapTrackId,id);
+      assert.equal((await request(uids[1],'GET',query)).status,403);
+      await media.reviewMedia(db,report,true);
+      assert.equal((await request(null,'GET',query)).status,403);
+      assert.equal((await request(uids[1],'GET',{id})).status,403);
+      const result = await request(uids[1],'GET',query);
+      assert.equal(result.status,200);
+      assert.deepEqual(Buffer.from(await result.arrayBuffer()),wave);
+      const metadata = await request(uids[1],'GET',{...query,action:'metadata'});
+      assert.equal((await metadata.json()).trackTitle,'Solna demo');
+      await owner.update({mapTrackId:null});
+      assert.equal((await request(uids[1],'GET',query)).status,403);
+      const rejected = await track(null);
+      await owner.update({mapTrackId:rejected.id});
+      await media.reviewMedia(db,rejected.report,false);
+      assert.equal((await request(uids[1],'GET',{...query,id:rejected.id})).status,403);
+      await owner.remove();
+    });
+
+    it('Substitute audio follows the exact publication and Favorites-only audience', async () => {
+      const {id, report} = await track(bandId);
+      const publish = async (group, slots, ownerBand = bandId) => {
+        const response = await fetch('http://127.0.0.1:5001/' + projectId +
+          '/europe-west1/publishSubRequestGroup', {method:'POST',
+          headers:{Authorization:'Bearer ' + tokens[uids[0]],'Content-Type':'application/json'},
+          body:JSON.stringify({data:{bandId:ownerBand, requestGroupId:group + tag, slots}})});
+        return response;
+      };
+      const targetId = 'audio_sub_' + tag;
+      const query = {source:'substitute',targetId,id};
+      const slot = {slotId:targetId, VoicePart:'Drums', RequestType:'Substitute',
+        Date:new Date(Date.now()+86400000).toISOString(), EndTime:'21:00',
+        Location:'Torget 7, Solna', LocationStatus:'unresolved', resolveMapLocationOnPublish:true,
+        showOnMapView:true, searchSource:'favorites', targetUserIds:[uids[1]], mapTrackId:id};
+      await db.ref('users/' + uids[0] + '/Favorites/' + uids[1]).set(true);
+      for (const fields of [{RequestType:'Other'}, {RequestType:'New Member'},
+          {showOnMapView:false},{mapTrackId:'f'.repeat(32)}]) {
+        assert.notEqual((await publish('invalid',[{...slot,...fields}])).status,200);
+      }
+      const personal = await track('freelance');
+      const personalSlot = {...slot, slotId:targetId + '_personal', mapTrackId:personal.id,
+        searchSource:'all', targetUserIds:[]};
+      assert.notEqual((await publish('wrong_scope_', [personalSlot])).status,200);
+      const standalone = await publish('standalone_', [personalSlot], 'freelance');
+      assert.equal(standalone.status,200,await standalone.clone().text());
+      await media.reviewMedia(db, personal.report, true);
+      const publicQuery = {source:'substitute',targetId:personalSlot.slotId,id:personal.id};
+      assert.equal((await request(uids[3],'GET',publicQuery)).status,200);
+      assert.equal((await request(null,'GET',publicQuery)).status,403);
+      await db.ref('SubRequests/' + personalSlot.slotId).remove();
+      assert.equal((await request(uids[3],'GET',publicQuery)).status,403);
+
+      const result = await publish('map_audio_', [slot,{...slot,slotId:targetId+'_2',VoicePart:'Bass'}]);
+      assert.equal(result.status,200,await result.clone().text());
+      assert.equal((await db.ref('publicSubRequests/' + targetId).get()).exists(),false);
+      assert.equal((await request(uids[1],'GET',query)).status,403);
+      await media.reviewMedia(db,report,true);
+      assert.equal((await request(uids[3],'GET',query)).status,403);
+      assert.equal((await request(uids[1],'GET',{...query,source:'public_calendar'})).status,403);
+      const part = await request(uids[1],'GET',query,null,'bytes=0-43');
+      assert.equal(part.status,206);
+      assert.deepEqual(Buffer.from(await part.arrayBuffer()),wave.subarray(0,44));
+      await db.ref('SubRequests/' + targetId + '/showOnMapView').set(false);
+      assert.equal((await request(uids[1],'GET',query)).status,403);
+      assert.equal((await request(uids[1],'GET',{...query,targetId:targetId+'_2'})).status,200);
+      await db.ref('SubRequests/' + targetId + '_2/Status').set('assigned');
+      assert.equal((await request(uids[1],'GET',{...query,targetId:targetId+'_2'})).status,403);
+    });
+
     it('Map draft is private until authoritative publication; revocation closes public reads',async()=>{
       const id=await upload('map',uids[0],null);
       assert.equal((await request(null,'GET',{id})).status,403);

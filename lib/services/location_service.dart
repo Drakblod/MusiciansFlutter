@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../data/swedish_cities.dart';
 import '../models/canonical_location.dart';
 
 /// Clean interface abstraction for coordinate validation and location resolution.
@@ -23,30 +24,6 @@ abstract class LocationResolver {
 /// Does not call external autocomplete endpoints.
 class DefaultLocationResolver implements LocationResolver {
   const DefaultLocationResolver();
-
-  // Curated Swedish city centroids for offline resolution
-  static const Map<String, ({double lat, double lng, String name})> _swedishCities = {
-    'stockholm': (lat: 59.3293, lng: 18.0686, name: 'Stockholm'),
-    'göteborg': (lat: 57.7089, lng: 11.9746, name: 'Göteborg'),
-    'gothenburg': (lat: 57.7089, lng: 11.9746, name: 'Göteborg'),
-    'malmö': (lat: 55.6050, lng: 13.0038, name: 'Malmö'),
-    'uppsala': (lat: 59.8586, lng: 17.6389, name: 'Uppsala'),
-    'linköping': (lat: 58.4108, lng: 15.6214, name: 'Linköping'),
-    'örebro': (lat: 59.2753, lng: 15.2134, name: 'Örebro'),
-    'västerås': (lat: 59.6099, lng: 16.5448, name: 'Västerås'),
-    'helsingborg': (lat: 56.0465, lng: 12.6945, name: 'Helsingborg'),
-    'jönköping': (lat: 57.7826, lng: 14.1618, name: 'Jönköping'),
-    'norrköping': (lat: 58.5877, lng: 16.1924, name: 'Norrköping'),
-    'lund': (lat: 55.7047, lng: 13.1910, name: 'Lund'),
-    'umeå': (lat: 63.8258, lng: 20.2630, name: 'Umeå'),
-    'gävle': (lat: 60.6749, lng: 17.1417, name: 'Gävle'),
-    'borås': (lat: 57.7210, lng: 12.9401, name: 'Borås'),
-    'halmstad': (lat: 56.6745, lng: 12.8578, name: 'Halmstad'),
-    'karlstad': (lat: 59.3793, lng: 13.5036, name: 'Karlstad'),
-    'sundsvall': (lat: 62.3908, lng: 17.3069, name: 'Sundsvall'),
-    'ljusdal': (lat: 61.8286, lng: 16.0958, name: 'Ljusdal'),
-    'lidingö': (lat: 59.3642, lng: 18.1310, name: 'Lidingö'),
-  };
 
   @override
   bool isValidCoordinate(double? lat, double? lng) {
@@ -88,28 +65,15 @@ class DefaultLocationResolver implements LocationResolver {
   }
 
   @override
-  CanonicalLocation? resolveKnownCity(String label) {
-    final clean = label.trim().toLowerCase();
-    if (clean.isEmpty) return null;
-
-    for (final entry in _swedishCities.entries) {
-      if (clean.contains(entry.key)) {
-        return CanonicalLocation.city(
-          cityName: entry.value.name,
-          latitude: entry.value.lat,
-          longitude: entry.value.lng,
-        );
-      }
-    }
-    return null;
-  }
+  CanonicalLocation? resolveKnownCity(String label) =>
+      LocationService.resolveEventCity(label);
 
   @override
   CanonicalLocation? findClosestKnownCity(double? lat, double? lng, {double maxDistanceKm = 40.0}) {
     if (!isValidCoordinate(lat, lng)) return null;
     CanonicalLocation? closest;
     double minDistance = double.infinity;
-    for (final entry in _swedishCities.values) {
+    for (final entry in swedishCities.values) {
       final dLat = (entry.lat - lat!) * 111.0;
       final dLng = (entry.lng - lng!) * 111.0 * math.cos(lat * math.pi / 180.0);
       final distKm = math.sqrt(dLat * dLat + dLng * dLng);
@@ -152,11 +116,6 @@ class LocationService {
     return (resolver ?? defaultResolver).findClosestKnownCity(lat, lng, maxDistanceKm: maxDistanceKm);
   }
 
-  static const _mapCities = {
-    ...DefaultLocationResolver._swedishCities,
-    'solna': (lat: 59.36, lng: 18.001, name: 'Solna'),
-  };
-
   /// Recruitment accepts a whole city name, optionally followed by Sweden.
   /// Never infer a city from part of a street name or an unrelated country.
   static CanonicalLocation? resolveRecruitmentCity(String label) {
@@ -165,7 +124,7 @@ class LocationService {
         (parts.length == 2 && !const {'sweden', 'sverige', 'se'}.contains(parts.last))) {
       return null;
     }
-    final city = _mapCities[parts.first];
+    final city = swedishCities[parts.first];
     if (city == null) return null;
     return CanonicalLocation.city(
       cityName: city.name,
@@ -184,11 +143,7 @@ class LocationService {
   static String _eventCityKey(String value) {
     final city = value.replaceFirst(RegExp(r'^\d{3}\s?\d{2}(?:\s+|$)'), '')
         .replaceAll('o\u0308', 'ö');
-    return switch (city) {
-      'stockholmstad' || 'stockholm stad' || 'stockholms stad' => 'stockholm',
-      'lidingo' || 'lidingo stad' || 'lidingö stad' => 'lidingö',
-      _ => city,
-    };
+    return swedishAddressAliases[city] ?? city;
   }
 
   /// Matches an explicit locality to the offline city catalogue.
@@ -210,10 +165,10 @@ class LocationService {
           parts.insert(0, locality);
         }
       } else if (parts.length > 1 && !countries.contains(parts[1]) &&
-          !_mapCities.containsKey(_eventCityKey(first))) {
+          !swedishCities.containsKey(_eventCityKey(first))) {
         parts.removeAt(0);
       } else if (parts.length == 1 && explicitCity.isNotEmpty &&
-          !_mapCities.containsKey(_eventCityKey(first))) {
+          !swedishCities.containsKey(_eventCityKey(first))) {
         parts.clear();
       }
     }
@@ -226,7 +181,7 @@ class LocationService {
         ? explicitCity.map(_eventCityKey).where((part) => !countries.contains(part)).toSet()
         : addressLocalities;
     if (candidates.length != 1) return null;
-    final point = _mapCities[candidates.single];
+    final point = swedishCities[candidates.single];
     return point == null
         ? null
         : CanonicalLocation.city(

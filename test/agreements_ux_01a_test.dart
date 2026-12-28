@@ -662,7 +662,7 @@ void main() {
       expect(find.textContaining('Location / Venue'), findsOneWidget);
       expect(find.textContaining('Concert Hall Main Stage'), findsOneWidget);
 
-      expect(find.textContaining('Description / Details'), findsOneWidget);
+      expect(find.textContaining('Request Description / Details'), findsOneWidget);
       expect(find.textContaining('Arrive 30 minutes before warm-up.'), findsOneWidget);
 
       // Verify old labels are strictly absent
@@ -751,7 +751,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.textContaining('Description / Details'), findsOneWidget);
+      expect(find.textContaining('Request Description / Details'), findsOneWidget);
     });
 
     testWidgets('16. Request Type and Event Type are not invented on Agreement surfaces', (tester) async {

@@ -3,6 +3,7 @@
 const { HttpsError } = require('firebase-functions/v2/https');
 const gate = require('./city_verification');
 const { requireManager } = require('./membership_authority');
+const { addressCityKey } = require('./swedish_cities');
 const { knownCentroid } = require('./sub_request_publication_location');
 const bucket = 'mapAddressRateState';
 const norm = v => String(v ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -10,9 +11,7 @@ const norm = v => String(v ?? '').normalize('NFC').trim().toLowerCase().replace(
 // and its access check continue to use the original address verbatim.
 const locality = v => {
   const name = norm(v).split(',')[0].trim().replace(/^\d{3}\s?\d{2}\s+/, '');
-  if (['stockholmstad','stockholm stad','stockholms stad'].includes(name)) return 'stockholm';
-  if (['lidingo','lidingo stad','lidingö stad'].includes(name)) return 'lidingö';
-  return name;
+  return addressCityKey(name);
 };
 
 // Use only a numbered street and a matching locality from a visible row or authorized draft.
@@ -68,7 +67,7 @@ async function visibleRow(db, uid, id, source) {
   return null;
 }
 
-async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch, knownCity = () => null) {
+async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch) {
   if (!request.auth) throw new HttpsError('unauthenticated','Sign in first.');
   const uid = request.auth.uid;
   const {id, source, address, city} = request.data || {};
@@ -82,7 +81,7 @@ async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch, 
     await requireManager(db, bandId, uid);
     const target = addressOf({location:address});
     if (!target || !/^[\p{L}\p{M} .,'0-9-]+$/u.test(address)) return null;
-    const centre = knownCentroid(target.city, target.country, knownCity);
+    const centre = knownCentroid(target.city, target.country);
     if (!centre) return null;
     return locate(db, uid, key, lookup, target, centre);
   }

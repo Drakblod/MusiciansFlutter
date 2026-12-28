@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../utils/band_event_presentation.dart';
 import '../utils/band_event_schedule.dart';
 import '../utils/date_parser.dart';
+import '../utils/description_labels.dart';
 
 class BandEventOverviewCard extends StatelessWidget {
   const BandEventOverviewCard({
@@ -212,23 +213,52 @@ class FinalizedBandEventFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fields = [
-      if (formatBandEventVenueAddress(venue, address) case final String place)
-        place,
-      if (description.trim().isNotEmpty)
-        'Event Description / Details: ${description.trim()}',
-    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final value in fields)
+        if (formatBandEventVenueAddress(venue, address) case final String place)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              value,
+              place,
               style: GoogleFonts.inter(fontSize: 13, color: Colors.white70),
             ),
           ),
+        if (description.trim().isNotEmpty) EventDescriptionTile(description),
+      ],
+    );
+  }
+}
+
+class EventDescriptionTile extends StatelessWidget {
+  const EventDescriptionTile(
+    this.description, {
+    super.key,
+    this.initiallyExpanded = true,
+  });
+
+  final String description;
+  final bool initiallyExpanded;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExpansionTile(
+      initiallyExpanded: initiallyExpanded,
+      tilePadding: EdgeInsets.zero,
+      dense: true,
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      expandedAlignment: Alignment.centerLeft,
+      title: Text(
+        eventDescriptionLabel,
+        style: GoogleFonts.inter(
+          fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white,
+        ),
+      ),
+      children: [
+        Text(
+          description.trim(),
+          style: GoogleFonts.inter(fontSize: 13, color: Colors.white70),
+        ),
       ],
     );
   }

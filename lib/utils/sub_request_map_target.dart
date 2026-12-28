@@ -12,10 +12,22 @@ class SubRequestMapTarget {
   });
 
   final String id;
-  final SubRequest request;
+  final SubRequest? request;
   final double latitude;
   final double longitude;
   final bool approximate;
+
+  /// A local draft has no published request or address lookup to fetch.
+  static SubRequestMapTarget? forPreview(CanonicalLocation? location) {
+    if (location == null || !location.hasValidCoordinates) return null;
+    return SubRequestMapTarget._(
+      id: 'request-preview',
+      request: null,
+      latitude: location.latitude!,
+      longitude: location.longitude!,
+      approximate: location.precision == LocationPrecision.city,
+    );
+  }
 
   static SubRequestMapTarget? fromRequest(SubRequest request) {
     if (request.showOnMapView == false) return null;
@@ -72,7 +84,8 @@ class SubRequestMapTarget {
   }) {
     final text = address?.trim() ?? '';
     final city = cityLabel?.trim() ?? '';
-    final knownCity = _knownCity(_withoutCountry(text.isEmpty ? city : text));
+    // Only whole city labels should coarsen saved street coordinates.
+    final knownCity = LocationService.resolveRecruitmentCity(text.isEmpty ? city : text);
     final approximate = cityPrecision ||
         (text.isEmpty && city.isNotEmpty) ||
         knownCity != null;
@@ -84,7 +97,7 @@ class SubRequestMapTarget {
         lat = double.parse(lat!.toStringAsFixed(1));
         lng = double.parse(lng!.toStringAsFixed(1));
       } else {
-        final match = knownCity ?? _knownCity(_withoutCountry(city));
+        final match = knownCity ?? LocationService.resolveRecruitmentCity(city);
         lat = match?.latitude;
         lng = match?.longitude;
       }
@@ -98,18 +111,5 @@ class SubRequestMapTarget {
       precision: approximate ? LocationPrecision.city : LocationPrecision.exact,
       status: LocationResolutionStatus.resolved,
     );
-  }
-
-  static String _withoutCountry(String label) =>
-      label.replaceFirst(RegExp(r',\s*(Sweden|Sverige)$', caseSensitive: false), '').trim();
-
-  static CanonicalLocation? _knownCity(String label) {
-    final match = LocationService.resolveKnownCity(label);
-    final normalized = label.toLowerCase();
-    if (match?.locationLabel.toLowerCase() == normalized ||
-        (normalized == 'gothenburg' && match != null)) {
-      return match;
-    }
-    return null;
   }
 }

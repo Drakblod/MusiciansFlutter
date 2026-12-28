@@ -197,6 +197,9 @@ void main() {
     testWidgets('REG-01: Profile Name field displays guidance helper text', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ChangeNotifierProvider<AppState>(
           create: (_) => MockAppState(),
@@ -207,7 +210,7 @@ void main() {
 
       expect(
         find.text(
-          'Please register your real name to help others find you.',
+          'Enter your real name so other users can find you.',
         ),
         findsOneWidget,
       );

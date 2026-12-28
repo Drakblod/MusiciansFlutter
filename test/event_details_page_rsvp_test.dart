@@ -285,7 +285,7 @@ void main() {
       expect(find.text('My RSVP'), showMyRsvp ? findsOneWidget : findsNothing);
       expect(find.text('RSVP RESULTS'), findsOneWidget);
       expect(find.text('Finalize Event'), findsOneWidget);
-      expect(find.text('Edit Event'), findsOneWidget);
+      expect(find.text('Edit Event(s)'), findsOneWidget);
     });
   }
 
@@ -604,7 +604,7 @@ void main() {
 
       expect(find.text('EVENT CREATOR ACTIONS'), findsNothing);
       expect(find.text('View RSVP Results'), findsNothing);
-      expect(find.text('Edit Event'), findsNothing);
+      expect(find.text('Edit Event(s)'), findsNothing);
       expect(find.text('Finalize Event'), findsNothing);
       expect(find.text('Find Substitute(s)'), findsNothing);
       expect(find.text('Delete Event'), findsNothing);
@@ -634,7 +634,7 @@ void main() {
       expect(find.text('View RSVP Results'), findsNothing);
       expect(find.text('RSVP RESULTS'), findsOneWidget);
       expect(find.text('Save RSVP'), findsNothing);
-      expect(find.text('Edit Event'), findsOneWidget);
+      expect(find.text('Edit Event(s)'), findsOneWidget);
       expect(find.text('Finalize Event'), findsOneWidget);
       expect(find.text('Find Substitute(s)'), findsOneWidget);
 
@@ -785,7 +785,7 @@ void main() {
               }
               for (final value in [
                 '${item.venue} · ${item.location}',
-                'Event Description / Details: ${item.description}',
+                item.description,
               ]) {
                 expect(find.descendant(of: card, matching: find.text(value)), findsOneWidget);
                 expect(find.text(value), findsOneWidget);
@@ -796,13 +796,13 @@ void main() {
             }
 
             if (isLegacy) {
-              expect(find.text('Event Description / Details: Saved legacy description'), findsOneWidget);
+              expect(find.text('Saved legacy description'), findsOneWidget);
               expect(find.textContaining(RegExp(r'^(Venue|Address):')), findsNothing);
               return;
             }
             if (isMultiDate) {
               expect(find.text('Festival Grounds · Festival Avenue 1'), findsOneWidget);
-              expect(find.text('Event Description / Details: Information for the whole festival'), findsOneWidget);
+              expect(find.text('Information for the whole festival'), findsOneWidget);
               expectOccurrence(second, first);
             }
             expectOccurrence(first, second);
@@ -828,10 +828,10 @@ void main() {
           await tester.tap(find.text('Event Details'));
           await pumpRoute();
           expect(find.text('Event Finalized'), findsOneWidget);
-          expect(find.text('Edit Event'), findsNothing);
+          expect(find.text('Edit Event(s)'), findsNothing);
           expect(find.text('Edit Event Series'), findsNothing);
           expect(find.text('Re-open RSVPs / Unlock'), findsOneWidget);
-          expect(find.text('Find Substitute(s)'), findsOneWidget);
+          expect(find.text('Find Substitute(s)'), findsNothing);
           expectDetails(onEventDetails: true);
           if (isMultiDate) {
             expect(find.text('Travel included'), findsNothing);

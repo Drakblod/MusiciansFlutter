@@ -8,6 +8,7 @@ import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
+import '../utils/description_labels.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../widgets/compact_recipient_details.dart';
 import '../widgets/show_sub_request_on_map_button.dart';
@@ -339,7 +340,7 @@ class _SubRequestDetailsScreenState extends State<SubRequestDetailsScreen> {
 
             // Description Section
             Text(
-              'Request Description / Details',
+              widget.subRequest.isMapOnlyPin ? eventDescriptionLabel : requestDescriptionLabel,
               style: GoogleFonts.outfit(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,

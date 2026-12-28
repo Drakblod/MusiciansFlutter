@@ -160,7 +160,7 @@ void main() {
       'Concert Hall',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'e.g. Stockholm'),
+      find.widgetWithText(TextFormField, 'e.g. Ankdammsgatan 32, Solna'),
       'Stockholm',
     );
     await tester.enterText(

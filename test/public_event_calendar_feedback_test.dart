@@ -595,7 +595,7 @@ void main() {
 
       // Verify PublicEventDetailsScreen opened
       expect(find.byType(PublicEventDetailsScreen), findsOneWidget);
-      expect(find.text('ABOUT THIS EVENT'), findsOneWidget);
+      expect(find.text('Event Description / Details'), findsOneWidget);
     });
 
     testWidgets('16. PublicEventDetailsScreen displays upright A4 poster with tap-to-zoom InteractiveViewer modal', (tester) async {

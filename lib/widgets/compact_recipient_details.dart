@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/sub_request.dart';
 import '../theme/app_theme.dart';
 import '../utils/band_event_presentation.dart';
+import '../utils/description_labels.dart';
 import '../utils/sub_request_card_helper.dart';
 import 'open_event_address_button.dart';
 
@@ -41,7 +42,7 @@ class CompactSubstituteDetails extends StatelessWidget {
             ? null
             : formatSubRequestStoredAmount(request),
         paymentDetails: request.payDetails,
-        descriptionLabel: 'Request Description / Details',
+        descriptionLabel: requestDescriptionLabel,
         description: request.description,
       );
 }
@@ -59,7 +60,7 @@ class CompactRecipientDetails extends StatelessWidget {
     this.addressAction,
     this.payment,
     this.paymentDetails,
-    this.descriptionLabel = 'Event Description / Details',
+    this.descriptionLabel = eventDescriptionLabel,
     this.description,
   });
 

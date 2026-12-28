@@ -32,6 +32,10 @@ describe('SAFE-CATALOGUE-PROJECTIONS-01 sanitizers and safe backfill',()=>{
  it('identity comes from key, not embedded IDs; missing optional fields stay absent',()=>{assert.deepStrictEqual(userProfile('u',{UserId:'forged',Email:'hidden'}),{userId:'u'});assert.deepStrictEqual(bandProfile('b',{bandId:'forged'}),{bandId:'b',activeMemberCount:0});});
  for(const v of ['Private street 123, Stockholm','59.32,18.06','Unknown private place','me@example.test','Stockholm, Private Street'])it(`omits non-approved location ${v}`,()=>{assert.strictEqual(city(v),undefined);});
  it('retains exact approved coarse location without inventing values',()=>{assert.strictEqual(city(' Stockholm, Sweden '),'Stockholm, Sweden');assert.strictEqual(city(null),undefined);});
+ it('does not make new map towns public on legacy profiles',()=>{
+  assert.strictEqual(city('Solna'),undefined);
+  assert.strictEqual(city('Lidingö, Sverige'),undefined);
+ });
  it('structured international cities retain city-level fields and exclude private provider data',()=>{
   for(const [c,country] of [['Berlin','Germany'],['Oslo','Norway'],['Växjö','Sweden'],['New York','United States'],['Łódź','Poland']]){
    const input={version:1,precision:'city',confirmed:true,city:c,country,countryCode:'us',

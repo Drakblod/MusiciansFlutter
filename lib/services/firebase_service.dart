@@ -2440,6 +2440,16 @@ class FirebaseService {
     });
   }
 
+  Future<bool> supportsMapTracks() => StorageMediaService().supportsMapTracks();
+
+  Future<String> uploadMapTrack({
+    required Uint8List bytes, required String fileName, required String contentType,
+    required String title, required String info, String? bandId,
+  }) => _forCurrentSession(() => StorageMediaService().upload(
+    kind: 'mapTrack', bandId: bandId, bytes: bytes, fileName: fileName,
+    contentType: contentType, trackTitle: title, trackInfo: info,
+  ));
+
   Future<String> uploadMapAudioAsync(String userId, Uint8List? bytes, String? path,
       {String? bandId}) async {
     if (userId != currentUserId) throw const PrivateDataAccessException();

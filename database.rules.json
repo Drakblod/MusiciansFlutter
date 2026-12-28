@@ -787,6 +787,9 @@
       ],
       "$eventId": {
         ".write": "(auth != null && ((!data.exists() && newData.child('createdBy').val() == auth.uid) || (data.child('createdBy').val() == auth.uid && (!newData.exists() || newData.child('createdBy').val() == auth.uid)))) && root.child('moderationSuspensions').child(auth.uid).val() != true && !root.child('accountContentState').child(auth.uid).child('deleting').exists()",
+        "mapTrackId": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && newData.parent().child('latitude').isNumber() && newData.parent().child('longitude').isNumber() && (newData.val() == data.val() || (root.child('storageMediaObjects').child(newData.val()).child('kind').val() == 'mapTrack' && root.child('storageMediaObjects').child(newData.val()).child('ownerId').val() == auth.uid && !root.child('storageMediaObjects').child(newData.val()).child('bandId').exists() && (root.child('storageMediaObjects').child(newData.val()).child('state').val() == 'pending' || root.child('storageMediaObjects').child(newData.val()).child('state').val() == 'ready')))"
+        },
         "title": {
           ".validate": "newData.isString() && !newData.val().matches(/^(kike|nigger|faggot)$/i) && !newData.val().matches(/^(kike|nigger|faggot)\\W/i) && !newData.val().matches(/\\W(kike|nigger|faggot)$/i) && !newData.val().matches(/\\W(kike|nigger|faggot)\\W/i)"
         },

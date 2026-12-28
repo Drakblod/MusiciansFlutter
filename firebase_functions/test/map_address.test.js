@@ -5,23 +5,66 @@ const {resolvePublicationLocation} = require('../sub_request_publication_locatio
 const {buildEventProjections} = require('../event_projection');
 
 describe('Map View address display', () => {
+  it('keeps the Flutter lookup in sync with the Firebase city list', () => {
+    const {render} = require('../../tool/generate_swedish_cities');
+    const file = require('node:path').join(__dirname, '../../lib/data/swedish_cities.dart');
+    const dart = require('node:fs').readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    assert.equal(dart, render(), 'Regenerate with node tool/generate_swedish_cities.js');
+  });
+
+  it('publishes every known city and alias at the shared coordinates', () => {
+    const seen = new Set();
+    for (const point of require('../swedish_cities.json')) {
+      assert(Number.isFinite(point.lat) && Math.abs(point.lat) <= 90);
+      assert(Number.isFinite(point.lng) && Math.abs(point.lng) <= 180);
+      for (const name of [point.name, ...(point.aliases ?? []), ...(point.addressAliases ?? [])]) {
+        const key = name.trim().toLowerCase();
+        assert(!seen.has(key), 'Duplicate city or alias: ' + name);
+        seen.add(key);
+        const location = 'Testgatan 1, ' + name;
+        const row = resolvePublicationLocation({location}, null, null);
+        assert.equal(row.location, location);
+        assert.deepEqual([row.city, row.latitude, row.longitude, row.locationPrecision],
+          [point.name, point.lat, point.lng, 'city']);
+        assert.equal(addressOf(row).city, point.name.toLowerCase());
+      }
+    }
+  });
+
   it('accepts the same explicit city spellings for publishing and pin lookup', () => {
-    const known = name => name === 'Stockholm' ? {name, lat:59.3293, lng:18.0686} : null;
     for (const [location, city] of [
+      ['Ankdammsgatan 32, Solna', 'Solna'],
+      ['Ankdammsgatan 32, 171 43 Solna, Sverige', 'Solna'],
+      ['Ankdammsgatan 32 Solna', 'Solna'],
+      ['Solnavägen 1, Stockholm', 'Stockholm'],
       ['Agavägen 29, Lidingö stad', 'Lidingö'],
       ['Askrikevägen 2, Lidingo', 'Lidingö'],
       ['Kungsgatan 63, Stockholmstad', 'Stockholm'],
     ]) {
-      const request = resolvePublicationLocation({location}, null, null, known);
+      const request = resolvePublicationLocation({location}, null, null);
       assert.equal(request.location, location);
       assert.equal(request.city, city);
       assert.equal(request.locationPrecision, 'city');
       assert.equal(addressOf(request).city, city.toLowerCase());
     }
-    for (const location of ['Agavägen 29, Lidingön', 'Agavägen 29, Lidingo, France', 'Agavägen 29']) {
-      assert.throws(() => resolvePublicationLocation({location}, null, null, known),
+    for (const location of ['Agavägen 29, Lidingön', 'Agavägen 29, Lidingo, France', 'Agavägen 29',
+      'Solnavägen 1', 'Testgatan 1, Solnaby', 'Testgatan 1, Solna, Norway',
+      'Solna, Stockholm', 'Testgatan 1 Solna, Stockholm',
+      'Testgatan 1, Solna, Stockholm', 'Testgatan 1, Solna, Sverige, Stockholm']) {
+      assert.throws(() => resolvePublicationLocation({location}, null, null),
         err => err.details?.reason === 'map-address-unresolved');
     }
+  });
+
+  it('uses the saved point only for the same Solna address', () => {
+    const inline = resolvePublicationLocation({location:'Ankdammsgatan 32 A 171 43 Solna'}, null, null);
+    assert.equal(inline.city, 'Solna');
+    const location = 'Ankdammsgatan 32, Solna';
+    const saved = {location, latitude:59.361, longitude:18.002, locationPrecision:'exact'};
+    const same = resolvePublicationLocation({location}, saved, null);
+    assert.deepEqual([same.latitude, same.longitude, same.locationPrecision], [59.361, 18.002, 'exact']);
+    const changed = resolvePublicationLocation({location:'Ankdammsgatan 34, Solna'}, saved, null);
+    assert.deepEqual([changed.latitude, changed.longitude, changed.locationPrecision], [59.36, 18.001, 'city']);
   });
 
   const row = {location:'Askrikevägen 2, 181 28 Lidingö, Sverige', city:'Lidingö',

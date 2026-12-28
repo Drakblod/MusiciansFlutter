@@ -1496,7 +1496,7 @@ void main() {
 
       // Verifies:
       // 1. Description label, NOT About this event or About this Request
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Request Description / Details'), findsOneWidget);
       expect(find.text('About this event'), findsNothing);
       expect(find.text('About this Request'), findsNothing);
       expect(find.text('Need a shredder for weekend show'), findsOneWidget);
@@ -1580,7 +1580,7 @@ void main() {
       expect(legacyMap.containsKey('PayDetails'), isFalse);
     });
 
-    testWidgets('52. Numbered Substitute headings and Map View labels identify each slot', (tester) async {
+    testWidgets('52. Numbered Substitute headings share one map setting', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1594,8 +1594,8 @@ void main() {
 
       expect(find.text('SUBSTITUTE 1'), findsOneWidget);
       expect(find.text('SUBSTITUTE 2'), findsOneWidget);
-      expect(find.text('Substitute 1 · Electric Guitar'), findsOneWidget);
-      expect(find.text('Substitute 2 · Electric Guitar'), findsOneWidget);
+      expect(find.text('Show in Map View'), findsOneWidget);
+      expect(find.textContaining('Applies to all new positions for this date.'), findsOneWidget);
     });
 
     // 53. SIMPLE-EVENT-01: Create Event supports inline schedule entries.
@@ -1620,7 +1620,8 @@ void main() {
       // Events section is available
       expect(find.text('Event Type'), findsOneWidget);
       await addBandEventScheduleItem(tester, 'Demo Hall');
-      expect(find.text('@ Demo Hall'), findsOneWidget);
+      expect(find.text('Demo Hall'), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
     });
   });
 }

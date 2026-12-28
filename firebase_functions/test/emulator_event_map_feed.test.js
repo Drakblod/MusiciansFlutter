@@ -169,6 +169,14 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
     const testBandId = `band_emu_${Date.now()}`;
     const testBandEventId = `evt_emu_priv_${Date.now()}`;
 
+    // Map feeds deliberately exclude expired events. Fix the base once for
+    // this suite so updates to a schedule item keep the same date.
+    const baseTime = Date.now();
+    function upcoming(days, time) {
+      const day = new Date(baseTime + days * 86400000).toISOString().slice(0, 10);
+      return `${day}T${time}Z`;
+    }
+
     it('Actual Event creation produces expected projection in publicMapEventFeed', async () => {
       const pubEventRef = adminDb.ref(`PublicEvents/${testPublicEventId}`);
       await pubEventRef.set({
@@ -176,8 +184,8 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
         eventType: 'liveGig',
         status: 'published',
         organizerName: 'Stockholm Music Society',
-        startDateTime: '2026-11-15T20:00:00Z',
-        endDateTime: '2026-11-15T23:00:00Z',
+        startDateTime: upcoming(2, '20:00:00'),
+        endDateTime: upcoming(2, '23:00:00'),
         latitude: 59.3293,
         longitude: 18.0686,
         locationPrecision: 'exact',
@@ -197,12 +205,34 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
       const pubEventRef = adminDb.ref(`PublicEvents/${testPublicEventId}`);
       await pubEventRef.update({
         title: 'Updated Concert Title',
+        address: 'Ankdammsgatan 32, Solna',
+        city: 'Solna',
+        latitude: 59.36,
+        longitude: 18.001,
+        locationPrecision: 'city',
       });
 
       const feedRef = adminDb.ref(`publicMapEventFeed/event:public:${testPublicEventId}`);
       const projection = await waitForValue(feedRef, (val) => val !== null && val.title === 'Updated Concert Title');
 
       assert.strictEqual(projection.title, 'Updated Concert Title');
+      assert.strictEqual(projection.location, 'Ankdammsgatan 32, Solna');
+      assert.strictEqual(projection.city, 'Solna');
+      assert.strictEqual(projection.locationPrecision, 'city');
+      assert.strictEqual(projection.latitude, 59.36);
+      assert.strictEqual(projection.longitude, 18.001);
+    });
+
+    it('Removing the calendar pin keeps the address and removes the map entry', async () => {
+      const ref = adminDb.ref(`PublicEvents/${testPublicEventId}`);
+      const feed = adminDb.ref(`publicMapEventFeed/event:public:${testPublicEventId}`);
+      await ref.update({ latitude: null, longitude: null, locationStatus: 'unresolved' });
+      await waitForValue(feed, value => value === null);
+      assert.strictEqual((await ref.child('address').get()).val(), 'Ankdammsgatan 32, Solna');
+
+      // Restore the pin so the deletion test also starts with a visible event.
+      await ref.update({ latitude: 59.36, longitude: 18.001, locationStatus: 'resolved' });
+      await waitForValue(feed, value => value?.location === 'Ankdammsgatan 32, Solna');
     });
 
     it('Actual Event deletion removes projection', async () => {
@@ -234,8 +264,8 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
         createdBy: userA,
         createdAt: Date.now(),
         rehearsals: [
-          { id: 'part_tune', type: 'Rehearsal', startDateTime: '2026-11-18T16:00:00Z', endDateTime: '2026-11-18T17:00:00Z' },
-          { id: 'part_full', type: 'Rehearsal', startDateTime: '2026-11-18T18:00:00Z', endDateTime: '2026-11-18T21:00:00Z' },
+          { id: 'part_tune', type: 'Rehearsal', startDateTime: upcoming(5, '16:00:00'), endDateTime: upcoming(5, '17:00:00') },
+          { id: 'part_full', type: 'Rehearsal', startDateTime: upcoming(5, '18:00:00'), endDateTime: upcoming(5, '21:00:00') },
         ],
       });
 
@@ -260,7 +290,7 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
     it('Actual schedule-part removal removes the stale item', async () => {
       // Remove part_tune from rehearsals, keep only part_full
       await adminDb.ref(`Bands/${testBandId}/Events/${testBandEventId}/rehearsals`).set([
-        { id: 'part_full', type: 'Rehearsal', startDateTime: '2026-11-18T18:00:00Z', endDateTime: '2026-11-18T21:00:00Z' },
+        { id: 'part_full', type: 'Rehearsal', startDateTime: upcoming(5, '18:00:00'), endDateTime: upcoming(5, '21:00:00') },
       ]);
 
       const userAFeedPart1 = adminDb.ref(`userMapEventFeed/${userA}/event:private:${testBandId}:${testBandEventId}:part_tune`);
@@ -334,8 +364,8 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
         latitude: 59.34,
         longitude: 18.07,
         createdBy: userC,
-        startDateTime: '2026-11-20T18:00:00Z',
-        endDateTime: '2026-11-20T21:00:00Z',
+        startDateTime: upcoming(7, '18:00:00'),
+        endDateTime: upcoming(7, '21:00:00'),
       });
 
       // Band B Event
@@ -345,8 +375,8 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
         latitude: 59.35,
         longitude: 18.08,
         createdBy: userA,
-        startDateTime: '2026-11-22T19:00:00Z',
-        endDateTime: '2026-11-22T23:00:00Z',
+        startDateTime: upcoming(9, '19:00:00'),
+        endDateTime: upcoming(9, '23:00:00'),
       });
 
       const userAAlphaFeed = adminDb.ref(`userMapEventFeed/${userA}/event:private:${multiBandA}:${multiEventA}`);
@@ -392,8 +422,8 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
         latitude: 59.33,
         longitude: 18.06,
         createdBy: userA,
-        startDateTime: '2026-11-25T19:00:00Z',
-        endDateTime: '2026-11-25T22:00:00Z',
+        startDateTime: upcoming(12, '19:00:00'),
+        endDateTime: upcoming(12, '22:00:00'),
       });
 
       const userBFeed = adminDb.ref(`userMapEventFeed/${userB}/event:private:${inviteBandId}:${inviteEventId}`);
@@ -438,8 +468,8 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
         latitude: 59.32,
         longitude: 18.05,
         createdBy: userA,
-        startDateTime: '2026-11-26T20:00:00Z',
-        endDateTime: '2026-11-26T23:30:00Z',
+        startDateTime: upcoming(13, '20:00:00'),
+        endDateTime: upcoming(13, '23:30:00'),
       });
 
       const userBFeed = adminDb.ref(`userMapEventFeed/${userB}/event:private:${subBandId}:${subEventId}`);
@@ -487,8 +517,8 @@ describe('Real Firebase Emulator: MAP-VIEW-FEED-02 Event Feed & Rules Integratio
         latitude: 59.31,
         longitude: 18.04,
         createdBy: userA,
-        startDateTime: '2026-11-27T18:00:00Z',
-        endDateTime: '2026-11-27T20:00:00Z',
+        startDateTime: upcoming(14, '18:00:00'),
+        endDateTime: upcoming(14, '20:00:00'),
       });
 
       const userCFeed = adminDb.ref(`userMapEventFeed/${userC}/event:private:${exclBandId}:${exclEventId}`);

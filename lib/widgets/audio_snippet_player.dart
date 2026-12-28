@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -6,11 +7,15 @@ import '../theme/app_theme.dart';
 
 class AudioSnippetPlayer extends StatefulWidget {
   final String audioUrl;
+  final Uint8List? bytes;
+  final String? mimeType;
   final bool autoPlay;
 
   const AudioSnippetPlayer({
     super.key,
     required this.audioUrl,
+    this.bytes,
+    this.mimeType,
     this.autoPlay = false,
   });
 
@@ -42,7 +47,7 @@ class _AudioSnippetPlayerState extends State<AudioSnippetPlayer> {
   @override
   void didUpdateWidget(covariant AudioSnippetPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.audioUrl != widget.audioUrl) {
+    if (oldWidget.audioUrl != widget.audioUrl || oldWidget.bytes != widget.bytes) {
       _durationSubscription?.cancel();
       _positionSubscription?.cancel();
       _playerStateSubscription?.cancel();
@@ -152,6 +157,7 @@ class _AudioSnippetPlayerState extends State<AudioSnippetPlayer> {
   }
 
   Source _getSource(String path) {
+    if (widget.bytes case final bytes?) return BytesSource(bytes, mimeType: widget.mimeType);
     if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:') || path.startsWith('data:')) {
       return UrlSource(path);
     }

@@ -12,6 +12,7 @@ import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
+import 'support/existing_map_pin.dart';
 
 class MockFirebaseServiceForMapTest extends FirebaseService {
   Completer<void>? readGate;
@@ -199,7 +200,7 @@ void main() {
       expect(gigWithoutAudio.audioSnippetUrl, isNull);
     });
 
-    testWidgets('2. Map View renders primary category filter tabs (MUSIC, SUB & MEMBER SEARCH, THIS WEEK)',
+    testWidgets('2. Map View renders All, Music, Subs/Members and This week',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -223,11 +224,100 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      // Verify all 3 primary category tabs are rendered
+      expect(find.text('All'), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'MUSIC' || w.data == 'Music')), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'SUB & MEMBER SEARCH' || w.data == 'Subs/Members')), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is Text && (w.data == 'THIS WEEK' || w.data == 'This week')), findsOneWidget);
-      expect(find.text('Upload Map View Pin / Audio'), findsOneWidget);
+      expect(find.text('Upload Map View Pin / Audio'), findsNothing);
+    });
+
+    testWidgets('All restores eligible pins across filters at 320 px',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = MockAppStateForMapTest();
+      final date = DateTime.now().add(const Duration(days: 10)).toIso8601String();
+      state._service.pins = [
+        SubRequest(
+          id: 'gig', role: 'map_pin', requestType: 'Gig', date: date,
+          latitude: 59.1, longitude: 18.06,
+          extraFields: const {'NotificationMode': 'map_pin', 'eventType': 'gigConcert'},
+        ),
+        SubRequest(
+          id: 'jam', role: 'map_pin', requestType: 'Jam Session', date: date,
+          latitude: 59.2, longitude: 18.06,
+          extraFields: const {'NotificationMode': 'map_pin', 'eventType': 'jamSession'},
+        ),
+      ];
+      state._service.requests = [
+        SubRequest(
+          id: 'staff', requestType: 'Substitute', date: date,
+          latitude: 59.3, longitude: 18.06, showOnMapView: true,
+        ),
+        SubRequest(
+          id: 'list-only', requestType: 'Substitute', date: date,
+          latitude: 59.4, longitude: 18.06, showOnMapView: false,
+        ),
+        SubRequest(
+          id: 'expired', requestType: 'Substitute',
+          date: DateTime.now().subtract(const Duration(days: 3)).toIso8601String(),
+          latitude: 59.5, longitude: 18.06, showOnMapView: true,
+        ),
+      ];
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: const MaterialApp(home: GigMapPage()),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      Future<void> tap(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.pump();
+        await tester.tap(target);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      void checkPins(List<double> latitudes, {required bool all}) {
+        final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
+        expect(map.markers.map((m) => m.position.latitude), unorderedEquals(latitudes));
+        final chip = find.ancestor(
+          of: find.text('All'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.selected != null,
+          ),
+        );
+        expect(tester.widget<Semantics>(chip.first).properties.selected, all);
+      }
+
+      const visible = [59.1, 59.2, 59.3];
+      checkPins(visible, all: true);
+      await tap('Gigs');
+      checkPins([59.2, 59.3], all: false);
+      await tap('All');
+      checkPins(visible, all: true);
+      await tap('Music');
+      checkPins([59.1, 59.2], all: false);
+      await tap('Sessions');
+      checkPins([59.1], all: false);
+      await tap('Subs/\nMembers');
+      checkPins([59.3], all: false);
+      await tap('New Members');
+      checkPins([], all: false);
+      await tap('All');
+      checkPins(visible, all: true);
+      await tap('Subs/\nMembers');
+      checkPins([59.3], all: false);
+      await tap('This week');
+      checkPins([], all: false);
+      await tap('All');
+      checkPins(visible, all: true);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
     });
 
     testWidgets('3. Map View keeps independent music filters and the existing staffing sub-filters',
@@ -373,7 +463,7 @@ void main() {
       expect(find.text('Turn OFF'), findsOneWidget);
     });
 
-    testWidgets('6. Upload Event sheet opens and contains category selection and form fields',
+    testWidgets('6. Edit Map Pin sheet opens and contains category selection and form fields',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -397,13 +487,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      // Tap Upload Event button
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      // Open the existing pin editor
+      openExistingMapPin(tester);
       await tester.pump(const Duration(milliseconds: 300));
 
       // Verify bottom sheet opens
-      expect(find.text('Upload Map View Pin / Audio'), findsWidgets);
-      expect(find.text('Publish Map View Pin / Audio'), findsOneWidget);
+      expect(find.text('Edit Map Pin'), findsOneWidget);
+      expect(find.text('Save Changes'), findsOneWidget);
       expect(find.text('Music Pin Type'), findsOneWidget);
       expect(find.byType(DropdownButton<String>), findsOneWidget);
     });
@@ -461,7 +551,7 @@ void main() {
       expect(transitStationLabels.isNotEmpty, isTrue);
     });
 
-    testWidgets('8. MAP-VIEW-FEEDBACK-01: Upload form cleanup, labels and single Description field',
+    testWidgets('8. MAP-VIEW-FEEDBACK-01: Edit form cleanup, labels and single Description field',
         (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
@@ -485,8 +575,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      // Tap Upload Map View Pin / Audio
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      // Edit an existing pin
+      openExistingMapPin(tester);
       await tester.pump(const Duration(milliseconds: 300));
 
       // Verify Music Pin Type selector and no staffing options
@@ -506,7 +596,7 @@ void main() {
       expect(itemValues.contains('Band Member Search'), isFalse);
 
       // Verify Description / Details appears exactly once as an input label
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Event Description / Details'), findsOneWidget);
       expect(find.textContaining('Event Title / Role'), findsNothing);
 
       // Verify Map View Pin Location / Address label

@@ -389,7 +389,7 @@ void main() {
     expect(tester.getTopLeft(venue).dx, tester.getTopLeft(address).dx);
     expect(tester.getTopLeft(address).dy, greaterThan(tester.getTopLeft(venue).dy));
     expect(find.textContaining('Location / Venue'), findsNothing);
-    expect(find.text('Description / Details'), findsOneWidget);
+    expect(find.text('Request Description / Details'), findsOneWidget);
     expect(find.text('Use the stage entrance after soundcheck.'), findsOneWidget);
     expect(find.text('Bank transfer after the show'), findsOneWidget);
     expect(find.text('Alex Trumpet'), findsOneWidget);
@@ -419,7 +419,7 @@ void main() {
     expect(find.text('Main Hall'), findsOneWidget);
     expect(find.text('7 Jazz Lane'), findsOneWidget);
     expect(find.textContaining('Location / Venue'), findsNothing);
-    expect(find.text('Description / Details'), findsNothing);
+    expect(find.text('Request Description / Details'), findsNothing);
     expect(find.textContaining('Paid'), findsNothing);
     expect(find.text('No responses received yet.'), findsOneWidget);
     await unmount(tester);
@@ -441,7 +441,7 @@ void main() {
     expect(find.text('19.00–21.30'), findsOneWidget);
     expect(find.text('Strandvägen 12, Stockholm'), findsOneWidget);
     expect(find.textContaining('Location / Venue'), findsNothing);
-    expect(find.text('Description / Details'), findsNothing);
+    expect(find.text('Request Description / Details'), findsNothing);
     expect(find.text('No responses received yet.'), findsOneWidget);
     await unmount(tester);
   });
@@ -485,7 +485,7 @@ void main() {
     expect(find.text('Fasching'), findsOneWidget);
     expect(find.textContaining('Location / Venue'), findsNothing);
     expect(find.text('Open in Google Maps'), findsNothing);
-    expect(find.text('Description / Details'), findsNothing);
+    expect(find.text('Request Description / Details'), findsNothing);
     await unmount(tester);
   });
 
@@ -509,7 +509,7 @@ void main() {
     expect(find.text('Legacy Band'), findsOneWidget);
     expect(find.byIcon(Icons.access_time_rounded), findsNothing);
     expect(find.textContaining('Location / Venue:'), findsNothing);
-    expect(find.text('Description / Details'), findsNothing);
+    expect(find.text('Request Description / Details'), findsNothing);
     expect(find.text('Open in Google Maps'), findsNothing);
     expect(find.text('Jo Bass'), findsOneWidget);
     expect(service.responseReads, ['bare-legacy']);

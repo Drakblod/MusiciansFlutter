@@ -312,6 +312,7 @@ void main() {
     await _tapBandRoom(tester, find.widgetWithText(Tab, 'Chat'));
     await _tapBandRoom(tester, find.widgetWithText(Tab, 'Events'));
     await _tapBandRoom(tester, find.text('Event Details'));
+    await _tapBandRoom(tester, find.text('My RSVP'));
     expect(find.text('RSVP needed'), findsOneWidget);
     await _tapBandRoom(tester, find.text('YES'));
     await _tapBandRoom(tester, find.text('Save RSVP'));
@@ -1050,6 +1051,7 @@ void main() {
     final details = tester.widget<EventDetailsPage>(find.byType(EventDetailsPage));
     expect(details.eventId, 'near');
     expect(details.bandId, 'band_feed_test');
+    await _tapBandRoom(tester, find.text('My RSVP'));
     await _tapBandRoom(tester, find.text('YES'));
     service.denyRsvpWrite = true;
     await _tapBandRoom(tester, find.text('Save RSVP'));

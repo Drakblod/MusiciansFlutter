@@ -891,7 +891,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
                                 children: [
                                   const Icon(Icons.edit_outlined, color: AppTheme.primaryAccent, size: 18),
                                   const SizedBox(width: 10),
-                                  Text('Edit Event', style: GoogleFonts.inter(color: Colors.white)),
+                                  Text('Edit Event(s)', style: GoogleFonts.inter(color: Colors.white)),
                                 ],
                               ),
                             ),

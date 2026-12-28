@@ -364,6 +364,13 @@ void main() {
       await tester.pump();
       expect(find.descendant(of: field, matching: find.text('“')), findsOneWidget);
       expect(find.descendant(of: field, matching: find.text('”')), findsOneWidget);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await pumpUiTransitions(tester);
+      for (final quote in ['“', '”']) {
+        final node = tester.element(find.descendant(of: field, matching: find.text(quote)));
+        expect(DefaultTextStyle.of(node).style.color, Colors.white);
+      }
+      expect(tester.widget<TextFormField>(field).controller!.text, 'Summer Tour 26');
       await tester.enterText(field, '');
       await tester.pump();
       expect(find.text('“'), findsNothing);
@@ -391,7 +398,7 @@ void main() {
       // The first event opens inline.
       expect(find.text('Event Type'), findsOneWidget);
       expect(find.text('EVENT SETTINGS'), findsNothing);
-      expect(find.text('Event Part Description'), findsNothing);
+      expect(find.byKey(const ValueKey('partDescription')), findsNothing);
       expect(find.text('Invitations are sent when you tap Publish Event.'), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.text('Specify Event Type'), findsNothing);
@@ -400,10 +407,10 @@ void main() {
       expect(find.text('Create Multiple Events'), findsNothing);
       expect(find.text('Publish Event'), findsOneWidget);
       expect(find.text('Add Another Event Part'), findsOneWidget);
-      expect(find.text('Description / Details'), findsNothing);
+      expect(find.text('Event Description / Details'), findsOneWidget);
       expect(tester.getTopLeft(find.text('Main Event Name')).dy,
-          lessThan(tester.getTopLeft(find.text('Main Event Description')).dy));
-      expect(tester.getTopLeft(find.text('Main Event Description')).dy,
+          lessThan(tester.getTopLeft(find.text('Event Description / Details')).dy));
+      expect(tester.getTopLeft(find.text('Event Description / Details')).dy,
           lessThan(tester.getTopLeft(find.text('EVENT SCHEDULE')).dy));
     });
 
@@ -440,7 +447,7 @@ void main() {
       expect(find.text('Set Map Pin'), findsNothing);
       await tap('Add Another Event Part');
       expect(find.text('Main Event Name'), findsNothing);
-      expect(find.text('Main Event Description'), findsNothing);
+      expect(find.byKey(const ValueKey('mainDescription')), findsNothing);
       expect(find.text('Show in Map View'), findsNothing);
       expect(find.byTooltip('Duplicate Event'), findsNothing);
       expect(tester.widget<TextFormField>(venue).controller!.text, isEmpty);
@@ -493,8 +500,8 @@ void main() {
 
     testWidgets('Publishing while editing never adds an untouched next part', (tester) async {
       final state = await startSecondPart(tester);
-      await tapPartAction(tester, find.byTooltip('Edit Event'));
-      await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Opening set');
+      await tapPartAction(tester, find.byTooltip('Edit event part'));
+      await tester.enterText(find.byKey(const ValueKey('partDescription')), 'Opening set');
       await tapPartAction(tester, find.text('Publish Event'));
       expect(state.mockFirebase.savedBandEvents, isEmpty);
       expect(find.textContaining('Enter event details or confirm'), findsOneWidget);
@@ -503,7 +510,7 @@ void main() {
       await pumpUiTransitions(tester);
       expect(find.byType(SnackBar), findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Stage B');
-      await tapPartAction(tester, find.byTooltip('Edit Event'));
+      await tapPartAction(tester, find.byTooltip('Edit event part'));
       await tapPartAction(tester, find.text('Publish Event'));
       final parts = state.mockFirebase.savedBandEvents.single.rehearsals;
       expect(parts, hasLength(2));
@@ -515,7 +522,7 @@ void main() {
     testWidgets('Edit and cancel an earlier part without losing the open draft at 360 px', (tester) async {
       final state = await startSecondPart(tester);
       final address = find.widgetWithText(TextFormField, 'Address (optional)');
-      final description = find.widgetWithText(TextFormField, 'Event Part Description');
+      final description = find.byKey(const ValueKey('partDescription'));
       expect(tester.getBottomLeft(description).dy,
           lessThan(tester.getTopLeft(find.byIcon(Icons.calendar_today_outlined).last).dy));
       final tile = find.widgetWithText(ExpansionTile, 'Payment (optional)');
@@ -529,14 +536,14 @@ void main() {
       await tester.enterText(address, 'Kungsgatan 63, Stockholm');
       await pumpUiTransitions(tester);
 
-      await tapPartAction(tester, find.byTooltip('Edit Event'));
+      await tapPartAction(tester, find.byTooltip('Edit event part'));
       expect(tester.widget<TextFormField>(address).controller!.text, 'Torget 1, Solna');
       await tester.enterText(description, 'Opening set');
       await tester.enterText(address, 'Askrikevägen 2, Lidingö');
       await tapPartAction(tester, find.text('Save Changes'));
       expect(tester.widget<TextFormField>(description).controller!.text, 'Evening set');
       expect(tester.widget<TextFormField>(address).controller!.text, 'Kungsgatan 63, Stockholm');
-      await tapPartAction(tester, find.byTooltip('Edit Event'));
+      await tapPartAction(tester, find.byTooltip('Edit event part'));
       await tester.enterText(description, 'Discard this change');
       await tapPartAction(tester, find.text('Cancel'));
       expect(tester.widget<TextFormField>(description).controller!.text, 'Evening set');
@@ -560,10 +567,10 @@ void main() {
       await pumpUiTransitions(tester);
       expect(find.textContaining('Tap Done'), findsNothing);
       expect(find.byIcon(Icons.arrow_downward_rounded), findsOneWidget);
-      expect(find.byTooltip('Edit Event'), findsOneWidget);
+      expect(find.byTooltip('Edit event part'), findsOneWidget);
       await tapPartAction(tester, find.text('Done'));
-      expect(find.byTooltip('Edit Event'), findsNWidgets(2));
-      await tapPartAction(tester, find.byTooltip('Edit Event').first);
+      expect(find.byTooltip('Edit event part'), findsNWidgets(2));
+      await tapPartAction(tester, find.byTooltip('Edit event part').first);
       expect(tester.widget<TextFormField>(address).controller!.text, 'Torget 1, Solna');
       await tester.enterText(address, 'Askrikevägen 2 A, Lidingö');
       await pumpUiTransitions(tester);
@@ -613,10 +620,10 @@ void main() {
         ],
       }, 'older');
       await open(original);
-      await tap(find.byTooltip('Edit Event').first);
+      await tap(find.byTooltip('Edit event part').first);
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Stage A');
       await tap(find.text('Save Changes'));
-      await tap(find.byTooltip('Edit Event').last);
+      await tap(find.byTooltip('Edit event part').last);
       await tester.enterText(address, 'Kungsgatan 63, Stockholm');
       await tap(find.text('Save Changes'));
       await tap(find.text('Publish Event'));
@@ -687,10 +694,13 @@ void main() {
       ));
       await pumpUiTransitions(tester);
       expect(find.textContaining('72 hours · Final reminder'), findsNothing);
-      await tapPartAction(tester, find.byTooltip('Edit Event'));
-      final part = find.widgetWithText(TextFormField, 'Event Part Description');
+      await tapPartAction(tester, find.byTooltip('Edit event part'));
+      final part = find.byKey(const ValueKey('partDescription'));
+      expect(find.text('Event Description / Details'), findsNWidgets(2));
+      expect(find.text('Applies to the whole event'), findsOneWidget);
+      expect(find.text('Applies to this part only'), findsOneWidget);
       expect(tester.widget<TextFormField>(part).controller!.text, 'Sound check at 18:00');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'New plans');
+      await tester.enterText(find.byKey(const ValueKey('mainDescription')), 'New plans');
       await tapPartAction(tester, find.text('Publish Event'));
       final saved = state.mockFirebase.savedBandEvents.single;
       expect(saved.description, 'New plans');
@@ -725,14 +735,14 @@ void main() {
         await tester.tap(target);
         await pumpUiTransitions(tester);
       }
-      final main = find.widgetWithText(TextFormField, 'Main Event Description');
+      final main = find.byKey(const ValueKey('mainDescription'));
       expect(tester.widget<TextFormField>(main).controller!.text, 'First show');
-      expect(find.text('Event Part Description'), findsNothing);
+      expect(find.byKey(const ValueKey('partDescription')), findsNothing);
       await tester.enterText(main, 'Both shows');
       await pumpUiTransitions(tester);
       await tap('Add Another Event Part');
-      expect(find.text('Main Event Description'), findsNothing);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Second show');
+      expect(find.byKey(const ValueKey('mainDescription')), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('partDescription')), 'Second show');
       final address = find.widgetWithText(TextFormField, 'Address (optional)');
       await tester.enterText(address, 'Kungsgatan 63');
       await tester.pump();
@@ -782,7 +792,7 @@ void main() {
       expect(find.textContaining('Enter event details or confirm'), findsOneWidget);
       expect(appState.mockFirebase.savedBandEvents.isEmpty, isTrue);
 
-      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Solo show');
+      await tester.enterText(find.byKey(const ValueKey('mainDescription')), 'Solo show');
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Fasching');
       await pumpUiTransitions(tester);
       expect(find.text('EVENT SETTINGS'), findsOneWidget);
@@ -839,7 +849,7 @@ void main() {
       expect(service.eventRoomEventIds, [firstSave.id]);
     });
 
-    testWidgets('12, 13. Attached events can be added via bottom sheet, edited, and removed', (WidgetTester tester) async {
+    testWidgets('12, 13. First date saves on Add Another Event Part and later dates have Done', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -852,23 +862,23 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
 
       // Enter session details
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio A');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Warmup rehearsal');
+      await tester.enterText(find.byKey(const ValueKey('mainDescription')), 'Warmup rehearsal');
 
-      // Collapse the inline editor
-      await tester.tap(find.text('Done'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Done'), findsNothing);
+      await tapPartAction(tester, find.text('Add Another Event Part'));
+      expect(find.text('Done'), findsOneWidget);
+      await tapPartAction(tester, find.text('Cancel'));
 
       // Session card is visible
       expect(find.text('EVENT 1'), findsNothing);
       expect(find.text('EVENT'), findsOneWidget);
       expect(find.text('@ Studio A'), findsOneWidget);
       expect(find.text('Warmup rehearsal'), findsOneWidget);
-      expect(find.text('Event Part Description'), findsNothing);
+      expect(find.byKey(const ValueKey('partDescription')), findsNothing);
       expect(find.text('1 Event'), findsOneWidget);
       expect(appState.mockFirebase.savedBandEvents, isEmpty);
 
@@ -1670,7 +1680,7 @@ void main() {
       expect(tester.widget<OpenEventAddressButton>(
         find.byType(OpenEventAddressButton),
       ).address, address);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Description'), 'Summer tour');
+      await tester.enterText(find.byKey(const ValueKey('mainDescription')), 'Summer tour');
 
       // Add Session 2
       await tester.tap(find.text('Add Another Event Part'));
@@ -1678,7 +1688,7 @@ void main() {
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio 21');
       await tester.pump();
       expect(find.text('Open in Google Maps'), findsNothing);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Event Part Description'), 'Dress rehearsal');
+      await tester.enterText(find.byKey(const ValueKey('partDescription')), 'Dress rehearsal');
       await tester.tap(find.text('Done'));
       await pumpUiTransitions(tester);
 

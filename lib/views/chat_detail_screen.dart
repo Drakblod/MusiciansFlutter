@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../models/message.dart';
 import '../models/agreement.dart';
 import '../utils/band_event_presentation.dart';
+import '../utils/description_labels.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../utils/conversation_thread_metadata.dart';
 import '../widgets/gradient_scaffold.dart';
@@ -498,7 +499,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                   effectiveDesc.isNotEmpty) {
                                 rows.add(_buildAgreementRow(
                                   Icons.description_rounded,
-                                  'Description / Details',
+                                  requestDescriptionLabel,
                                   effectiveDesc,
                                 ));
                               }

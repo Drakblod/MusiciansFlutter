@@ -11,6 +11,7 @@ import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
+import 'support/existing_map_pin.dart';
 
 class MockFirebaseServiceForPersistenceTest extends FirebaseService {
   int saveMapPinCallCount = 0;
@@ -60,7 +61,7 @@ class MockFirebaseServiceForPersistenceTest extends FirebaseService {
     if (shouldFailUpdate) {
       throw Exception('Server callable error: update failed');
     }
-    return pin;
+    return shouldReturnEmptyId ? pin.copyWith(id: '', subRequestId: '') : pin;
   }
 
   @override
@@ -121,14 +122,14 @@ void main() {
   });
 
   group('BACKEND-PERSISTENCE-01 & 01B: Client-Side Persistence Tests', () {
-    testWidgets('1. saveMapPinAsync failure: sheet remains open, preserves form state, no phantom pin',
+    testWidgets('1. updateMapPinAsync failure: sheet remains open, preserves form state, no phantom pin',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
       final appState = MockAppStateForPersistenceTest();
-      appState.mockService.shouldFailSave = true;
+      appState.mockService.shouldFailUpdate = true;
 
       await tester.pumpWidget(
         ChangeNotifierProvider<AppState>.value(
@@ -147,7 +148,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -155,21 +156,21 @@ void main() {
       await tester.enterText(textFields.at(0), 'Unsaved Rock Band');
       await tester.enterText(textFields.at(1), 'Persisted Description');
 
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
-      await tester.tap(publishBtn);
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
+      await tester.tap(saveBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(appState.mockService.saveMapPinCallCount, 1);
+      expect(appState.mockService.updateMapPinCallCount, 1);
 
       // Sheet must remain open with entered values preserved
-      expect(find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Save Changes'), findsOneWidget);
       expect(find.text('Unsaved Rock Band'), findsOneWidget);
       expect(find.text('Persisted Description'), findsOneWidget);
       expect(find.textContaining('Failed to save pin'), findsOneWidget);
     });
 
-    testWidgets('2. Audio upload failure: sheet remains open and preserves entered values',
+    testWidgets('2. Legacy editor preserves text without offering a new upload',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -195,15 +196,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       final textFields = find.byType(TextField);
-      await tester.enterText(textFields.at(0), 'Audio Failure Band');
+      await tester.enterText(textFields.at(0), 'Legacy Band');
 
-      expect(find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio'), findsOneWidget);
-      expect(find.text('Audio Failure Band'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Save Changes'), findsOneWidget);
+      expect(find.text('Legacy Band'), findsOneWidget);
+      expect(find.text('Upload Track (Choose Audio File)'), findsNothing);
+      expect(appState.mockService.saveMapPinCallCount, 0);
     });
 
     testWidgets('3. Empty or missing server ID: treated as failure, sheet remains open with error',
@@ -232,25 +235,25 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       final textFields = find.byType(TextField);
       await tester.enterText(textFields.at(0), 'Empty ID Band');
 
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
-      await tester.tap(publishBtn);
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
+      await tester.tap(saveBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(appState.mockService.saveMapPinCallCount, 1);
+      expect(appState.mockService.updateMapPinCallCount, 1);
       // Treated as error, sheet remains open
-      expect(find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Save Changes'), findsOneWidget);
       expect(find.textContaining('Server returned invalid pin ID'), findsOneWidget);
     });
 
-    testWidgets('4. Successful publishing: returns real canonical ID, closes sheet, inserts pin',
+    testWidgets('4. Successful update reuses the canonical ID and closes the sheet',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -275,26 +278,27 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       final textFields = find.byType(TextField);
       await tester.enterText(textFields.at(0), 'Successful Server Band');
 
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
-      await tester.tap(publishBtn);
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
+      await tester.tap(saveBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(appState.mockService.saveMapPinCallCount, 1);
-      expect(appState.mockService.lastSavedPin?.bandName, 'Successful Server Band');
+      expect(appState.mockService.updateMapPinCallCount, 1);
+      expect(appState.mockService.lastUpdatedPin?.bandName, 'Successful Server Band');
 
+      expect(appState.mockService.lastUpdatedPin?.canonicalTargetId, 'existing_pin');
       // Sheet is closed
-      expect(find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio'), findsNothing);
+      expect(find.widgetWithText(ElevatedButton, 'Save Changes'), findsNothing);
     });
 
-    testWidgets('5. Rapid double-tapping Publish creates exactly one request',
+    testWidgets('5. Rapid double-tapping Save Changes updates exactly once',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -319,22 +323,22 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       final textFields = find.byType(TextField);
       await tester.enterText(textFields.at(0), 'Double Tap Test Band');
 
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
       // Rapid double tap before first pump finishes
-      await tester.tap(publishBtn);
-      await tester.tap(publishBtn);
+      await tester.tap(saveBtn);
+      await tester.tap(saveBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       // Guarded against rapid duplicate submission
-      expect(appState.mockService.saveMapPinCallCount, 1);
+      expect(appState.mockService.updateMapPinCallCount, 1);
     });
 
     test('6. updateMapPinAsync: propagates error on failure, requires valid pin id, no local fallback', () async {

@@ -521,21 +521,23 @@ void main() {
   }
 
   group('PublicEventDetailsScreen & Integration Tests', () {
-    for (final hasPin in [true, false]) {
-      testWidgets('Calendar routes the selected event to Map View only with a pin (pin: $hasPin)', (tester) async {
+    for (final (hasPin, expired) in [(true, false), (false, false), (true, true)]) {
+      testWidgets('Calendar routes the selected event to Map View only with an active pin (pin: $hasPin, expired: $expired)', (tester) async {
         tester.view.physicalSize = const Size(380, 1200);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        final start = DateTime.now().add(const Duration(days: 3));
+        final start = DateTime.now().add(Duration(days: expired ? -3 : 3));
         final event = testEvent.copyWith(
           id: 'public-east',
+          address: 'Ankdammsgatan 32, Solna',
+          city: 'Solna',
           createdBy: 'other-organizer',
           isMock: false,
           startDateTime: start,
           endDateTime: start.add(const Duration(hours: 2)),
-          latitude: hasPin ? 59.3642 : null,
-          longitude: hasPin ? 18.131 : null,
+          latitude: hasPin ? 59.36 : null,
+          longitude: hasPin ? 18.001 : null,
           locationStatus: hasPin ? 'resolved' : 'unresolved',
         );
         GigMapPage? destination;
@@ -553,9 +555,12 @@ void main() {
         await pumpUiTransitions(tester);
         await tester.tap(find.text('Open Details'));
         await pumpUiTransitions(tester);
-        expect(find.text('Open in Google Maps'), findsOneWidget);
+        expect(find.text('Open in Google Maps'), findsNothing);
+        expect(find.text('Ankdammsgatan 32, Solna'), findsOneWidget);
+        expect(find.text('Jazzbaren, Solna'), findsNothing);
+        expect(find.text('Jazzbaren'), findsOneWidget);
         final shortcut = find.text('Open in Map View');
-        if (!hasPin || !FeatureToggles.enableMapView) {
+        if (expired || !hasPin || !FeatureToggles.enableMapView) {
           expect(shortcut, findsNothing);
           return;
         }

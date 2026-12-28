@@ -536,7 +536,7 @@ void main() {
       await tester.tap(find.text('Stockholm Jazz Night'));
       await pumpUiTransitions(tester);
 
-      expect(find.text('ABOUT THIS EVENT'), findsOneWidget);
+      expect(find.text('Event Description / Details'), findsOneWidget);
       expect(find.text('Stockholm Jazz Collective'), findsOneWidget);
       expect(find.text('Jazzgränd 4 (Demo Venue), Gamla Stan'), findsOneWidget);
       expect(find.text('150 SEK'), findsOneWidget);

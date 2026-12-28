@@ -182,7 +182,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Please register your real name to help others find you.',
+                          'Enter your real name so other users can find you.',
                           style: GoogleFonts.inter(
                             color: AppTheme.textSecondary,
                             fontSize: 12,

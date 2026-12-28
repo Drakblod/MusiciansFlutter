@@ -584,6 +584,20 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
         await assertFails(outsider.ref('mapAddressRateState').get());
         await assertFails(outsider.ref('mapAddressRateState').set({globalCount:0}));
 
+        const solna = 'Ankdammsgatan 32, Solna';
+        await call('solna_pins', [
+          slot('solna_sub', solna),
+          slot('solna_other', solna, { RequestType: 'Other' }),
+        ]);
+        for (const id of ['solna_sub', 'solna_other']) {
+          const row = await publicRow(id);
+          assert.strictEqual(row.location, solna);
+          assert.strictEqual(row.city, 'Solna');
+          assert.strictEqual(row.showOnMapView, true);
+          assert.deepStrictEqual(pointOf(row), [59.36, 18.001, 'city']);
+          assert.deepStrictEqual(pointOf((await canonical(id).get()).val()), pointOf(row));
+        }
+
         const lidingo = 'Askrikevägen 2, Lidingö';
         const lidingoWithPostcode = 'Askrikevägen 2, 181 28 Lidingö, Sverige';
         await call('lidingo_list', [slot('lidingo_list', lidingo, { showOnMapView: false })], { bandId });

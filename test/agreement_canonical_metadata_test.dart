@@ -440,7 +440,7 @@ void main() {
           'Date & Time:  Sun, Jun 20 · 18.30–21.15',
           'Venue:  $savedVenue',
           'Address:  $savedAddress',
-          'Description / Details:  $savedDescription',
+          'Request Description / Details:  $savedDescription',
           'Payment:  1,500 SEK',
           'Payment Details:  Bank transfer after the show',
         ]) {

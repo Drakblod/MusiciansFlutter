@@ -18,6 +18,7 @@ import 'event_room_chat_screen.dart';
 import 'create_event_page.dart';
 import 'event_results_page.dart';
 import '../utils/date_parser.dart';
+import '../utils/description_labels.dart';
 import '../utils/rsvp_deadline_utils.dart';
 import '../utils/band_event_presentation.dart';
 import '../widgets/band_event_overview_card.dart';
@@ -1688,7 +1689,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                           const Icon(Icons.edit_calendar_outlined, color: AppTheme.primaryAccent, size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            _linkedSubEvents.length > 1 ? "Edit Event Series" : "Edit Event",
+                            "Edit Event(s)",
                             style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                           ),
                         ],
@@ -1757,42 +1758,42 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                   ),
                 ),
 
-              // Find Substitute(s)
-              AnimatedTapDetector(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => FindSubScreen(
-                        eventId: widget.eventId,
-                        bandId: widget.bandId,
-                      ),
-                    ),
-                  );
-                },
-                child: Container(
-                  height: 48,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.primaryAccent, width: 1.5),
-                  ),
-                  child: Center(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.person_search_outlined, color: AppTheme.primaryAccent, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          "Find Substitute(s)",
-                          style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+              if (!event.isLocked)
+                AnimatedTapDetector(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => FindSubScreen(
+                          eventId: widget.eventId,
+                          bandId: widget.bandId,
                         ),
-                      ],
+                      ),
+                    );
+                  },
+                  child: Container(
+                    height: 48,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardBackground,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.primaryAccent, width: 1.5),
+                    ),
+                    child: Center(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.person_search_outlined, color: AppTheme.primaryAccent, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            "Find Substitute(s)",
+                            style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
 
             // Open Event Chat (Single Button Near Bottom - Hidden for Past Events)
@@ -1913,7 +1914,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
         const Divider(height: 1, color: Color(0xFF2E2A4E)),
         const SizedBox(height: 12),
         Text(
-          'Event Description / Details',
+          eventDescriptionLabel,
           style: GoogleFonts.outfit(
             fontSize: 12,
             fontWeight: FontWeight.bold,

@@ -361,7 +361,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('BAND MANAGER ACTIONS'), findsOneWidget);
-      expect(find.text('Edit Event'), findsOneWidget);
+      expect(find.text('Edit Event(s)'), findsOneWidget);
       expect(find.text('Finalize Event'), findsOneWidget);
       expect(find.text('Find Substitute(s)'), findsOneWidget);
 
@@ -388,7 +388,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('BAND MANAGER ACTIONS'), findsNothing);
-      expect(find.text('Edit Event'), findsNothing);
+      expect(find.text('Edit Event(s)'), findsNothing);
       expect(find.text('Finalize Event'), findsNothing);
       expect(find.text('Find Substitute(s)'), findsNothing);
     });
@@ -813,9 +813,7 @@ void main() {
             count == 1 ? findsNWidgets(2) : findsOneWidget);
         final firstCard = find.byKey(const ValueKey('first'));
         final secondCard = find.byKey(const ValueKey('second'));
-        final firstDescription = event.isLocked
-            ? 'Event Description / Details: First set description'
-            : 'First set description';
+        const firstDescription = 'First set description';
         expect(find.text(firstDescription), findsOneWidget);
         expect(find.descendant(of: firstCard, matching: find.text(firstDescription)), findsOneWidget);
         expect(find.textContaining('Second set description'), count > 1 ? findsOneWidget : findsNothing);
@@ -823,7 +821,7 @@ void main() {
           expect(find.descendant(of: summary, matching: find.byType(Text)), findsNWidgets(3));
           expect(find.text('Finalized'), findsOneWidget);
           expect(find.text('EVENT $secondNumber · CONCERT · "Second set"'), findsOneWidget);
-          expect(find.descendant(of: secondCard, matching: find.text('Event Description / Details: Second set description')), findsOneWidget);
+          expect(find.descendant(of: secondCard, matching: find.text('Second set description')), findsOneWidget);
           expect(tester.getTopLeft(firstCard).dy, secondFirst
               ? greaterThan(tester.getTopLeft(secondCard).dy)
               : lessThan(tester.getTopLeft(secondCard).dy));
@@ -987,7 +985,7 @@ void main() {
 
       await pumpUiTransitions(tester);
       expect(find.text('Park'), findsOneWidget);
-      expect(find.text('Event Description / Details: Complete festival details and soundcheck guidelines.'), findsOneWidget);
+      expect(find.text('Complete festival details and soundcheck guidelines.'), findsOneWidget);
 
       // Case B: Empty description is omitted without losing the event or results.
       final eventNoDesc = BandEvent(
@@ -1094,7 +1092,7 @@ void main() {
       // Popup menu for non-creator should NOT have 'Edit Event'
       final popupBtn = find.byIcon(Icons.more_vert);
       expect(popupBtn, findsNothing);
-      expect(find.text('Edit Event'), findsNothing);
+      expect(find.text('Edit Event(s)'), findsNothing);
 
       // Current manager view.
       mockService.mockCanManage = true;
@@ -1118,7 +1116,7 @@ void main() {
       expect(find.text('Multi-part event'), findsOneWidget);
       await tester.tap(popupBtnCreator);
       await pumpUiTransitions(tester);
-      expect(find.text('Edit Event'), findsOneWidget);
+      expect(find.text('Edit Event(s)'), findsOneWidget);
     });
   });
 }

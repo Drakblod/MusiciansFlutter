@@ -29,6 +29,7 @@ exports.userSafety = onCall({
   timeoutSeconds: 60,
 }, request => userSafety.handler(admin, request));
 const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
+const { resolveKnownCityCentroid } = require('./swedish_cities');
 const { resolvePublicationLocation } = require('./sub_request_publication_location');
 exports.storageMedia = onRequest({
   region: 'europe-west1',
@@ -56,7 +57,7 @@ exports.resolveMapAddress = onCall({
   serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
   ingressSettings: 'ALLOW_ALL',
 }, request => require('./map_address').resolveMapAddress(
-  request, admin.database(), () => cityPlacesKey.value(), isNewMemberRequest, fetch, resolveKnownCityCentroid,
+  request, admin.database(), () => cityPlacesKey.value(), isNewMemberRequest, fetch,
 ));
 exports.startCatalogueCitySession = onCall({region:'europe-west1',secrets:[cityPlacesKey]},request=>{
   if(!request.auth)throw new HttpsError('unauthenticated','Sign in first.');
@@ -875,40 +876,6 @@ function extractCityLabel(locationStr) {
   return str;
 }
 
-const KNOWN_SWEDISH_CITIES = {
-  'stockholm': { lat: 59.3293, lng: 18.0686, name: 'Stockholm' },
-  'göteborg': { lat: 57.7089, lng: 11.9746, name: 'Göteborg' },
-  'gothenburg': { lat: 57.7089, lng: 11.9746, name: 'Göteborg' },
-  'malmö': { lat: 55.6050, lng: 13.0038, name: 'Malmö' },
-  'uppsala': { lat: 59.8586, lng: 17.6389, name: 'Uppsala' },
-  'linköping': { lat: 58.4108, lng: 15.6214, name: 'Linköping' },
-  'örebro': { lat: 59.2753, lng: 15.2134, name: 'Örebro' },
-  'västerås': { lat: 59.6099, lng: 16.5448, name: 'Västerås' },
-  'helsingborg': { lat: 56.0465, lng: 12.6945, name: 'Helsingborg' },
-  'jönköping': { lat: 57.7826, lng: 14.1618, name: 'Jönköping' },
-  'norrköping': { lat: 58.5877, lng: 16.1924, name: 'Norrköping' },
-  'lund': { lat: 55.7047, lng: 13.1910, name: 'Lund' },
-  'umeå': { lat: 63.8258, lng: 20.2630, name: 'Umeå' },
-  'gävle': { lat: 60.6749, lng: 17.1417, name: 'Gävle' },
-  'borås': { lat: 57.7210, lng: 12.9401, name: 'Borås' },
-  'halmstad': { lat: 56.6745, lng: 12.8578, name: 'Halmstad' },
-  'karlstad': { lat: 59.3793, lng: 13.5036, name: 'Karlstad' },
-  'sundsvall': { lat: 62.3908, lng: 17.3069, name: 'Sundsvall' },
-  'ljusdal': { lat: 61.8286, lng: 16.0958, name: 'Ljusdal' },
-};
-
-function resolveKnownCityCentroid(label) {
-  if (!label) return null;
-  const clean = label.toString().trim().toLowerCase();
-  if (!clean) return null;
-  for (const [key, city] of Object.entries(KNOWN_SWEDISH_CITIES)) {
-    if (clean.includes(key)) {
-      return city;
-    }
-  }
-  return null;
-}
-
 /**
  * Builds a sanitized, leak-free feed item containing only displayable fields.
  */
@@ -1012,6 +979,8 @@ function buildSanitizedFeedItem(subRequest) {
     ...(isNewMember && subRequest.useBandMapAddress === true && subRequest.showOnMapView === true
       ? { useBandMapAddress: true } : {}),
     ...mapVisibilityFields(subRequest),
+    ...(!isNewMember && subRequest.showOnMapView === true && subRequest.mapTrackId
+      ? {mapTrackId: subRequest.mapTrackId} : {}),
     payAmount: subRequest.PayAmount ?? subRequest.payAmount ?? null,
     payAmountMinor: subRequest.PayAmountMinor ?? subRequest.payAmountMinor ?? null,
     currency: subRequest.Currency || subRequest.currency || null,
@@ -1284,7 +1253,7 @@ exports.publishSubRequestGroup = onCall({
     delete slot.mapPinConfirmedByManager;
     let locationResolvedSlot;
     if (resolveMapLocation && mapVisibility.showOnMapView && !isNewMemberRequest(slot)) {
-      locationResolvedSlot = resolvePublicationLocation(slot, existing, linkedEv, resolveKnownCityCentroid);
+      locationResolvedSlot = resolvePublicationLocation(slot, existing, linkedEv);
     } else {
       const incomingLocation = resolveSubRequestLocation(slot, linkedEv);
       locationResolvedSlot = preserveExactPoint(existing, incomingLocation, isNewMemberRequest);
@@ -1320,6 +1289,15 @@ exports.publishSubRequestGroup = onCall({
     };
   });
 
+  // A single track can cover multiple positions, each with its own audience.
+  for (const slot of resolvedSlots) {
+    if (slot.mapTrackId == null) continue;
+    if (ownScope || isNewMemberRequest(slot) ||
+        !isValidSubRequestCoord(slot.Latitude ?? slot.latitude, slot.Longitude ?? slot.longitude)) {
+      throw new HttpsError('invalid-argument', 'A substitute map pin is required for audio.');
+    }
+    await require('./storage_media').validateSubTrack(db, callerId, bandId, slot);
+  }
   const slotIds = resolvedSlots.map(s => s.subRequestId).filter(Boolean);
   const publicationId = computeStablePublicationId(requestGroupId, slotIds);
   const published = { success: true, publicationId, requestGroupId, slotCount: slots.length };
@@ -1385,7 +1363,7 @@ exports.publishSubRequestGroup = onCall({
       delete canonicalItem.venueName;
 
       const rawLoc = canonicalItem.City || canonicalItem.city || canonicalItem.Location || canonicalItem.location || '';
-      const knownCentroid = resolveKnownCityCentroid(rawLoc);
+      const knownCentroid = resolveKnownCityCentroid(extractCityLabel(rawLoc));
       const cleanCity = knownCentroid ? knownCentroid.name : (extractCityLabel(rawLoc) || 'Stockholm');
       canonicalItem.Location = cleanCity;
       canonicalItem.location = cleanCity;

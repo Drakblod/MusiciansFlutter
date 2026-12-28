@@ -35,7 +35,7 @@ Future<void> pumpUiTransitions(WidgetTester tester) async {
 /// Adds a schedule item through Create Event's supported entry point.
 Future<void> addBandEventScheduleItem(WidgetTester tester, String venueName) async {
   final venue = find.widgetWithText(TextFormField, 'Venue (optional)');
-  if (venue.evaluate().isEmpty) {
+  if (venue.evaluate().isEmpty || tester.widget<TextFormField>(venue).controller!.text.isNotEmpty) {
     final add = find.text('Add Another Event Part');
     await tester.ensureVisible(add);
     await tester.tap(add);
@@ -44,7 +44,11 @@ Future<void> addBandEventScheduleItem(WidgetTester tester, String venueName) asy
   await tester.ensureVisible(venue);
   await tester.enterText(venue, venueName);
   await tester.pump();
-  final confirm = find.text('Done');
+  final confirm = find.widgetWithText(OutlinedButton, 'Done');
+  if (confirm.evaluate().isEmpty) {
+    await pumpUiTransitions(tester);
+    return;
+  }
   await tester.ensureVisible(confirm);
   await tester.tap(confirm);
   await pumpUiTransitions(tester);

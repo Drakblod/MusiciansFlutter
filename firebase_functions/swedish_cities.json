@@ -1,0 +1,22 @@
+[
+  {"name": "Stockholm", "lat": 59.3293, "lng": 18.0686, "addressAliases": ["Stockholmstad", "Stockholm stad", "Stockholms stad"], "legacyProfile": true},
+  {"name": "Göteborg", "lat": 57.7089, "lng": 11.9746, "aliases": ["Gothenburg"], "legacyProfile": true},
+  {"name": "Malmö", "lat": 55.605, "lng": 13.0038, "legacyProfile": true},
+  {"name": "Uppsala", "lat": 59.8586, "lng": 17.6389, "legacyProfile": true},
+  {"name": "Linköping", "lat": 58.4108, "lng": 15.6214, "legacyProfile": true},
+  {"name": "Örebro", "lat": 59.2753, "lng": 15.2134, "legacyProfile": true},
+  {"name": "Västerås", "lat": 59.6099, "lng": 16.5448, "legacyProfile": true},
+  {"name": "Helsingborg", "lat": 56.0465, "lng": 12.6945, "legacyProfile": true},
+  {"name": "Jönköping", "lat": 57.7826, "lng": 14.1618, "legacyProfile": true},
+  {"name": "Norrköping", "lat": 58.5877, "lng": 16.1924, "legacyProfile": true},
+  {"name": "Lund", "lat": 55.7047, "lng": 13.191, "legacyProfile": true},
+  {"name": "Umeå", "lat": 63.8258, "lng": 20.263, "legacyProfile": true},
+  {"name": "Gävle", "lat": 60.6749, "lng": 17.1417, "legacyProfile": true},
+  {"name": "Borås", "lat": 57.721, "lng": 12.9401, "legacyProfile": true},
+  {"name": "Halmstad", "lat": 56.6745, "lng": 12.8578, "legacyProfile": true},
+  {"name": "Karlstad", "lat": 59.3793, "lng": 13.5036, "legacyProfile": true},
+  {"name": "Sundsvall", "lat": 62.3908, "lng": 17.3069, "legacyProfile": true},
+  {"name": "Ljusdal", "lat": 61.8286, "lng": 16.0958, "legacyProfile": true},
+  {"name": "Lidingö", "lat": 59.3642, "lng": 18.131, "addressAliases": ["Lidingo", "Lidingo stad", "Lidingö stad"]},
+  {"name": "Solna", "lat": 59.36, "lng": 18.001}
+]

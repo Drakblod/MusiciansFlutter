@@ -11,6 +11,7 @@ import 'package:musicians_flutter/models/request_management_access.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
+import 'package:musicians_flutter/utils/map_pin_details_helper.dart';
 import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 
 class MockMapApplyFirebaseService extends FirebaseService {
@@ -242,9 +243,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Position'), findsNothing);
       expect(find.text('Paid'), findsOneWidget);
+      expect(find.text('Date & Time'), findsNothing);
+      expect(find.textContaining('· 19:00'), findsOneWidget);
       final rows = ['Blue Brass', 'Summer tour', 'Concert', 'Substitute',
-        'Date & Time', 'Fasching\nKungsgatan 63, Stockholm', 'Payment Details',
-        '1,500 SEK · Travel included', 'Description / Details', 'Sound check at 18'];
+        resolveMapPinDetails(a).dateTimeDisplay!, 'Fasching\nKungsgatan 63, Stockholm', 'Payment Details',
+        '1,500 SEK · Travel included', 'Request Description / Details', 'Sound check at 18'];
       double previous = -1;
       for (final value in rows) {
         final row = find.text(value);

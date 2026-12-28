@@ -655,8 +655,9 @@ void main() {
         description: 'Standard',
         eventType: 'Rehearsal',
         location: 'Stockholm',
-        startDateTime: DateTime.now().toIso8601String(),
-        endDateTime: DateTime.now().add(const Duration(hours: 2)).toIso8601String(),
+        // Keep this same-day rehearsal independent of the test runner's clock.
+        startDateTime: '2035-09-10T18:00:00',
+        endDateTime: '2035-09-10T20:00:00',
         additionalNotes: '',
         createdBy: 'user_leader',
         createdAt: 100,
@@ -677,6 +678,7 @@ void main() {
         bandId: 'band_123',
         voicePart: 'Acoustic Guitar',
         status: 'published',
+        showOnMapView: true,
       );
       mock.storedSubRequests['sub_2'] = SubRequest(
         id: 'sub_2',
@@ -685,6 +687,7 @@ void main() {
         bandId: 'band_123',
         voicePart: 'Drum Kit',
         status: 'published',
+        showOnMapView: true,
       );
 
       await tester.pumpWidget(createMultiSubsTestApp(
@@ -695,6 +698,21 @@ void main() {
 
       expect(find.text('Acoustic Guitar'), findsWidgets);
       expect(find.text('Drum Kit'), findsWidgets);
+      expect(find.text('Show in Map View'), findsNothing);
+      final add = find.text('+ Add another Substitute');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await pumpUiTransitions(tester);
+      final mapSwitch = find.widgetWithText(SwitchListTile, 'Show in Map View');
+      expect(tester.widget<SwitchListTile>(mapSwitch).value, isFalse);
+      final publish = find.textContaining('PUBLISH SUBSTITUTE REQUESTS');
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await pumpUiTransitions(tester);
+      expect(mock.storedSubRequests.length, 3);
+      expect(mock.storedSubRequests['sub_1']!.showOnMapView, isTrue);
+      expect(mock.storedSubRequests['sub_2']!.showOnMapView, isTrue);
+      expect(mock.storedSubRequests.values.where((r) => r.showOnMapView == false), hasLength(1));
     });
 
     testWidgets('9. Two identical instrument/role slots remain separate', (tester) async {
@@ -1574,6 +1592,11 @@ void main() {
               lessThan(tester.getTopLeft(find.text('Green Hall')).dy));
         }
         expect(mock.batchSaveCalls, 0);
+        final switches = find.text('Show in Map View');
+        expect(switches, findsNWidgets(single ? 1 : 2));
+        await tester.ensureVisible(switches.first);
+        await tester.tap(switches.first);
+        await pumpUiTransitions(tester);
         final publish = find.text(single ? 'PUBLISH SUBSTITUTE REQUESTS (1)' : 'PUBLISH MULTIPLE REQUEST');
         await tester.ensureVisible(publish);
         await tester.tap(publish);
@@ -1584,6 +1607,7 @@ void main() {
           final req = saved.singleWhere((r) => r.scheduleItemId == part.id);
           expect(req.eventId, 'event_1');
           expect(req.replacedMemberId, part == first ? 'user_guitar' : 'user_drums');
+          expect(req.showOnMapView, part == first);
           expect(req.date!.split('T').first, part.date);
           expect(req.startTime, part.startTime);
           expect(req.endTime, part.endTime);

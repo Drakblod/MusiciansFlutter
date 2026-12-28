@@ -1,3 +1,4 @@
+import '../widgets/map_track.dart';
 import 'dart:io' show File;
 import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/material.dart';
@@ -11,8 +12,8 @@ import '../models/canonical_location.dart';
 import '../services/location_service.dart';
 import '../widgets/request_map_visibility_field.dart';
 import '../config/feature_toggles.dart';
-import '../utils/event_address_map.dart';
-import '../widgets/open_event_address_button.dart';
+import '../utils/description_labels.dart';
+import '../utils/sub_request_map_target.dart';
 import '../providers/app_state.dart';
 import '../repositories/public_event_repository.dart';
 import '../theme/app_theme.dart';
@@ -41,7 +42,6 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _organizerController = TextEditingController();
   final TextEditingController _venueController = TextEditingController();
-  final TextEditingController _cityController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
   CanonicalLocation? _canonicalLocation;
   final TextEditingController _priceController = TextEditingController();
@@ -58,7 +58,9 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   bool _isFree = false;
   List<String> _selectedGenres = [];
   bool _isSaving = false;
+  late final _track = MapTrackDraft(existingId: widget.eventToEdit?.mapTrackId);
   bool _showOnMap = true;
+  String _originalAddressKey = '';
   String _lastAddressKey = '';
 
   final ImagePicker _picker = ImagePicker();
@@ -68,15 +70,10 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
 
   bool get isEditing => widget.eventToEdit != null;
 
-  bool get _hasStreetAddress => _addressController.text.trim().isNotEmpty;
+  bool get _sameAddress => isEditing && _lastAddressKey == _originalAddressKey;
 
-  static String _addressKey(String address, String city) =>
-      LocationService.eventAddressKey(
-        eventAddressMapUri(address, city: city)?.queryParameters['query'] ?? city,
-      );
-
-  void _addressChanged(String _) => setState(() {
-    final key = _addressKey(_addressController.text, _cityController.text);
+  void _addressChanged(String value) => setState(() {
+    final key = LocationService.eventAddressKey(value);
     if (_lastAddressKey == key) return;
     _lastAddressKey = key;
     _canonicalLocation = null;
@@ -84,7 +81,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
 
   Future<void> _selectAddressPin(String address) async {
     final pin = await showRequestMapPinPicker(context, address, initialPin: _eventPin);
-    if (!mounted || pin == null || _addressMapQuery != address) return;
+    if (!mounted || pin == null || _addressController.text.trim() != address) return;
     setState(() => _canonicalLocation = pin);
   }
 
@@ -92,21 +89,13 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     if (!_showOnMap) return null;
     if (_canonicalLocation?.hasValidCoordinates == true) return _canonicalLocation;
     final original = widget.eventToEdit;
-    if (original != null &&
-        _lastAddressKey == _addressKey(original.address, original.city)) {
+    if (_sameAddress && original != null) {
       final saved = CanonicalLocation.fromJson(original.toJson());
       if (saved.hasValidCoordinates) return saved;
     }
     if (!FeatureToggles.enableMapView) return null;
-    return LocationService.resolveEventCity(
-      _addressController.text,
-      city: _cityController.text,
-    );
+    return LocationService.resolveEventCity(_addressController.text);
   }
-
-  String? get _addressMapQuery => eventAddressMapUri(
-    _addressController.text, city: _cityController.text,
-  )?.queryParameters['query'];
 
   @override
   void initState() {
@@ -116,9 +105,9 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       _titleController.text = e.title;
       _organizerController.text = e.organizerName;
       _venueController.text = e.venueName;
-      _cityController.text = e.city;
-      _addressController.text = e.address;
-      _lastAddressKey = _addressKey(e.address, e.city);
+      _addressController.text = e.addressWithCity;
+      _originalAddressKey = LocationService.eventAddressKey(e.addressWithCity);
+      _lastAddressKey = _originalAddressKey;
       // A previously removed pin stays off until explicitly re-enabled.
       _showOnMap = e.locationStatus != LocationResolutionStatus.unresolved.name;
       if (e.priceAmount != null && !e.isFree) {
@@ -152,7 +141,6 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     _titleController.dispose();
     _organizerController.dispose();
     _venueController.dispose();
-    _cityController.dispose();
     _addressController.dispose();
     _priceController.dispose();
     _shortDescController.dispose();
@@ -404,12 +392,27 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       final appState = Provider.of<AppState>(context, listen: false);
       final currentUid = appState.currentUserProfile?.userId;
       final original = widget.eventToEdit;
-      final address = _addressController.text.trim();
-      final city = _cityController.text.trim();
-      final addressChanged = original == null ||
-          _addressKey(original.address, original.city) != _addressKey(address, city);
+      // Do not rewrite legacy split fields on an unrelated edit. A new
+      // address must never inherit the old town, pin or place ID.
+      final unchanged = _sameAddress && original != null;
+      final input = _addressController.text.trim();
+      final address = unchanged ? original.address : input;
+      final city = unchanged && original.city.trim().isNotEmpty
+          ? original.city
+          : LocationService.resolveEventCity(input)?.locationLabel ?? '';
       final pin = _eventPin;
       final missingPin = FeatureToggles.enableMapView && _showOnMap && pin == null;
+      if (missingPin && _track.attached) {
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Set a map pin or remove the audio before saving.'),
+        ));
+        return;
+      }
+      final trackId = pin == null || !_track.attached
+          ? null : await _track.upload(appState.firebaseService);
+      if (!mounted) return;
+      if (currentUid != appState.currentUserProfile?.userId) throw StateError('Session changed.');
       const noPin = ' No map pin was added. Check the address or city.';
 
       double? price;
@@ -447,7 +450,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       }
       if (original != null) {
         final clearCoordinates = pin == null &&
-            (!_showOnMap || addressChanged || _canonicalLocation != null);
+            (!_showOnMap || !unchanged || _canonicalLocation != null);
         final originalStart = original.startDateTime;
         final dayShift = DateTime.utc(_selectedDate.year, _selectedDate.month, _selectedDate.day)
             .difference(DateTime.utc(originalStart.year, originalStart.month, originalStart.day))
@@ -460,8 +463,8 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           eventType: _selectedType,
           organizerName: _organizerController.text.trim(),
           venueName: _venueController.text.trim(),
-          city: _cityController.text.trim(),
-          address: _addressController.text.trim(),
+          city: city,
+          address: address,
           startDateTime: _changedEventTime(originalStart, _startTime, dayShift),
           endDateTime: _changedEventTime(original.endDateTime, _endTime, dayShift),
           genres: _selectedGenres,
@@ -470,6 +473,8 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           imageUrl: resolvedImageUrl ?? original.imageUrl,
           imageFitMode: _posterFit == BoxFit.contain ? 'contain' : 'cover',
           latitude: pin?.latitude,
+          mapTrackId: trackId,
+          clearMapTrack: trackId == null,
           clearCoordinates: clearCoordinates,
           longitude: pin?.longitude,
           locationPrecision: pin?.precision.name ?? 'exact',
@@ -499,14 +504,15 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       } else {
         final newEvent = PublicCalendarEvent(
           id: '',
+          mapTrackId: trackId,
           title: _titleController.text.trim(),
           shortDescription: shortDesc,
           description: _descController.text.trim(),
           eventType: _selectedType ?? _initialType,
           organizerName: _organizerController.text.trim(),
           venueName: _venueController.text.trim(),
-          city: _cityController.text.trim(),
-          address: _addressController.text.trim(),
+          city: city,
+          address: address,
           startDateTime: DateTime(
             _selectedDate.year, _selectedDate.month, _selectedDate.day,
             _startTime.hour, _startTime.minute,
@@ -559,7 +565,9 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Failed to save event. Please try again.',
+              e is MapTrackUploadError
+                  ? 'Audio upload failed. Retry or remove the audio before saving.'
+                  : 'Failed to save event. Please try again.',
               style: GoogleFonts.inter(color: Colors.white),
             ),
             backgroundColor: Colors.redAccent,
@@ -694,49 +702,23 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                     // Location Section
                     _buildSectionHeader('LOCATION & VENUE'),
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: _buildInputField(
-                            controller: _venueController,
-                            label: 'Venue Name (Optional)',
-                            hint: 'e.g. Jazzbaren, Fasching',
-                          ),
-                        ),
-                        if (_cityController.text.isNotEmpty ||
-                            LocationService.resolveEventCity(_addressController.text) == null) ...[
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: _buildInputField(
-                              controller: _cityController,
-                              label: _hasStreetAddress ? 'City (Optional)' : 'City *',
-                              hint: 'e.g. Stockholm',
-                              readOnly: _isSaving,
-                              onChanged: _addressChanged,
-                              validator: (value) {
-                                if (!_hasStreetAddress && (value == null || value.trim().isEmpty)) {
-                                  return 'Required';
-                                }
-                                return null;
-                              },
-                            ),
-                          ),
-                        ],
-                      ],
+                    _buildInputField(
+                      controller: _venueController,
+                      label: 'Venue Name (Optional)',
+                      hint: 'e.g. Jazzbaren, Fasching',
                     ),
                     const SizedBox(height: 16),
                     _buildInputField(
                       controller: _addressController,
-                      label: 'Address',
-                      hint: 'Street No. Required',
+                      label: 'Address *',
+                      hint: 'e.g. Ankdammsgatan 32, Solna',
                       readOnly: _isSaving,
                       onChanged: _addressChanged,
+                      validator: (value) => value == null || value.trim().isEmpty
+                          ? 'Enter a street address and city, or just a city.'
+                          : null,
                     ),
                     if (FeatureToggles.enableMapView) _buildMapVisibility(),
-                    if (_hasStreetAddress)
-                      OpenEventAddressButton(address: _addressController.text, city: _cityController.text),
                     const SizedBox(height: 24),
 
                     // Date & Time Section
@@ -773,7 +755,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                     const SizedBox(height: 16),
                     _buildInputField(
                       controller: _descController,
-                      label: 'Full Description *',
+                      label: '$eventDescriptionLabel *',
                       hint: 'Detailed program, schedule, line-up, participant details...',
                       maxLines: 5,
                       validator: (value) {
@@ -864,8 +846,9 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   }
 
   Widget _buildMapVisibility() {
-    final address = _addressMapQuery;
+    final address = _addressController.text.trim();
     final pin = _eventPin;
+    final preview = SubRequestMapTarget.forPreview(pin);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -886,7 +869,23 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
             'No position found. Check the city or publish without a pin.',
             style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
           ),
-        if (_showOnMap && address != null)
+        if (preview != null)
+          TextButton.icon(
+            icon: const Icon(Icons.map_outlined),
+            label: const Text('Open in Map View'),
+            onPressed: _isSaving ? null : () =>
+                Navigator.of(context).pushNamed('/gig-map', arguments: preview),
+          ),
+        if (_showOnMap)
+          MapTrackField(
+            draft: _track,
+            enabled: !_isSaving,
+            checkSupport: () => context.read<AppState>().firebaseService.supportsMapTracks(),
+          )
+        else if (_track.attached)
+          const Text('Saving without a map pin will also detach the audio.',
+            style: TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+        if (_showOnMap && address.isNotEmpty)
           TextButton(
             onPressed: _isSaving ? null : () => _selectAddressPin(address),
             child: Text(pin?.precision == LocationPrecision.exact
@@ -1333,23 +1332,21 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    _isFree ? Icons.money_off_rounded : Icons.confirmation_number_rounded,
-                    color: _isFree ? Colors.greenAccent : AppTheme.secondaryAccent,
-                    size: 20,
+              Icon(
+                _isFree ? Icons.money_off_rounded : Icons.confirmation_number_rounded,
+                color: _isFree ? Colors.greenAccent : AppTheme.secondaryAccent,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Free Admission',
+                  style: GoogleFonts.inter(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
                   ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Free Admission',
-                    style: GoogleFonts.inter(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+                ),
               ),
               Switch(
                 value: _isFree,
@@ -1437,18 +1434,16 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.style_rounded, color: AppTheme.primaryAccent, size: 20),
-                    const SizedBox(width: 10),
-                    Text(
-                      _selectedGenres.isEmpty ? 'Select Genres & Tags' : 'Edit Genres (${_selectedGenres.length})',
-                      style: GoogleFonts.inter(
-                        color: _selectedGenres.isEmpty ? AppTheme.textMuted : Colors.white,
-                        fontSize: 14,
-                      ),
+                const Icon(Icons.style_rounded, color: AppTheme.primaryAccent, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _selectedGenres.isEmpty ? 'Select Genres & Tags' : 'Edit Genres (${_selectedGenres.length})',
+                    style: GoogleFonts.inter(
+                      color: _selectedGenres.isEmpty ? AppTheme.textMuted : Colors.white,
+                      fontSize: 14,
                     ),
-                  ],
+                  ),
                 ),
                 const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white54, size: 14),
               ],

@@ -22,6 +22,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Check that Flutter and Firebase use the same cities
+        run: node tool/generate_swedish_cities.js --check
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:

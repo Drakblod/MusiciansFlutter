@@ -13,6 +13,7 @@ import 'package:musicians_flutter/utils/map_pin_details_helper.dart';
 import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 import 'package:musicians_flutter/data/stockholm_demo_pins.dart';
 import 'package:musicians_flutter/data/genres_taxonomy.dart';
+import 'support/existing_map_pin.dart';
 
 class MockFirebaseServiceForQuickPolishTest extends FirebaseService {
   @override
@@ -101,10 +102,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      // Tap Upload Map View Pin / Audio button
-      final uploadBtn = find.text('Upload Map View Pin / Audio');
-      expect(uploadBtn, findsOneWidget);
-      await tester.tap(uploadBtn);
+      // Edit an existing pin button
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -122,7 +121,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -179,14 +178,14 @@ void main() {
       expect(childSpan.text, '(title + info)');
       expect(childSpan.style?.fontWeight, FontWeight.normal);
 
-      // Now verify Upload Map View Pin form structure
+      // Now verify Edit Map Pin form structure
       final appState = MockAppStateForQuickPolishTest();
       await tester.pumpWidget(
         buildTestableWidget(const GigMapPage(), appState: appState),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -344,11 +343,10 @@ void main() {
       // Type value badge present without "Type" label
       expect(find.text('Type'), findsNothing);
       expect(find.text('Gig'), findsOneWidget);
-      // Date & Time present
-      expect(find.text('Date & Time'), findsOneWidget);
+      expect(find.text('Date & Time'), findsNothing);
       expect(find.textContaining('Nov 15, 2026'), findsOneWidget);
       // Description present
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Event Description / Details'), findsOneWidget);
       expect(find.text('Annual autumn concert in Grand Hall.'), findsOneWidget);
     });
 

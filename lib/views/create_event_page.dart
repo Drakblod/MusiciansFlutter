@@ -2,6 +2,7 @@ import '../utils/catalogue_profiles.dart';
 import '../utils/catalogue_loading.dart';
 import '../utils/band_member_role_label.dart';
 import '../utils/band_event_schedule.dart';
+import '../utils/description_labels.dart';
 import '../utils/substitute_role.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -665,13 +666,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
           const SizedBox(height: 12),
           if (_partCount > 1 || !_usesMainDescription(draft.source)) ...[
             TextFormField(
+              key: const ValueKey('partDescription'),
               controller: draft.description,
               onChanged: markTouched,
               style: GoogleFonts.inter(color: Colors.white),
               maxLines: 2,
               decoration: const InputDecoration(
-                labelText: 'Event Part Description',
-                hintText: 'Details for this part only',
+                labelText: eventDescriptionLabel,
+                helperText: 'Applies to this part only',
               ),
             ),
             const SizedBox(height: 12),
@@ -800,23 +802,25 @@ class _CreateEventPageState extends State<CreateEventPage> {
             ),
           ),
           EventAddressFieldLink(controller: draft.location),
-          const SizedBox(height: 12),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            children: [
-              if (isEditing || _rehearsals.isNotEmpty || _originalEvent != null)
+          if (isEditing || number > 1 || _originalEvent != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
                 TextButton(onPressed: _closePart, child: const Text('Cancel')),
-              if (isEditing)
-                OutlinedButton(onPressed: _finishPart, child: const Text('Save Changes'))
-              else
-                OutlinedButton.icon(
-                  onPressed: _finishPart,
-                  icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-                  label: const Text('Done'),
-                ),
-            ],
-          ),
+                if (isEditing)
+                  OutlinedButton(onPressed: _finishPart, child: const Text('Save Changes'))
+                else if (number > 1)
+                  OutlinedButton.icon(
+                    onPressed: _finishPart,
+                    icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                    label: const Text('Done'),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
           if (!isEditing && _originalEvent == null)
             const Text(
               'Invitations are sent when you tap Publish Event.',
@@ -1786,6 +1790,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         valueListenable: _titleController,
                         builder: (context, value, _) {
                           final showQuotes = value.text.trim().isNotEmpty;
+                          const quoteStyle = TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                          );
                           return TextFormField(
                             controller: _titleController,
                             style: GoogleFonts.inter(color: Colors.white),
@@ -1794,7 +1803,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               hintText: 'Single or Multiple Event(s) Main Name',
                               hintMaxLines: 2,
                               prefixText: showQuotes ? '“' : null,
+                              prefixStyle: quoteStyle,
                               suffixText: showQuotes ? '”' : null,
+                              suffixStyle: quoteStyle,
                               helperText: 'Use for a single gig, tour, project or season planning.',
                               helperMaxLines: 2,
                             ),
@@ -1809,14 +1820,19 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                       const SizedBox(height: 16),
                       TextFormField(
+                        key: const ValueKey('mainDescription'),
                         controller: _descriptionController,
                         style: GoogleFonts.inter(color: Colors.white),
                         maxLines: 3,
                         decoration: InputDecoration(
-                          labelText: 'Main Event Description',
+                          labelText: eventDescriptionLabel,
                           hintText: 'Single or Multiple Event(s) Description',
                           hintMaxLines: 2,
-                          helperText: _partCount > 1 ? 'Shared by all dates' : null,
+                          helperText: _partCount > 1
+                              ? 'Shared by all dates'
+                              : _editingPart && !_usesMainDescription(_draft?.source)
+                                  ? 'Applies to the whole event'
+                                  : null,
                           alignLabelWithHint: true,
                         ),
                       ),
@@ -1923,7 +1939,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                           color: AppTheme.primaryAccent, fontWeight: FontWeight.bold),
                                       )),
                                       IconButton(
-                                        tooltip: 'Edit Event',
+                                        tooltip: 'Edit event part',
                                         icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryAccent, size: 18),
                                         onPressed: () => _editPart(index),
                                       ),
@@ -1984,7 +2000,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                               dense: true,
                                               tilePadding: EdgeInsets.zero,
                                               childrenPadding: const EdgeInsets.only(bottom: 8),
-                                              title: Text('Event Part Description',
+                                              title: Text(eventDescriptionLabel,
                                                 style: GoogleFonts.inter(fontSize: 11, color: Colors.white70)),
                                               children: [
                                                 Align(
@@ -2196,7 +2212,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                     ),
                       ] else if (!_hasSchedule)
-                        const Text('Confirm the suggested date and times to see payment, members and RSVP settings.'),
+                        const Text('Choose a date or time, or enter event details to see payment, members and RSVP settings.'),
                     const SizedBox(height: 16),
                     _buildAddScheduleEventButton(),
                     const SizedBox(height: 16),

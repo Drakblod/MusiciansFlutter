@@ -23,6 +23,7 @@ class PublicCalendarEvent {
   final String venueName;
   final String city;
   final String address;
+  final String? mapTrackId;
   final DateTime startDateTime;
   final DateTime endDateTime;
   final bool _hasStartDateTime;
@@ -55,6 +56,7 @@ class PublicCalendarEvent {
     required this.venueName,
     required this.city,
     required this.address,
+    this.mapTrackId,
     required this.startDateTime,
     required this.endDateTime,
     bool hasStartDateTime = true,
@@ -129,6 +131,7 @@ class PublicCalendarEvent {
       venueName: json['venueName']?.toString() ?? '',
       city: json['city']?.toString() ?? '',
       address: json['address']?.toString() ?? '',
+      mapTrackId: json['mapTrackId'] as String?,
       startDateTime: start ?? DateTime.now(),
       endDateTime: end ?? DateTime.now(),
       hasStartDateTime: start != null,
@@ -170,6 +173,7 @@ class PublicCalendarEvent {
       'venueName': venueName,
       'city': city,
       'address': address,
+      if (mapTrackId != null) 'mapTrackId': mapTrackId,
       if (_hasStartDateTime) 'startDateTime': startDateTime.toIso8601String(),
       if (_hasEndDateTime) 'endDateTime': endDateTime.toIso8601String(),
       'genres': genres,
@@ -200,6 +204,8 @@ class PublicCalendarEvent {
     String? venueName,
     String? city,
     String? address,
+    String? mapTrackId,
+    bool clearMapTrack = false,
     DateTime? startDateTime,
     DateTime? endDateTime,
     List<String>? genres,
@@ -232,6 +238,7 @@ class PublicCalendarEvent {
       venueName: venueName ?? this.venueName,
       city: city ?? this.city,
       address: address ?? this.address,
+      mapTrackId: clearMapTrack ? null : mapTrackId ?? this.mapTrackId,
       startDateTime: startDateTime ?? this.startDateTime,
       endDateTime: endDateTime ?? this.endDateTime,
       hasStartDateTime: startDateTime != null || _hasStartDateTime,
@@ -265,6 +272,23 @@ class PublicCalendarEvent {
   String get venueAndCity => [venueName, city]
       .where((part) => part.trim().isNotEmpty)
       .join(', ');
+
+  // Older events may have the street and city stored separately.
+  bool get addressIncludesCity {
+    final town = city.trim().toLowerCase();
+    if (town.isEmpty) return false;
+    return address.toLowerCase().split(',').any((part) {
+      final text = part.trim();
+      return text == town || text.endsWith(' $town');
+    });
+  }
+
+  String get addressWithCity {
+    final street = address.trim();
+    if (street.isEmpty) return city.trim();
+    if (city.trim().isEmpty || addressIncludesCity) return street;
+    return '$street, ${city.trim()}';
+  }
 
   String get calendarLocationLabel => venueName.trim().isEmpty && address.trim().isNotEmpty
       ? address

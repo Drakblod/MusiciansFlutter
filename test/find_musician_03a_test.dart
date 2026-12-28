@@ -310,7 +310,7 @@ void main() {
       expect(find.text('Request Type'), findsOneWidget);
       expect(find.text('Address'), findsOneWidget);
       expect(find.text('Date & Time'), findsOneWidget);
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Request Description / Details'), findsOneWidget);
     });
 
     testWidgets('2. Standalone entry allows selecting Request Type', (WidgetTester tester) async {
@@ -353,7 +353,7 @@ void main() {
       await tester.pumpWidget(createWidgetUnderTest(eventId: null));
       await pumpUiTransitions(tester);
 
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Request Description / Details'), findsOneWidget);
       expect(find.text('Address'), findsOneWidget);
       expect(find.text('Date & Time'), findsOneWidget);
 

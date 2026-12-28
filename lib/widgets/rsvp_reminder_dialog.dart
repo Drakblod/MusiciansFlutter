@@ -9,6 +9,7 @@ import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/band_event_presentation.dart';
 import '../utils/date_parser.dart';
+import '../utils/description_labels.dart';
 import '../utils/rsvp_deadline_utils.dart';
 import 'animated_tap_detector.dart';
 
@@ -535,7 +536,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
               style: TextButton.styleFrom(foregroundColor: const Color(0xFF6A1B9A)),
               child: Text(_showDescription
                   ? 'Hide description'
-                  : 'Event Description / Details'),
+                  : eventDescriptionLabel),
             ),
             if (_showDescription)
               Text(

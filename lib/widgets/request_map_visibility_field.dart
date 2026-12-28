@@ -41,7 +41,7 @@ class MapPinLocationInfo extends StatelessWidget {
                     'Include the street number and city for an exact match. '
                     'If only the city is recognized, the pin shows an approximate location. '
                     'Use Set Map Pin to choose the exact spot.\n\n'
-                    'To share audio on a separate music pin, open Map View and choose Upload Map View Pin / Audio.',
+                    'When available, Upload Audio lets you attach music in Find Musician – Substitute or Event Calendar.',
                   )),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),

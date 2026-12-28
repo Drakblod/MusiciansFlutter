@@ -90,7 +90,9 @@ class _EventResultScheduleItem {
 }
 
 class _RsvpSummary extends StatelessWidget {
-  const _RsvpSummary({required this.items});
+  const _RsvpSummary({super.key, required this.items, required this.onSelect});
+
+  final void Function(String partId, String? group) onSelect;
 
   final List<_EventResultScheduleItem> items;
 
@@ -98,10 +100,10 @@ class _RsvpSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final dateFormat = DateFormat('d MMM');
     final columns = [
-      ('Yes', AppTheme.success, (_EventResultScheduleItem i) => i.yesMembers.length),
-      ('No', AppTheme.danger, (_EventResultScheduleItem i) => i.noMembers.length),
-      ('Uncertain', AppTheme.warning, (_EventResultScheduleItem i) => i.uncertainMembers.length),
-      ('No answer', AppTheme.textSecondary, (_EventResultScheduleItem i) => i.noAnswerMembers.length),
+      ('Yes', 'YES', AppTheme.success, (_EventResultScheduleItem i) => i.yesMembers.length),
+      ('No', 'NO', AppTheme.danger, (_EventResultScheduleItem i) => i.noMembers.length),
+      ('Uncertain', 'UNCERTAIN', AppTheme.warning, (_EventResultScheduleItem i) => i.uncertainMembers.length),
+      ('No answer', 'NO_ANSWER', AppTheme.textSecondary, (_EventResultScheduleItem i) => i.noAnswerMembers.length),
     ];
 
     String partLabel(_EventResultScheduleItem item) {
@@ -124,21 +126,44 @@ class _RsvpSummary extends StatelessWidget {
       );
     }
 
+    Widget link(_EventResultScheduleItem item, String text, {
+      String? group,
+      String? label,
+      Color color = Colors.white,
+    }) {
+      final id = item.scheduleItemId!;
+      return Semantics(
+        button: true,
+        label: 'Event ${partLabel(item)}${label == null ? '' : ', $label, $text'}',
+        excludeSemantics: true,
+        onTap: () => onSelect(id, group),
+        child: InkWell(
+          onTap: () => onSelect(id, group),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+            child: Center(child: cell(text, bold: true, color: color)),
+          ),
+        ),
+      );
+    }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: AppTheme.cardBackground,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFF2E2A4E)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: ExpansionTile(
+        initiallyExpanded: true,
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        title: Text('RSVP Summary', style: GoogleFonts.outfit(
+          color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16,
+        )),
         children: [
-          Text('RSVP Summary', style: GoogleFonts.outfit(
-            color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16,
-          )),
-          const SizedBox(height: 4),
           LayoutBuilder(builder: (context, constraints) {
             return SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -150,19 +175,20 @@ class _RsvpSummary extends StatelessWidget {
                   children: [
                     TableRow(children: [
                       cell('Event', first: true, bold: true),
-                      for (final (label, color, _) in columns)
+                      for (final (label, _, color, _) in columns)
                         cell(label, color: color, bold: true),
                     ]),
                     for (final item in items)
                       TableRow(children: [
-                        cell(partLabel(item), first: true),
-                        for (final (_, _, count) in columns) cell('${count(item)}'),
+                        link(item, partLabel(item)),
+                        for (final (label, group, color, count) in columns)
+                          link(item, '${count(item)}', group: group, label: label, color: color),
                       ]),
                     TableRow(
                       decoration: BoxDecoration(color: AppTheme.primaryAccent.withValues(alpha: 0.12)),
                       children: [
                         cell('Total', first: true, bold: true),
-                        for (final (_, _, count) in columns)
+                        for (final (_, _, _, count) in columns)
                           cell('${items.fold<int>(0, (sum, item) => sum + count(item))}', bold: true),
                       ],
                     ),
@@ -172,6 +198,8 @@ class _RsvpSummary extends StatelessWidget {
             );
           }),
           const SizedBox(height: 8),
+          Text('Tap a date to view that part or a count to see the people in that group.',
+              style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),
           Text('Each person is counted once per event part.',
               style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),
         ],
@@ -212,6 +240,23 @@ class _EventResultsPageState extends State<EventResultsPage> {
   String? _errorMessage;
 
   (Object?, String)? _activeGroupKey;
+  final _partAnchors = <String, GlobalKey>{};
+
+  void _selectSummaryEntry(String partId, String? group) {
+    setState(() {
+      _activeGroupKey = group == null ? null : (partId, group);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _partAnchors[partId]?.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -777,6 +822,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
     final hasSchedule = event.rehearsals.isNotEmpty;
     final responseIds = bandEventRsvpScheduleIds(event.rehearsals);
     final showOverviewMetadata = event.rehearsals.length <= 1;
+    _partAnchors.removeWhere((id, _) => !responseIds.contains(id));
     final content = <Widget>[
           // Linked Occurrences Switcher if multiple parts exist
           if (!widget.embedded && _linkedSubEvents.length > 1)
@@ -843,20 +889,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
               trailing: event.isLocked && showOverviewMetadata ? _buildFinalizedBadge() : null,
               legacyDescription: hasSchedule || event.description.trim().isEmpty
                   ? null
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 12),
-                        Text('Event Description / Details', style: GoogleFonts.inter(
-                          fontSize: 12, fontWeight: FontWeight.w600,
-                          color: AppTheme.primaryAccent,
-                        )),
-                        const SizedBox(height: 4),
-                        Text(event.description, style: GoogleFonts.inter(
-                          fontSize: 13, color: Colors.white70,
-                        )),
-                      ],
-                    ),
+                  : EventDescriptionTile(event.description),
             ),
 
           // Render Results for Schedule Items (Single Event or Multi-Schedule)
@@ -901,6 +934,9 @@ class _EventResultsPageState extends State<EventResultsPage> {
                 border: Border.all(color: const Color(0xFF2E2A4E), width: 1),
               ),
               child: Column(
+                key: responseKey is String
+                    ? _partAnchors.putIfAbsent(responseKey, GlobalKey.new)
+                    : null,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (!widget.embedded || scheduleItems.length > 1)
@@ -935,21 +971,10 @@ class _EventResultsPageState extends State<EventResultsPage> {
                   ],
                   if (hasSchedule && (widget.embedded || !event.isLocked) && item.description.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    ExpansionTile(
+                    EventDescriptionTile(
+                      item.description,
                       key: ValueKey((event.id, responseKey, 'description')),
                       initiallyExpanded: !widget.embedded,
-                      tilePadding: EdgeInsets.zero,
-                      dense: true,
-                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                      expandedAlignment: Alignment.centerLeft,
-                      title: Text('Event Description / Details', style: GoogleFonts.inter(
-                        fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white,
-                      )),
-                      children: [
-                        Text(item.description.trim(), style: GoogleFonts.inter(
-                          fontSize: 13, color: Colors.white70,
-                        )),
-                      ],
                     ),
                   ],
                   const SizedBox(height: 10),
@@ -1039,14 +1064,20 @@ class _EventResultsPageState extends State<EventResultsPage> {
           }),
           if (event.requireResponse && scheduleItems.length > 1)
             if (responseIds.length == scheduleItems.length)
-              _RsvpSummary(items: scheduleItems)
+              _RsvpSummary(
+                key: ValueKey(('summary', event.id)),
+                items: scheduleItems,
+                onSelect: _selectSummaryEntry,
+              )
             else
               const Text('RSVP summary unavailable. Some event parts lack a unique ID.'),
     ];
     if (widget.embedded) return Column(children: content);
-    return SafeArea(child: ListView(
+    // Keep all six possible parts mounted so even the first one can be
+    // reached from the summary after it has scrolled out of view.
+    return SafeArea(child: SingleChildScrollView(
       padding: const EdgeInsets.all(20),
-      children: content,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: content),
     ));
   }
 

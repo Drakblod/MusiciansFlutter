@@ -18,8 +18,68 @@ const SESSION_MS = 60 * 60 * 1000;
 const objectId = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 const denied = () => { throw new HttpsError('permission-denied', 'Media access denied.'); };
 
+// A track is never public by URL. Verify the current publication AND its
+// server-owned viewer feed on every read, including range and metadata reads.
+async function authorizeTrack(db, uid, id, record, target) {
+  if (!uid || !target?.targetId) denied();
+  const key = authority.key(target.targetId);
+  const event = target.source === 'public_calendar';
+  if (!event && target.source !== 'substitute') denied();
+  const get = async path => (await db.ref(path).get()).val();
+  const {isValidCoordinate, isEventPast} = require('./event_projection');
+  if (event) {
+    const row = await get('PublicEvents/' + key);
+    if (!row || row.mapTrackId !== id || row.createdBy !== record.ownerId || record.bandId ||
+        row.status !== 'published' || row.moderated || row.isMock ||
+        ['failed','unresolved'].includes(row.locationStatus) ||
+        !isValidCoordinate(row.latitude, row.longitude) || isEventPast(row)) denied();
+    if ((await get('publicMapEventFeed/event:public:' + key))?.mapTrackId !== id) denied();
+    return;
+  }
+  const row = await get('SubRequests/' + key);
+  if (!row || row.mapTrackId !== id || row.CreatorUserId !== record.ownerId ||
+      !record.bandId || row.BandId !== record.bandId || row.showOnMapView !== true ||
+      row.moderated || !['substitute', 'sub'].includes(authority.normalize(row.RequestType)) ||
+      !['published','active','open'].includes(authority.normalize(row.Status)) ||
+      row.IsSelected || row.AssignedUserId || row.NotificationMode === 'map_pin') denied();
+  const own = uid === row.CreatorUserId;
+  const privateFeed = row.SearchSource === 'favorites' || row.searchSource === 'favorites' ||
+      row.IsFavoritesOnly === true || row.isFavoritesOnly === true;
+  const feed = (own ? await get('creatorSubRequestFeed/' + uid + '/' + key) : null) ||
+      await get('userSubRequestFeed/' + uid + '/' + key) ||
+      (!privateFeed && await get('publicSubRequests/' + key));
+  if (!feed || feed.mapTrackId !== id || feed.showOnMapView !== true ||
+      !isValidCoordinate(feed.latitude, feed.longitude)) denied();
+  const day = String(feed.date || '').split('T')[0];
+  const end = feed.endTime || feed.startTime;
+  if (day && end) {
+    let cutoff = Date.parse(day + 'T' + end);
+    if (feed.startTime && end < feed.startTime) cutoff += 86400000;
+    if (Number.isFinite(cutoff) && cutoff <= Date.now()) denied();
+  }
+}
+
+async function validateSubTrack(db, uid, bandId, slot) {
+  if (slot.mapTrackId == null) return;
+  if (!objectId(slot.mapTrackId) || !bandId || slot.showOnMapView !== true ||
+      !['substitute','sub'].includes(authority.normalize(slot.RequestType || slot.requestType)) ||
+      (slot.NotificationMode || slot.notificationMode) === 'map_pin') denied();
+  const track = (await db.ref('storageMediaObjects/' + slot.mapTrackId).get()).val();
+  if (track?.kind !== 'mapTrack' || track.ownerId !== uid || track.bandId !== bandId ||
+      !['pending','ready'].includes(track.state)) denied();
+}
+
 async function authorize(db, uid, record, action) {
   if (!uid || !record || !mediaKinds.has(record.kind)) denied();
+  if (record.kind === 'mapTrack') {
+    if (record.ownerId !== uid || action === 'read') denied();
+    // Match publishSubRequestGroup's explicit standalone sentinels. An
+    // absent band is reserved for Event Calendar, never for a substitute.
+    if (record.bandId != null && !['freelance','standalone'].includes(record.bandId)) {
+      await authority.requireManager(db, record.bandId, uid);
+    }
+    return;
+  }
   if (publicKind(record.kind)) {
     if (uid !== record.ownerId) denied();
     return;
@@ -77,6 +137,14 @@ async function begin(db, uid, data) {
       !(data.kind === 'profileAudio' ? audioTypes : imageTypes).includes(data.contentType)) {
     throw new HttpsError('invalid-argument', 'This media format is not supported.');
   }
+  if (data.kind === 'mapTrack') {
+    if (!audioTypes.includes(data.contentType) || data.byteLength > 10 * 1024 * 1024 ||
+        typeof data.trackTitle !== 'string' || !data.trackTitle.trim() || data.trackTitle.length > 120 ||
+        typeof data.trackInfo !== 'string' || data.trackInfo.length > 500) {
+      throw new HttpsError('invalid-argument', 'Invalid map audio.');
+    }
+    filterText(data.trackTitle, data.trackInfo);
+  }
   filterText(data.fileName);
   if (typeof data.fileName !== 'string' || !data.fileName.trim() ||
       data.fileName.length > 255 || /[\x00-\x1f]/.test(data.fileName) ||
@@ -86,6 +154,7 @@ async function begin(db, uid, data) {
   }
   const id = crypto.randomBytes(16).toString('hex');
   const record = {kind:data.kind, ownerId:uid, bandId:data.bandId ?? null,
+    ...(data.kind === 'mapTrack' ? {trackTitle:data.trackTitle.trim(), trackInfo:data.trackInfo.trim()} : {}),
     fileName:data.fileName, contentType:data.contentType, byteLength:data.byteLength,
     expiresAt:Date.now() + SESSION_MS, state:'uploading'};
   await authorize(db, uid, record, 'write');
@@ -171,7 +240,8 @@ async function finish(db, bucket, uid, id) {
 function mediaReview(id, record) {
   return {type: 'media', status: 'pending', kind: record.kind, itemId: id,
     ownerId: record.ownerId, createdAt: Date.now(),
-    evidence: {fileName: record.fileName, contentType: record.contentType, byteLength: record.byteLength}};
+    evidence: {fileName: record.fileName, contentType: record.contentType, byteLength: record.byteLength,
+      ...(record.kind === 'mapTrack' ? {trackTitle:record.trackTitle, trackInfo:record.trackInfo} : {})}};
 }
 
 async function reviewMedia(db, row, approve) {
@@ -194,11 +264,15 @@ async function reviewMedia(db, row, approve) {
   await db.ref().update(updates);
 }
 
-async function readable(db, uid, id, moderator = false) {
+async function readable(db, uid, id, moderator = false, target = null) {
   if (!objectId(id)) denied();
   const record = (await db.ref(`storageMediaObjects/${id}`).get()).val();
   if (moderator && record?.state === 'pending') return record;
   if (!record || record.state !== 'ready') denied();
+  if (record.kind === 'mapTrack') {
+    await authorizeTrack(db, uid, id, record, target);
+    return record;
+  }
   if (publicKind(record.kind)) return record;
   if (!await publicMap(db, id, record)) await authorize(db, uid, record, 'read');
   return record;
@@ -217,12 +291,19 @@ function handler(admin) {
       const id = request.query.id;
       const action = request.query.action;
       response.set('Cache-Control', 'private, no-store');
+      // Deploy storageMedia last so older servers keep the optional picker off.
+      if (request.method === 'GET' && action === 'capabilities') {
+        if (!uid) denied();
+        response.json({mapTrack: true});
+        return;
+      }
       if (request.method === 'GET' || request.method === 'HEAD') {
         const isReview = request.query.review === 'true';
         if (isReview && identity?.ugcModerator !== true) denied();
-        const record = await readable(db, uid, id, isReview);
+        const record = await readable(db, uid, id, isReview, request.query);
         if (action === 'metadata') {
-          response.json({byteLength:record.byteLength, contentType:record.contentType});
+          response.json({byteLength:record.byteLength, contentType:record.contentType,
+            ...(record.kind === 'mapTrack' ? {trackTitle:record.trackTitle, trackInfo:record.trackInfo} : {})});
           return;
         }
         response.type(record.contentType);
@@ -306,4 +387,4 @@ function handler(admin) {
   };
 }
 
-module.exports = {CHUNK_BYTES, authorize, publicMap, bindMap, begin, part, finish, readable, handler, reviewMedia};
+module.exports = {CHUNK_BYTES, validateSubTrack, authorize, publicMap, bindMap, begin, part, finish, readable, handler, reviewMedia};

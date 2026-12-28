@@ -1050,7 +1050,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       // Description and Pay Details in details sheet
-      expect(find.text('Description / Details'), findsOneWidget);
+      expect(find.text('Request Description / Details'), findsOneWidget);
       expect(find.text('Black tie corporate gala event. Full chart reading required.'), findsOneWidget);
       expect(find.text('Includes dinner and travel reimbursement'), findsOneWidget);
     });

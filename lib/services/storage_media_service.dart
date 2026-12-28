@@ -52,9 +52,12 @@ class StorageMediaService {
   }
 
   Future<String> upload({required String kind, required Uint8List bytes,
-      required String fileName, required String contentType, String? bandId}) async {
+      required String fileName, required String contentType, String? bandId,
+      String? trackTitle, String? trackInfo}) async {
     final started = jsonDecode((await _request('POST', {'action':'begin'}, json:{
       'kind':kind, 'bandId':bandId, 'fileName':fileName,
+      if (trackTitle != null) 'trackTitle':trackTitle,
+      if (trackInfo != null) 'trackInfo':trackInfo,
       'contentType':contentType, 'byteLength':bytes.length,
     })).body) as Map<String, dynamic>;
     final id = started['id'] as String;
@@ -73,8 +76,24 @@ class StorageMediaService {
       json:{'category':category,'bandId':bandId});
   }
 
-  Future<Uint8List> download(String id, {bool moderationReview = false}) async {
-    final query = {'id': id, if (moderationReview) 'review': 'true'};
+  Future<bool> supportsMapTracks() async {
+    final result = await _request('GET', {'action': 'capabilities'})
+        .timeout(const Duration(seconds: 6));
+    final features = jsonDecode(result.body);
+    return features is Map && features['mapTrack'] == true;
+  }
+
+  Future<Map<String, dynamic>> trackMetadata(String id, String source, String targetId) async {
+    final response = await _request('GET', {
+      'action': 'metadata', 'id': id, 'source': source, 'targetId': targetId,
+    });
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  Future<Uint8List> download(String id, {bool moderationReview = false,
+      String? source, String? targetId}) async {
+    final query = {'id': id, if (moderationReview) 'review': 'true',
+      if (source != null) 'source': source, if (targetId != null) 'targetId': targetId};
     final metadata = jsonDecode((await _request('GET', {...query, 'action':'metadata'})).body) as Map<String,dynamic>;
     final length = metadata['byteLength'] as int;
     final output = BytesBuilder(copy: false);

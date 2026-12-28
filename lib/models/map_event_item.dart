@@ -5,6 +5,7 @@ import 'sub_request.dart';
 /// Source of truth: publicMapEventFeed/{mapItemId} and userMapEventFeed/{userId}/{mapItemId}.
 class MapEventItem {
   final String mapItemId;
+  final String? mapTrackId;
   final String eventId;
   final String? schedulePartId;
   final String source; // 'public_calendar' or 'private_band'
@@ -33,6 +34,7 @@ class MapEventItem {
 
   const MapEventItem({
     required this.mapItemId,
+    this.mapTrackId,
     required this.eventId,
     this.schedulePartId,
     required this.source,
@@ -82,6 +84,7 @@ class MapEventItem {
 
     return MapEventItem(
       mapItemId: id,
+      mapTrackId: json['mapTrackId'] as String?,
       eventId: json['eventId']?.toString() ?? '',
       schedulePartId: json['schedulePartId']?.toString(),
       source: json['source']?.toString() ?? 'private_band',
@@ -113,6 +116,7 @@ class MapEventItem {
   Map<String, dynamic> toJson() {
     return {
       'mapItemId': mapItemId,
+      if (source == 'public_calendar' && mapTrackId != null) 'mapTrackId': mapTrackId,
       'eventId': eventId,
       if (schedulePartId != null) 'schedulePartId': schedulePartId,
       'source': source,
@@ -179,6 +183,7 @@ class MapEventItem {
       extraFields: {
         if (venue.isNotEmpty) 'venue': venue,
         'mapItemId': mapItemId,
+        if (source == 'public_calendar' && mapTrackId != null) 'mapTrackId': mapTrackId,
         'eventId': eventId,
         'schedulePartId': schedulePartId,
         'eventSource': source,

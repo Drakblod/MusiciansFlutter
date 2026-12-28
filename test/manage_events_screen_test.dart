@@ -269,7 +269,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.more_vert).first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Edit Event'), findsNothing);
+      expect(find.text('Edit Event(s)'), findsNothing);
       expect(find.text('Delete Event'), findsOneWidget);
 
       // Non-finalized event needing RSVP should NOT be visible

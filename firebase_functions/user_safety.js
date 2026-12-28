@@ -13,7 +13,7 @@ const objectionable = /\b(?:kike|nigger|faggot)\b/iu;
 const removed = 'Content removed by moderation.';
 const reasons = new Set(['harassment', 'offensive', 'spam', 'fraud', 'privacy', 'other']);
 const rsvpNoteKinds = new Set(['event_rsvp_note', 'schedule_rsvp_note', 'guest_rsvp_note']);
-const mediaKinds = new Set(['profilePicture', 'profileAudio', 'listingImage', 'eventImage', 'band', 'map']);
+const mediaKinds = new Set(['profilePicture', 'profileAudio', 'listingImage', 'eventImage', 'band', 'map', 'mapTrack']);
 const at = async (db, path) => (await db.ref(path).get()).val();
 const unavailable = () => new HttpsError('not-found', 'This content is unavailable.');
 const denied = () => new HttpsError('permission-denied', 'This action is unavailable.');

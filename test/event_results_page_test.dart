@@ -25,6 +25,7 @@ BandEvent createTestBandEvent({
   int? createdAt,
   int? updatedAt,
   bool requireResponse = true,
+  bool isLocked = false,
   Map<String, EventResponse> responses = const {},
   List<EventRehearsal> rehearsals = const [],
   Map<String, Map<String, EventResponse>> scheduleResponses = const {},
@@ -48,6 +49,7 @@ BandEvent createTestBandEvent({
     createdAt: createdAt ?? now,
     updatedAt: updatedAt ?? now,
     requireResponse: requireResponse,
+    isLocked: isLocked,
     responses: responses,
     rehearsals: rehearsals,
     scheduleResponses: scheduleResponses,
@@ -248,13 +250,98 @@ void main() {
         expect(tester.getTopLeft(find.text('RSVP Summary')).dy,
             greaterThan(tester.getBottomLeft(find.text('NO (2)')).dy));
         final rows = tester.widget<Table>(find.byType(Table)).children;
-        expect(rows.map((row) => row.children.map((c) => ((c as Padding).child as Text).data)), [
+        String? cellText(Widget cell) => tester.widget<Text>(find.descendant(
+          of: find.byWidget(cell), matching: find.byType(Text),
+        )).data;
+        expect(rows.map((row) => row.children.map(cellText)), [
           ['Event', 'Yes', 'No', 'Uncertain', 'No answer'],
           ['1 · 8 Jan', '1', '1', '0', '1'],
           ['2 · 9 Jan', '0', '2', '1', '0'],
           ['Total', '1', '3', '1', '1'],
         ]);
+        Future<void> tap(Finder target) async {
+          await tester.ensureVisible(target);
+          await tester.pump();
+          await tester.tap(target);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+        }
+
+        await tap(find.text('RSVP Summary'));
+        expect(find.byType(Table), findsNothing);
+        await tap(find.text('RSVP Summary'));
+        expect(find.byType(Table), findsOneWidget);
+        Finder summaryCell(int row, int column) => find.byWidget(
+          tester.widget<Table>(find.byType(Table)).children[row].children[column],
+        );
+        await tap(summaryCell(2, 2));
+        expect(find.text('NO Respondents (2)'), findsOneWidget);
+        await tap(summaryCell(1, 1));
+        expect(find.text('NO Respondents (2)'), findsNothing);
+        expect(find.text('YES Respondents (1)'), findsOneWidget);
+        await tap(find.text('2 · 9 Jan'));
+        expect(find.text('YES Respondents (1)'), findsNothing);
+        expect(tester.takeException(), isNull);
         expect(service.writeCount, 0);
+      });
+
+      testWidgets('RSVP Summary opens the right finalized part on the same date at 320 px (embedded: $embedded)', (tester) async {
+        tester.view.physicalSize = const Size(320, 540);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final event = createTestBandEvent(
+          id: 'festival',
+          title: 'Festival',
+          isLocked: true,
+          rehearsals: [
+            for (var i = 5; i >= 0; i--)
+              EventRehearsal(
+                id: 'set-$i',
+                date: '2030-01-08',
+                startTime: '${10 + i}:00',
+                endTime: '${10 + i}:45',
+                description: 'Soundcheck $i',
+              ),
+          ],
+          scheduleResponses: {
+            'set-0': {'one': EventResponse(status: 'Yes', timestamp: DateTime.utc(2029))},
+            'set-1': {'two': EventResponse(status: 'Yes', timestamp: DateTime.utc(2029))},
+          },
+        );
+        final service = MockResultsFirebaseService()
+          ..mockEvent = event
+          ..mockMembers = [BandMember(userId: 'one'), BandMember(userId: 'two')];
+        final results = EventResultsPage(bandId: 'band', eventId: 'festival', embedded: embedded);
+        await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+          create: (_) => MockResultsAppState(service),
+          child: MaterialApp(
+            home: embedded ? Scaffold(body: ListView(children: [results])) : results,
+          ),
+        ));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        final table = tester.widget<Table>(find.byType(Table));
+        final firstYes = find.byWidget(table.children[1].children[1]);
+        await tester.ensureVisible(firstYes);
+        await tester.pump();
+        await tester.tap(firstYes);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        final card = embedded
+            ? find.byKey(const ValueKey<(String, Object?)>(('result', 'set-0')))
+            : find.byKey(const ValueKey('set-0'));
+        expect(find.descendant(of: card, matching: find.text('YES Respondents (1)')).hitTestable(), findsOneWidget);
+        expect(find.text('User one'), findsOneWidget);
+        expect(find.text('User two'), findsNothing);
+        final title = find.descendant(of: card, matching: find.text('Event Description / Details'));
+        await tester.tap(title);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Soundcheck 0'), embedded ? findsOneWidget : findsNothing);
+        expect(find.text('Soundcheck 1'), embedded ? findsNothing : findsOneWidget);
+        expect(service.writeCount, 0);
+        expect(tester.takeException(), isNull);
       });
     }
 
@@ -1037,7 +1124,7 @@ void main() {
         expect(find.text('NO ANSWER (1)'), findsOneWidget);
 
         // 8. Strictly read-only: No write controls
-        expect(find.text('Edit Event'), findsNothing);
+        expect(find.text('Edit Event(s)'), findsNothing);
         expect(find.text('Finalize Event'), findsNothing);
         expect(find.text('Lock RSVP'), findsNothing);
         expect(find.text('Find Substitute'), findsNothing);

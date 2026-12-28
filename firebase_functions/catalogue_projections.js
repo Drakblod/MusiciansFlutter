@@ -18,13 +18,13 @@ function list(value) {
 }
 // Only exact legacy Swedish aliases are recognized. New locations require the
 // confirmed structured contract; no address extraction or global city guesses.
-const cities = ['Stockholm','Göteborg','Malmö','Uppsala','Linköping','Örebro','Västerås','Helsingborg','Jönköping','Norrköping','Lund','Umeå','Gävle','Borås','Halmstad','Karlstad','Sundsvall','Ljusdal'];
-const legacyCities = new Map(cities.map(c=>[c.toLowerCase(),c]));
-legacyCities.set('gothenburg','Göteborg');
+// Opt in explicitly so adding a map city cannot expose a previously hidden legacy profile location.
+const { byName } = require('./swedish_cities');
 function city(value) {
   const s=text(value,100);if(!s)return undefined;
   const parts=s.split(',').map(x=>x.trim());
-  const known=legacyCities.get(parts[0].toLowerCase());
+  const match=byName.get(parts[0].toLowerCase());
+  const known=match?.legacyProfile === true && match.name;
   return known && parts.length <= 2 && (parts.length===1 || ['sweden','sverige'].includes(parts[1].toLowerCase())) ? `${known}, Sweden` : undefined;
 }
 const locationPart=value=>typeof value==='string' && value.trim().length>0 && value.trim().length<=100 &&

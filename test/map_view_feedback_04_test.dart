@@ -22,6 +22,7 @@ import 'package:musicians_flutter/utils/map_event_activity_helper.dart';
 import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 import 'package:musicians_flutter/data/mock_live_rehearsals.dart';
 import 'package:musicians_flutter/theme/app_theme.dart';
+import 'support/existing_map_pin.dart';
 
 class MockFirebaseServiceFeedback04 extends FirebaseService {
   SubRequest? lastUpdatedPin;
@@ -330,10 +331,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      // Open Upload Modal
-      final uploadBtn = find.text('Upload Map View Pin / Audio');
-      expect(uploadBtn, findsOneWidget);
-      await tester.tap(uploadBtn);
+      // Edit an existing pin
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -389,9 +388,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      final uploadBtn = find.text('Upload Map View Pin / Audio');
-      expect(uploadBtn, findsOneWidget);
-      await tester.tap(uploadBtn);
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 

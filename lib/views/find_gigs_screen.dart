@@ -13,6 +13,7 @@ import '../widgets/gradient_scaffold.dart';
 import '../widgets/compact_recipient_details.dart';
 import '../widgets/show_sub_request_on_map_button.dart';
 import '../config/feature_toggles.dart';
+import '../utils/description_labels.dart';
 import '../utils/event_address_map.dart';
 import '../utils/sub_request_card_helper.dart';
 import 'sub_request_response_details_screen.dart';
@@ -1150,7 +1151,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                       // 7. Description / Details (clean omission if missing)
                       if (!compact && presentation.description != null && presentation.description!.trim().isNotEmpty) ...[
                         Text(
-                          showSavedEventDetails ? 'Request Description / Details' : 'Description / Details',
+                          requestDescriptionLabel,
                           style: GoogleFonts.outfit(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,

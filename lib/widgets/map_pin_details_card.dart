@@ -1,3 +1,4 @@
+import 'map_track.dart';
 import 'user_safety_actions.dart';
 import 'request_management_gate.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/description_labels.dart';
 import '../utils/map_pin_details_helper.dart';
 import '../utils/map_view_unified_feed_helper.dart';
 import '../utils/map_event_activity_helper.dart';
@@ -706,6 +708,12 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
         .firstOrNull;
     final slot = selected ?? (openEligibleSlots.length == 1 ? openEligibleSlots.single : widget.gig);
     final details = resolveMapPinDetails(slot, groupedGigs: widget.groupedGigs);
+    final calendar = slot.extraFields['eventSource'] == 'public_calendar';
+    final trackId = slot.extraFields['mapTrackId'];
+    final trackTarget = calendar ? slot.eventId : slot.subRequestId ?? slot.id;
+    final canPlayTrack = calendar || (slot.showOnMapView == true &&
+        !slot.isNewMember && !isEventProjection &&
+        const {'substitute', 'sub'}.contains(slot.requestType?.toLowerCase()));
     final eventName = slot.eventTitle?.trim() ?? '';
     final eventType = slot.resolvedEventType?.trim() ?? '';
     final showRequest = isStaffingCard && (slot.isNewMember ||
@@ -949,30 +957,14 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
               ),
             ],
 
-            // 3. Date & Time (visible label: "Date & Time", cleanly omitted if not available)
             if (details.dateTimeDisplay != null) ...[
               const SizedBox(height: 8),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 2,
-                children: [
-                  Text(
-                    'Date & Time',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white60,
-                    ),
-                  ),
-                  Text(
-                    details.dateTimeDisplay!,
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      color: Colors.white70,
-                    ),
-                  ),
-                ],
+              Text(
+                details.dateTimeDisplay!,
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: Colors.white70,
+                ),
               ),
             ],
 
@@ -1010,14 +1002,13 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                 Text(term, style: GoogleFonts.inter(fontSize: 13, color: Colors.white)),
             ],
 
-            // 4. Description / Details (visible label: "Description / Details", appears only once, cleanly omitted if empty)
             if (details.description != null) ...[
               const SizedBox(height: 8),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Description / Details',
+                    showRequest ? requestDescriptionLabel : eventDescriptionLabel,
                     style: GoogleFonts.inter(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -1092,7 +1083,15 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
             ],
 
             // 6. Audio player / control (rendered ONLY when usable audio is present)
-            if (details.hasUsableAudio) ...[
+            if (canPlayTrack && trackId is String && trackTarget != null)
+              MapTrackPlayer(
+                key: ValueKey((calendar, trackId, trackTarget, currentUserId)),
+                id: trackId,
+                source: calendar ? 'public_calendar' : 'substitute',
+                targetId: trackTarget,
+                autoPlay: details.id.isNotEmpty && widget.focusedTargetId == details.id,
+              )
+            else if (details.hasUsableAudio) ...[
               const SizedBox(height: 10),
               AudioSnippetPlayer(
                 audioUrl: details.audioSnippetUrl!,

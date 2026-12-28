@@ -580,7 +580,7 @@ void main() {
       );
       await pumpUiTransitions(tester);
 
-      expect(find.text('Description / Details'), findsWidgets);
+      expect(find.text('Request Description / Details'), findsWidgets);
       expect(find.textContaining('Describe what the substitute will do...'), findsNothing);
     });
 

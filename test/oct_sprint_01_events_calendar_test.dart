@@ -628,7 +628,7 @@ void main() {
 
       // Details page opens
       expect(find.byType(PublicEventDetailsScreen), findsOneWidget);
-      expect(find.text('ABOUT THIS EVENT'), findsOneWidget);
+      expect(find.text('Event Description / Details'), findsOneWidget);
 
       // No edit button on details page for non-creator
       expect(find.text('Edit Event'), findsNothing);

@@ -1,3 +1,4 @@
+import '../utils/description_labels.dart';
 import '../widgets/user_safety_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -13,7 +14,6 @@ import '../theme/app_theme.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
-import '../widgets/open_event_address_button.dart';
 
 import 'create_public_event_screen.dart';
 
@@ -227,6 +227,8 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
         activeEvent.createdBy!.isNotEmpty &&
         currentUserId == activeEvent.createdBy;
     final canManage = isCreator;
+    final locationHeading = activeEvent.addressIncludesCity
+        ? activeEvent.venueName.trim() : activeEvent.venueAndCity;
     final canOpenMap = FeatureToggles.enableMapView &&
         !activeEvent.isMock &&
         activeEvent.id.trim().isNotEmpty &&
@@ -537,16 +539,17 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (activeEvent.venueAndCity.isNotEmpty) Text(
-                                    activeEvent.venueAndCity,
+                                  if (locationHeading.isNotEmpty) Text(
+                                    locationHeading,
                                     style: GoogleFonts.outfit(
                                       fontSize: 15,
                                       fontWeight: FontWeight.bold,
                                       color: Colors.white,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
+                                  if (locationHeading.isNotEmpty && activeEvent.address.isNotEmpty)
+                                    const SizedBox(height: 2),
+                                  if (activeEvent.address.isNotEmpty) Text(
                                     activeEvent.address,
                                     style: GoogleFonts.inter(
                                       fontSize: 13,
@@ -561,7 +564,6 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
                                         context, '/gig-map', arguments: activeEvent,
                                       ),
                                     ),
-                                  OpenEventAddressButton(address: activeEvent.address, city: activeEvent.city),
                                 ],
                               ),
                             ),
@@ -657,7 +659,7 @@ class _PublicEventDetailsScreenState extends State<PublicEventDetailsScreen> {
 
                   // About Section
                   Text(
-                    'ABOUT THIS EVENT',
+                    eventDescriptionLabel,
                     style: GoogleFonts.outfit(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,

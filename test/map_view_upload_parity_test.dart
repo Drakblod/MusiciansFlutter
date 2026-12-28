@@ -14,9 +14,32 @@ import 'package:musicians_flutter/utils/map_pin_details_helper.dart';
 import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 import 'package:musicians_flutter/widgets/audio_snippet_player.dart';
 
+import 'package:musicians_flutter/models/map_event_item.dart';
+import 'package:musicians_flutter/widgets/map_track.dart';
+import 'package:musicians_flutter/services/storage_media_service.dart';
+import 'support/existing_map_pin.dart';
+
+class _TrackService extends StorageMediaService {
+  bool approved = false;
+  final reads = <(String, String?, String?)>[];
+
+  @override
+  Future<Map<String, dynamic>> trackMetadata(String id, String source, String targetId) async {
+    if (!approved) throw StateError('Not approved');
+    return {'trackTitle': 'Snö', 'trackInfo': 'Live in Solna', 'contentType': 'audio/wav'};
+  }
+
+  @override
+  Future<Uint8List> download(String id, {bool moderationReview = false,
+      String? source, String? targetId}) async {
+    reads.add((id, source, targetId));
+    throw StateError('Access changed');
+  }
+}
+
 class MockFirebaseServiceForUploadParityTest extends FirebaseService {
   int saveSubRequestCallCount = 0;
-  int saveMapPinCallCount = 0;
+  int updateMapPinCallCount = 0;
   int publishedSubRequestsWriteCount = 0;
   SubRequest? lastSavedRequest;
   SubRequest? lastSavedMapPin;
@@ -25,13 +48,13 @@ class MockFirebaseServiceForUploadParityTest extends FirebaseService {
   int uploadAudioCallCount = 0;
 
   @override
-  Future<SubRequest> saveMapPinAsync(SubRequest pin) async {
-    saveMapPinCallCount++;
+  Future<SubRequest> updateMapPinAsync(SubRequest pin) async {
+    updateMapPinCallCount++;
     lastSavedMapPin = pin;
     if (shouldFailSave) {
       throw Exception('Network database write failure');
     }
-    const key = 'real_pin_key_888';
+    final key = pin.canonicalTargetId!;
     return pin.copyWith(
       id: key,
       subRequestId: key,
@@ -188,6 +211,66 @@ void main() {
   });
 
   group('MAP-VIEW-FEEDBACK-03: Pin Details Parity Widget Tests', () {
+    testWidgets('Only a calendar pin or a visible Substitute slot requests a track',
+        (tester) async {
+      final appState = MockAppStateForUploadParityTest();
+      const id = '00000000000000000000000000000001';
+      SubRequest event(String source) => MapEventItem.fromJson({
+        'mapItemId': 'event:public:gig',
+        'source': source, 'eventId': 'gig', 'title': 'Solna', 'mapTrackId': id,
+      }).toSubRequest();
+      SubRequest request(String type, bool visible) => SubRequest.fromJson({
+        'RequestType': type, 'SubRequestId': 'slot', 'mapTrackId': id,
+        'showOnMapView': visible, 'BandName': 'Ensemble', 'Status': 'published',
+      }, 'slot');
+      Future<void> showCard(SubRequest gig) async {
+        await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+          value: appState,
+          child: MaterialApp(home: Scaffold(body: MapPinDetailsCard(
+            key: ValueKey(gig), gig: gig, appState: appState, onClose: () {},
+          ))),
+        ));
+        await tester.pump();
+      }
+
+      await showCard(event('public_calendar'));
+      final calendar = tester.widget<MapTrackPlayer>(find.byType(MapTrackPlayer));
+      expect((calendar.source, calendar.targetId, calendar.id), ('public_calendar', 'gig', id));
+      await showCard(request('Substitute', true));
+      final slot = tester.widget<MapTrackPlayer>(find.byType(MapTrackPlayer));
+      expect((slot.source, slot.targetId, slot.id), ('substitute', 'slot', id));
+      for (final other in [event('private_band'), request('Substitute', false),
+          request('New Member', true), request('Other', true)]) {
+        await showCard(other);
+        expect(find.byType(MapTrackPlayer), findsNothing);
+      }
+    });
+
+    testWidgets('Unapproved audio stays hidden, playback rechecks the exact slot',
+        (tester) async {
+      final media = _TrackService();
+      Future<void> open() async {
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: MapTrackPlayer(
+          key: UniqueKey(), id: 'myTrack', targetId: 'mySlot', source: 'substitute',
+          autoPlay: false, service: media,
+        ))));
+        await tester.pump();
+      }
+      await open();
+      expect(find.text('Snö'), findsNothing);
+      expect(find.text('Play Audio'), findsNothing);
+      media.approved = true;
+      await open();
+      expect(find.text('Snö'), findsOneWidget);
+      expect(find.text('Live in Solna'), findsOneWidget);
+      expect(media.reads, isEmpty);
+      await tester.tap(find.text('Play Audio'));
+      await tester.pump();
+      expect(media.reads, [('myTrack', 'substitute', 'mySlot')]);
+      expect(find.text('Retry Audio'), findsOneWidget);
+      expect(find.byType(AudioSnippetPlayer), findsNothing);
+    });
+
     testWidgets('5. Pin details renders approved 6 items in exact hierarchy and omits empty sections',
         (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
@@ -236,12 +319,12 @@ void main() {
       // 2. Type badge/value
       expect(find.text('Concert'), findsOneWidget);
 
-      // 3. Date & Time with label "Date & Time"
-      expect(find.text('Date & Time'), findsOneWidget);
+      // 3. Keep the date and time range without a separate heading.
+      expect(find.text('Date & Time'), findsNothing);
       expect(find.textContaining('Nov 20, 2026 · 20:00 – 23:00'), findsOneWidget);
 
-      // 4. Description / Details with label "Description / Details"
-      expect(find.text('Description / Details'), findsOneWidget);
+      // 4. A concert uses the event heading, even when stored as a SubRequest.
+      expect(find.text('Event Description / Details'), findsOneWidget);
       expect(find.text('Special acoustic reunion concert.'), findsOneWidget);
 
       // 5. Audio Track info with label "Audio Track Info (title + info)"
@@ -301,7 +384,7 @@ void main() {
 
       // Date & Time, Description, Audio Track info, and Audio Player must be cleanly omitted
       expect(find.text('Date & Time'), findsNothing);
-      expect(find.text('Description / Details'), findsNothing);
+      expect(find.text('Event Description / Details'), findsNothing);
       expect(find.text('Audio Track info (title + info)'), findsNothing);
       expect(find.byType(AudioSnippetPlayer), findsNothing);
     });
@@ -358,7 +441,7 @@ void main() {
   });
 
   group('MAP-VIEW-FEEDBACK-03: Upload Reliability Tests', () {
-    testWidgets('8. Publishing without audio writes to DB once and selects newly published pin',
+    testWidgets('8. Editing without audio writes once and selects the updated pin',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -384,10 +467,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      // Open Upload sheet
-      final uploadBtn = find.text('Upload Map View Pin / Audio');
-      expect(uploadBtn, findsOneWidget);
-      await tester.tap(uploadBtn);
+      // Open Edit Map Pin sheet
+      openExistingMapPin(tester, withAudio: false);
       await tester.pump(); await tester.pump(const Duration(milliseconds: 500));
 
       // Enter Band Name
@@ -405,15 +486,15 @@ void main() {
       }
       await tester.pump(); await tester.pump(const Duration(milliseconds: 500));
 
-      // Tap Publish
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
-      expect(publishBtn, findsOneWidget);
-      await tester.tap(publishBtn);
+      // Tap Save Changes
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
+      expect(saveBtn, findsOneWidget);
+      await tester.tap(saveBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Verify DB write occurred once via saveMapPinAsync with correct canonical mapping
-      expect(appState.mockService.saveMapPinCallCount, 1);
+      // Verify DB write occurred once via updateMapPinAsync with correct canonical mapping
+      expect(appState.mockService.updateMapPinCallCount, 1);
       expect(appState.mockService.saveSubRequestCallCount, 0);
       expect(appState.mockService.publishedSubRequestsWriteCount, 0);
       expect(appState.mockService.uploadAudioCallCount, 0);
@@ -423,7 +504,7 @@ void main() {
       expect(appState.mockService.lastSavedMapPin?.extraFields['NotificationMode'], 'map_pin');
       expect(appState.mockService.lastSavedMapPin?.isMapOnlyPin, true);
 
-      // Verify newly published pin is selected and sheet closed
+      // Verify updated pin is selected and sheet closed
       expect(find.descendant(of: find.byType(MapPinDetailsCard), matching: find.text('Stockholm Brass')), findsOneWidget);
       expect(find.descendant(of: find.byType(MapPinDetailsCard), matching: find.text('Demos / Recordings')), findsOneWidget);
     });
@@ -455,10 +536,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      // Open Upload sheet
-      final uploadBtn = find.text('Upload Map View Pin / Audio');
-      expect(uploadBtn, findsOneWidget);
-      await tester.tap(uploadBtn);
+      // Open Edit Map Pin sheet
+      openExistingMapPin(tester);
       await tester.pump(); await tester.pump(const Duration(milliseconds: 500));
 
       // Enter Band Name & Description
@@ -466,25 +545,25 @@ void main() {
       await tester.enterText(textFields.at(0), 'Failure Test Band');
       await tester.enterText(textFields.at(2), 'Valuable description text that must not be lost.');
 
-      // Tap Publish
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
-      await tester.tap(publishBtn);
+      // Tap Save Changes
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
+      await tester.tap(saveBtn);
       await tester.pump(); await tester.pump(const Duration(milliseconds: 500));
 
       // DB write was attempted
-      expect(appState.mockService.saveMapPinCallCount, 1);
+      expect(appState.mockService.updateMapPinCallCount, 1);
       expect(appState.mockService.publishedSubRequestsWriteCount, 0);
 
       // Sheet must still be open with entered values preserved
-      expect(find.text('Upload Map View Pin / Audio'), findsWidgets);
+      expect(find.text('Edit Map Pin'), findsOneWidget);
       expect(find.text('Failure Test Band'), findsOneWidget);
       expect(find.text('Valuable description text that must not be lost.'), findsOneWidget);
 
       // Error SnackBar displayed
-      expect(find.textContaining('Failed to publish pin'), findsOneWidget);
+      expect(find.textContaining('Failed to update pin'), findsOneWidget);
     });
 
-    testWidgets('10. Failed audio upload halts publication and preserves form without DB write',
+    testWidgets('10. Editing an existing track does not upload the file again',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -510,25 +589,25 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       final textFields = find.byType(TextField);
       await tester.enterText(textFields.at(0), 'Audio Fail Band');
 
-      // Tap Publish
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
-      await tester.tap(publishBtn);
+      // Tap Save Changes
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
+      await tester.tap(saveBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Audio upload was not triggered because no file picked, but DB write was called
-      expect(appState.mockService.saveMapPinCallCount, 1);
+      expect(appState.mockService.uploadAudioCallCount, 0);
+      expect(appState.mockService.updateMapPinCallCount, 1);
       expect(appState.mockService.publishedSubRequestsWriteCount, 0);
     });
 
-    testWidgets('11. Rapid double-tapping Publish prevents duplicate database writes',
+    testWidgets('11. Rapid double-tapping Save Changes prevents duplicate database writes',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -553,22 +632,22 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       final textFields = find.byType(TextField);
       await tester.enterText(textFields.at(0), 'Debounce Band');
 
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
       // Rapid double tap
-      await tester.tap(publishBtn);
-      await tester.tap(publishBtn);
+      await tester.tap(saveBtn);
+      await tester.tap(saveBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
       // Should only trigger 1 DB write
-      expect(appState.mockService.saveMapPinCallCount, 1);
+      expect(appState.mockService.updateMapPinCallCount, 1);
       expect(appState.mockService.publishedSubRequestsWriteCount, 0);
     });
 
@@ -597,7 +676,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -606,15 +685,15 @@ void main() {
       // TextField 3 is Location (Street, City, Country)
       await tester.enterText(textFields.at(3), 'Nowhere Street 999, Nonexistent Town');
 
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
-      await tester.tap(publishBtn);
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
+      await tester.tap(saveBtn);
       await tester.pump(); await tester.pump(const Duration(milliseconds: 500));
 
       // Zero DB writes performed
       expect(appState.mockService.saveSubRequestCallCount, 0);
 
       // Sheet must still be open with entered values preserved
-      expect(find.text('Upload Map View Pin / Audio'), findsWidgets);
+      expect(find.text('Edit Map Pin'), findsOneWidget);
       expect(find.text('Unresolved Address Band'), findsOneWidget);
       expect(find.text('Nowhere Street 999, Nonexistent Town'), findsOneWidget);
 
@@ -765,7 +844,7 @@ void main() {
       expect(find.text('Jam Band Demo'), findsNothing);
     });
 
-    testWidgets('16. Sub & Member Search pins use saveSubRequestAsync and write to PublishedSubRequests',
+    testWidgets('16. Editing an existing promotion never writes to PublishedSubRequests',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -790,7 +869,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -798,17 +877,17 @@ void main() {
       final staffingChip = find.widgetWithText(ChoiceChip, 'Sub & Member Search');
       expect(staffingChip, findsNothing);
 
-      // Manual uploads are strictly Music Promotion pins
+      // Existing promotions keep their original category
       final textFields = find.byType(TextField);
       await tester.enterText(textFields.at(0), 'Music Promotion Band');
 
-      final publishBtn = find.widgetWithText(ElevatedButton, 'Publish Map View Pin / Audio');
-      await tester.tap(publishBtn);
+      final saveBtn = find.widgetWithText(ElevatedButton, 'Save Changes');
+      await tester.tap(saveBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Uses saveMapPinAsync, never writes staffing PublishedSubRequests
-      expect(appState.mockService.saveMapPinCallCount, 1);
+      // Uses updateMapPinAsync, never writes staffing PublishedSubRequests
+      expect(appState.mockService.updateMapPinCallCount, 1);
       expect(appState.mockService.publishedSubRequestsWriteCount, 0);
     });
 
@@ -837,7 +916,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      await tester.tap(find.text('Upload Map View Pin / Audio'));
+      openExistingMapPin(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 

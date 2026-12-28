@@ -946,7 +946,7 @@ void main() {
       expect(find.textContaining('Date & Time'), findsOneWidget);
       expect(find.textContaining('Location / Venue'), findsOneWidget);
       expect(find.textContaining('Gothenburg Concert Hall'), findsOneWidget);
-      expect(find.textContaining('Description / Details'), findsOneWidget);
+      expect(find.textContaining('Request Description / Details'), findsOneWidget);
       expect(find.textContaining('Full orchestral program.'), findsOneWidget);
       expect(find.textContaining('Additional Terms'), findsOneWidget);
       expect(find.textContaining('Arrive in concert black 60 min early.'), findsOneWidget);

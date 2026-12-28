@@ -326,6 +326,8 @@ function buildEventProjections(source, eventData, eventId, bandId = null, bandNa
       ...(typeof venue === 'string' && venue.trim() ? {venue: venue.trim()} : {}),
       location: displayLocation,
       city: displayCity,
+      ...(source === 'public_calendar' && typeof eventData.mapTrackId === 'string' &&
+          /^[a-f0-9]{32}$/.test(eventData.mapTrackId) ? {mapTrackId:eventData.mapTrackId} : {}),
       latitude: Number(lat),
       longitude: Number(lng),
       locationPrecision: eventData.locationPrecision || eventData.LocationPrecision || 'exact',

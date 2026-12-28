@@ -128,7 +128,14 @@ class LocationPickerFieldState extends State<LocationPickerField> {
   void confirmLocationForTesting(CanonicalLocation location) => _confirmLocation(location);
 
   void _useKnownCityCentroid(CanonicalLocation cityLoc) {
-    widget.controller.text = cityLoc.locationLabel;
+    if (widget.effectiveCityOnly && !widget.showMapConfirmation) {
+      // Recruitment confirms a Swedish city. Keep the country in the form only.
+      final parts = widget.controller.text.split(',');
+      final country = parts.length == 2 ? parts.last.trim() : 'Sweden';
+      widget.controller.text = '${cityLoc.locationLabel}, $country';
+    } else {
+      widget.controller.text = cityLoc.locationLabel;
+    }
     _confirmLocation(cityLoc);
   }
 

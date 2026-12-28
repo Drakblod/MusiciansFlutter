@@ -14,6 +14,7 @@ import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/animated_tap_detector.dart';
 import 'chat_detail_screen.dart';
+import '../utils/description_labels.dart';
 import '../utils/sub_request_card_helper.dart';
 import '../utils/active_manage_requests.dart';
 import '../utils/event_address_map.dart';
@@ -648,7 +649,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
           if (presentation.description != null) ...[
             const SizedBox(height: 10),
             Text(
-              'Description / Details',
+              request.isMapOnlyPin ? eventDescriptionLabel : requestDescriptionLabel,
               style: GoogleFonts.outfit(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
