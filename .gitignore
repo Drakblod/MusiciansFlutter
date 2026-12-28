@@ -1,4 +1,5 @@
 # Miscellaneous
+gha-creds-*.json
 *.class
 *.log
 *service-account*.json

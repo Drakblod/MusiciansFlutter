@@ -8,14 +8,28 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: "pages"
-  cancel-in-progress: true
+  # Never interrupt an in-flight Firebase release between its stages.
+  cancel-in-progress: false
 
 jobs:
+  firebase:
+    needs: build
+    if: >-
+      github.event_name == 'push' &&
+      (startsWith(github.event.head_commit.message, '[firebase-deploy] ') ||
+       startsWith(github.event.head_commit.message, '[firebase-check] ') ||
+       startsWith(github.event.head_commit.message, '[firebase-test] '))
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/firebase.yml
+    with:
+      mode: ${{ startsWith(github.event.head_commit.message, '[firebase-deploy] ') && 'deploy' || startsWith(github.event.head_commit.message, '[firebase-test] ') && 'test' || 'check' }}
+      confirm_sha: ${{ github.sha }}
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -24,6 +38,9 @@ jobs:
 
       - name: Check that Flutter and Firebase use the same cities
         run: node tool/generate_swedish_cities.js --check
+
+      - name: Check the Firebase release plan without credentials
+        run: python3 -B tool/test_firebase_release.py
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -53,7 +70,14 @@ jobs:
           path: build/web
 
   deploy:
-    needs: build
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    needs: [build, firebase]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.firebase.result == 'skipped' || needs.firebase.result == 'success')
     runs-on: ubuntu-latest
     environment:
       name: github-pages

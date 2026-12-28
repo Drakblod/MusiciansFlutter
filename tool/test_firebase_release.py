@@ -1,0 +1,106 @@
+import os
+import unittest
+from unittest.mock import patch
+import firebase_release as release
+import setup_firebase_identity as identity
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.sha = 'a' * 40
+        self.dbs = [dict(name=release.INSTANCE, location='europe-west1', type='DEFAULT_DATABASE', state='ACTIVE')]
+        self.functions = []
+        for name in release.FUNCTIONS + release.LAST:
+            v1 = name == 'onPublicEventWritten'
+            self.functions.append(dict(id=name, project='musiciansapp-35f70', region='europe-west1',
+                                       runtime='nodejs22', platform='gcfv1' if v1 else 'gcfv2',
+                                       serviceAccount=release.APPENGINE if v1 else release.COMPUTE))
+
+    def test_explicit_deployment(self):
+        self.assertEqual(release.commands('check', self.sha, self.sha), [])
+        for mode, value in [('apply', self.sha), ('deploy', ''), ('deploy', 'b' * 40)]:
+            with self.assertRaises(SystemExit):
+                release.commands(mode, self.sha, value)
+        stages = release.commands('deploy', self.sha, self.sha)
+        self.assertEqual(stages[1:], ['database', 'functions:storageMedia'])
+        self.assertEqual(stages[0].split(','), ['functions:' + name for name in release.FUNCTIONS])
+
+    def test_wrong_targets_fail_closed(self):
+        release.check_targets(self.functions, self.dbs)
+        for rows, dbs in [(self.functions, []), (self.functions[1:], self.dbs),
+                          (self.functions * 2, self.dbs)]:
+            with self.assertRaises(SystemExit):
+                release.check_targets(rows, dbs)
+        for key in ['serviceAccount', 'platform', 'region', 'runtime', 'project']:
+            with self.subTest(key=key), self.assertRaises(SystemExit):
+                release.check_targets([{**self.functions[0], key: 'other'}, *self.functions[1:]], self.dbs)
+
+    @patch('builtins.print')
+    def test_check_never_deploys_and_failure_stops_release(self, _output):
+        env = dict(GITHUB_ACTIONS='true', GITHUB_REF='refs/heads/main',
+                   GITHUB_REPOSITORY_ID='1255502374', GITHUB_ACTOR_ID='150568911',
+                   GOOGLE_APPLICATION_CREDENTIALS='fixture', GITHUB_SHA=self.sha,
+                   RELEASE_MODE='check', CONFIRM_SHA=self.sha)
+        with patch.dict(os.environ, env, clear=True), patch.object(release, 'current_main') as tip, \
+                patch.object(release, 'inventory', side_effect=[self.functions, self.dbs] * 2), \
+                patch.object(release.subprocess, 'run') as run:
+            release.main()
+            run.assert_not_called()
+            os.environ['RELEASE_MODE'] = 'deploy'
+            tip.side_effect = [None, None, SystemExit('main moved')]
+            with self.assertRaises(SystemExit):
+                release.main()
+            run.assert_called_once()
+            self.assertNotIn('--force', run.call_args.args[0])
+
+    def test_identity_matches_workflows(self):
+        workflow = (release.ROOT / '.github/workflows/firebase.yml').read_text()
+        self.assertIn(identity.EMAIL, workflow)
+        self.assertIn(f'projects/{identity.NUMBER}/locations/global/workloadIdentityPools/'
+                      f'{identity.POOL}/providers/{identity.PROVIDER}', workflow)
+        self.assertIn(identity.WORKFLOW, identity.CONDITION)
+        self.assertIn(identity.PARENT, identity.CONDITION)
+        self.assertIn("assertion.actor_id == '150568911'", identity.CONDITION)
+        self.assertIn("assertion.ref == 'refs/heads/main'", identity.CONDITION)
+        self.assertNotIn('secretmanager.versions.access', identity.PERMISSIONS)
+
+    def test_setup_refuses_unrelated_project_or_pool(self):
+        with patch.object(identity, 'gcloud', return_value={'projectNumber': 'wrong'}) as call:
+            with self.assertRaises(SystemExit):
+                identity.setup()
+            call.assert_called_once_with('projects', 'describe', release.PROJECT)
+        with patch.object(identity, 'gcloud', side_effect=[
+                {'projectNumber':identity.NUMBER}, {}, {}, {}, {}, {'description':'other'}
+        ]) as call, patch('builtins.print'):
+            with self.assertRaises(SystemExit):
+                identity.setup()
+            self.assertNotIn('add-iam-policy-binding', str(call.call_args_list))
+
+    def test_setup_only_grants_federation_after_checking_provider(self):
+        provider = dict(attributeCondition=identity.CONDITION,
+                        attributeMapping={'google.subject': 'assertion.repository_id'},
+                        oidc={'issuerUri': identity.ISSUER}, state='ACTIVE')
+        def fake(*args, **kwargs):
+            if args[:2] == ('projects', 'describe'):
+                return {'projectNumber': identity.NUMBER}
+            if 'list' in args:
+                return []
+            if 'providers' in args and 'describe' in args and not kwargs.get('optional'):
+                return provider
+            return None if kwargs.get('optional') else {}
+        with patch.object(identity, 'gcloud', side_effect=fake) as call, \
+                patch('time.sleep'), patch('builtins.print'):
+            identity.setup()
+            self.assertIn('--member=' + identity.SUBJECT, call.call_args.args)
+            self.assertIn('--role=roles/iam.workloadIdentityUser', call.call_args.args)
+            self.assertNotIn('roles/owner', str(call.call_args_list))
+            self.assertNotIn('roles/editor', str(call.call_args_list))
+            call.reset_mock()
+            provider['attributeCondition'] = 'true'
+            with self.assertRaises(SystemExit):
+                identity.setup()
+            self.assertNotIn('add-iam-policy-binding', str(call.call_args_list))
+
+
+if __name__ == '__main__':
+    unittest.main()

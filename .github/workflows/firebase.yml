@@ -1,0 +1,111 @@
+name: Firebase
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Check access or deploy the reviewed plan on main
+        options: [check, test, deploy]
+        default: check
+        required: true
+      confirm_sha:
+        type: string
+        description: Full current main commit SHA (required only for deploy)
+        required: false
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      confirm_sha:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: musicians-firebase-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Confirm repository, actor and operation
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm_sha }}
+          TRIGGER: ${{ github.triggering_actor }}
+        run: |
+          set -eu
+          test "$GITHUB_REPOSITORY_ID" = 1255502374
+          test "$GITHUB_ACTOR_ID" = 150568911
+          test "$TRIGGER" = Drakblod
+          test "$GITHUB_REF" = refs/heads/main
+          case "$MODE" in
+            test|check) ;;
+            deploy) test "$CONFIRM" = "$GITHUB_SHA" ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -B tool/test_firebase_release.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: node tool/generate_swedish_cities.js --check
+      - if: inputs.mode == 'deploy' || inputs.mode == 'test'
+        name: Run unit tests and isolated Firebase emulators without cloud credentials
+        run: |
+          set -eu
+          npm ci --prefix firebase_functions --ignore-scripts --no-audit --no-fund
+          npm ci --prefix tool/firebase_cli --ignore-scripts --no-audit --no-fund
+          export PATH="$PWD/tool/firebase_cli/node_modules/.bin:$PATH"
+          (cd firebase_functions && node_modules/.bin/mocha test/{catalogue_projections,event_map_feed_integration,event_projection,map_address}.test.js)
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          firebase setup:emulators:database
+          firebase setup:emulators:storage
+          python3 -B firebase_functions/scripts/run_isolated_emulators.py \
+            --test-file test/emulator_storage_media.test.js \
+            --test-file test/emulator_event_map_feed.test.js \
+            --test-file test/emulator_map_pin_security.test.js
+
+  release:
+    if: inputs.mode == 'check' || inputs.mode == 'deploy'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: |
+          npm ci --prefix tool/firebase_cli --ignore-scripts --no-audit --no-fund
+          echo "$PWD/tool/firebase_cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - if: inputs.mode == 'deploy'
+        run: npm ci --prefix firebase_functions --ignore-scripts --no-audit --no-fund
+      - name: Authenticate with a short-lived Google identity
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: musiciansapp-35f70
+          workload_identity_provider: projects/674065132924/locations/global/workloadIdentityPools/musicians-github/providers/musicians-main
+          service_account: musicians-release@musiciansapp-35f70.iam.gserviceaccount.com
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Check live targets and run the selected operation
+        env:
+          RELEASE_MODE: ${{ inputs.mode }}
+          CONFIRM_SHA: ${{ inputs.confirm_sha }}
+        run: python3 -B tool/firebase_release.py
