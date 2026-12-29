@@ -186,6 +186,36 @@ void main() {
     await Firebase.initializeApp();
   });
 
+  testWidgets('preallocated IDs keep each timeline in the callable with or without a room',
+      (tester) async {
+    const channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.cloud_functions_platform_interface.CloudFunctionsHostApi.call',
+      StandardMessageCodec(),
+    );
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <Map>[];
+    messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
+      final request = (message as List).single as Map;
+      expect(request['functionName'], 'mutateBandEvent');
+      calls.add(request['parameters'] as Map);
+      return [{'success': true, 'eventId': 'reserved'}];
+    });
+    addTearDown(() => messenger.setMockDecodedMessageHandler<Object?>(channel, null));
+    final service = FirebaseService();
+    for (final timeline in [BandEvent.stagedRsvpTimeline, ...BandEvent.shortTimelines.values]) {
+      final event = BandEvent.fromJson({
+        'title': 'Test', 'requireResponse': true, 'rsvpTimeline': timeline,
+        'startDateTime': '2030-01-02T18:00:00',
+      }, 'reserved');
+      for (final room in [true, false]) {
+        await service.saveBandEventAsync('band_1', event, createEventChat: room);
+        expect(calls.last['eventId'], 'reserved');
+        expect(calls.last['event']['rsvpTimeline'], timeline);
+        expect(calls.last['createEventChat'] == true, room);
+      }
+    }
+  });
+
   testWidgets('Band event payment reaches the callable on create, edit and removal',
       (tester) async {
     const channel = BasicMessageChannel<Object?>(
@@ -1207,7 +1237,10 @@ void main() {
         await pumpUiTransitions(tester);
         await tester.tap(find.text(label).last);
         await pumpUiTransitions(tester);
-        expect(find.text('RSVP closes $label after publication.'), findsOneWidget);
+        expect(find.textContaining('RSVP closes $label after publication.'), findsOneWidget);
+        if (minutes < 60) {
+          expect(find.textContaining('Reminders after ${minutes ~/ 2} and ${minutes * 3 ~/ 4} minutes.'), findsOneWidget);
+        }
         expect(find.textContaining('72 hours · Final reminder'), findsNothing);
         final publish = find.text('Publish Event');
         await tester.ensureVisible(publish);
@@ -1217,6 +1250,7 @@ void main() {
         final saved = appState.mockFirebase.savedBandEvents.single;
         expect(saved.rsvpDeadline, saved.createdAt! + Duration(minutes: minutes).inMilliseconds);
         expect(saved.reminderIntervalHours, minutes % 60 == 0 ? minutes ~/ 60 : null);
+        expect(saved.rsvpTimeline, BandEvent.shortTimelines[minutes]);
       });
     }
 

@@ -6,7 +6,7 @@ class RsvpDeadlineUtils {
   ///
   /// Precedence rules:
   /// 1. If [event.requireResponse] is false, returns null.
-  /// 2. The staged timeline closes 84 hours after original publication.
+  /// 2. Explicit timelines close 20 min, 40 min or 84 h after publication.
   /// 3. If [event.reminderIntervalHours] == 0, returns null (no automatic deadline).
   /// 4. If [event.createdAt] > 0 and [event.reminderIntervalHours] > 0, calculates:
   ///    `createdAt + (reminderIntervalHours * 3600 * 1000)`.
@@ -18,9 +18,8 @@ class RsvpDeadlineUtils {
     if (!event.requireResponse) return null;
 
     final createdAt = event.createdAt;
-    if (event.rsvpTimeline == BandEvent.stagedRsvpTimeline &&
-        createdAt > 0) {
-      return createdAt + const Duration(hours: 84).inMilliseconds;
+    if (event.hasRsvpTimeline && createdAt > 0) {
+      return createdAt + Duration(minutes: event.shortRsvpMinutes ?? 84 * 60).inMilliseconds;
     }
 
     final interval = event.reminderIntervalHours;
@@ -40,15 +39,25 @@ class RsvpDeadlineUtils {
     return null;
   }
 
+  static ({Duration first, Duration last})? reminderOffsets(BandEvent event) {
+    if (!event.hasRsvpTimeline || !event.requireResponse || event.createdAt <= 0) {
+      return null;
+    }
+    final minutes = event.shortRsvpMinutes;
+    return minutes == null
+        ? (first: const Duration(hours: 48), last: const Duration(hours: 72))
+        : (first: Duration(minutes: minutes ~/ 2), last: Duration(minutes: minutes * 3 ~/ 4));
+  }
+
   static ({String title, String body})? stagedReminderCopy(
     BandEvent event, {required int nowMs}
   ) {
-    if (!event.requireResponse || event.rsvpTimeline != BandEvent.stagedRsvpTimeline ||
-        event.createdAt <= 0 || hasRsvpDeadlinePassed(event, nowMs: nowMs)) {
+    final offsets = reminderOffsets(event);
+    if (offsets == null || hasRsvpDeadlinePassed(event, nowMs: nowMs)) {
       return null;
     }
     final elapsed = Duration(milliseconds: nowMs - event.createdAt);
-    if (elapsed >= const Duration(hours: 72)) {
+    if (elapsed >= offsets.last) {
       return (
         title: 'EVENT REQUEST - FINAL REMINDER',
         body: 'Please be aware that if you do not respond to your event request '
@@ -56,7 +65,7 @@ class RsvpDeadlineUtils {
             'the right to look for a substitute.',
       );
     }
-    if (elapsed >= const Duration(hours: 48)) {
+    if (elapsed >= offsets.first) {
       return (title: 'EVENT REQUEST REMINDER', body: 'Please respond before the final reminder.');
     }
     return (title: 'EVENT REQUEST', body: 'Please respond before the first reminder.');

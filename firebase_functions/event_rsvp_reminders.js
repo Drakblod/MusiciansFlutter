@@ -1,7 +1,7 @@
 'use strict';
 
 const { effectiveRsvpDeadlineMs, isBeforeRsvpDeadline, rsvpInteger,
-  rsvpTimelineStage, stagedRsvpTimeline } = require('./rsvp_deadline');
+  rsvpTimelineStage, timelineFor, isShortTimeline } = require('./rsvp_deadline');
 const { eventIsOpen, scheduleObligations, eligible, owesRsvp } = require('./event_readiness');
 
 const { verifiedAssignments, requestsFor } = require('./event_read_models');
@@ -16,7 +16,7 @@ function stageFor(event, now) {
   // An open-ended RSVP can still accept replies, but must not trigger catch-up sends.
   const deadline = effectiveRsvpDeadlineMs(event);
   if (deadline == null || !isBeforeRsvpDeadline(deadline, now)) return null;
-  if (event.rsvpTimeline === stagedRsvpTimeline) return rsvpTimelineStage(event, now);
+  if (timelineFor(event)) return rsvpTimelineStage(event, now);
   if (event.startDateTime && Date.parse(event.startDateTime) <= now) return null;
 
   const createdAt = rsvpInteger(event.createdAt);
@@ -26,39 +26,70 @@ function stageFor(event, now) {
   return hours && !event[`sentReminder${hours}h`] ? `${hours}h` : null;
 }
 
+async function sendStage(bandRef, bandId, eventId, event, members, stage, publish, clock) {
+  const plan = timelineFor(event);
+  const eventRef = bandRef.child(`Events/${eventId}`);
+  const membersRef = bandRef.child('Members_band');
+  const schedule = scheduleObligations(event);
+  const recipients = audience(event, members)
+    .filter(uid => owesRsvp(event, members, uid, schedule));
+  const canPublish = async uid => {
+    const [current, member] = await Promise.all([eventRef.get(), membersRef.child(uid).get()]);
+    const live = current.val();
+    return stageFor(live, clock()) === stage && live.createdAt === event.createdAt &&
+      live.rsvpTimeline === event.rsvpTimeline && owesRsvp(live, { [uid]: member.val() }, uid);
+  };
+  // Even if dispatch is delayed after the first eligibility read, the
+  // earlier stage must never claim a delivery during the final window.
+  const deadlineMs = plan && stage === plan.firstStage
+    ? rsvpInteger(event.createdAt) + plan.final
+    : effectiveRsvpDeadlineMs(event);
+  const results = await Promise.all(recipients.map(uid => publish(uid, 'event_reminder',
+    [bandId, eventId, stage],
+    { bandId, eventId, ...(plan ? { reminderStage: stage } : {}) },
+    { deadlineMs, canPublish: () => canPublish(uid) })));
+  if (!plan && results.some(Boolean)) {
+    await eventRef.child(`sentReminder${stage}`).set(true);
+  }
+}
+
 async function sendReminders(db, publish, clock = Date.now) {
   const bands = (await db.ref('Bands').get()).val() || {};
   for (const [bandId, band] of Object.entries(bands)) {
     const bandRef = db.ref(`Bands/${bandId}`);
     for (const [eventId, event] of Object.entries(band?.Events || {})) {
+      if (isShortTimeline(event)) continue;
       const stage = stageFor(event, clock());
-      if (!stage) continue;
-      const isStaged = event.rsvpTimeline === stagedRsvpTimeline;
-      const eventRef = bandRef.child(`Events/${eventId}`);
-      const membersRef = bandRef.child('Members_band');
-      const schedule = scheduleObligations(event);
-      const recipients = audience(event, band.Members_band)
-        .filter(uid => owesRsvp(event, band.Members_band, uid, schedule));
-      const canPublish = async uid => {
-        const [current, member] = await Promise.all([eventRef.get(), membersRef.child(uid).get()]);
-        const live = current.val();
-        return stageFor(live, clock()) === stage && live.createdAt === event.createdAt &&
-          live.rsvpTimeline === event.rsvpTimeline && owesRsvp(live, { [uid]: member.val() }, uid);
-      };
-      // Even if dispatch is delayed after the first eligibility read, the
-      // earlier stage must never claim a delivery during the final window.
-      const deadlineMs = isStaged && stage === '48h'
-        ? rsvpInteger(event.createdAt) + 72 * 3_600_000
-        : effectiveRsvpDeadlineMs(event);
-      const results = await Promise.all(recipients.map(uid => publish(uid, 'event_reminder',
-        [bandId, eventId, stage],
-        { bandId, eventId, ...(isStaged ? { reminderStage: stage } : {}) },
-        { deadlineMs, canPublish: () => canPublish(uid) })));
-      if (!isStaged && results.some(Boolean)) {
-        await eventRef.child(`sentReminder${stage}`).set(true);
-      }
+      if (stage) await sendStage(bandRef, bandId, eventId, event, band.Members_band, stage, publish, clock);
     }
   }
+}
+
+async function sendShortReminders(db, publish, clock = Date.now) {
+  const queue = db.ref('shortRsvpJobs');
+  const due = await queue.orderByKey().endAt(`${clock()}_~`).limitToFirst(250).get();
+  const jobs = Object.entries(due.val() || {});
+  // Keep failed jobs for retry. A delayed first job cannot take the final job's slot.
+  const failures = [];
+  for (let i = 0; i < jobs.length; i += 10) {
+    const batch = await Promise.allSettled(jobs.slice(i, i + 10).map(async ([id, job]) => {
+      const { bandId, eventId, createdAt } = job;
+      const band = db.ref(`Bands/${bandId}`);
+      const event = (await band.child(`Events/${eventId}`).get()).val();
+      if (isShortTimeline(event) && event.createdAt === createdAt) {
+        const plan = timelineFor(event);
+        const stage = stageFor(event, clock());
+        const expected = job.due === createdAt + plan.first ? plan.firstStage : plan.finalStage;
+        if (stage === expected) {
+          const members = (await band.child('Members_band').get()).val();
+          await sendStage(band, bandId, eventId, event, members, stage, publish, clock);
+        }
+      }
+      await queue.child(id).remove();
+    }));
+    failures.push(...batch.filter(result => result.status === 'rejected'));
+  }
+  if (failures.length) throw new Error(`${failures.length} short RSVP jobs failed`);
 }
 
 function attending(event, members, uid) {
@@ -111,4 +142,4 @@ async function notifyFinalized(db, bandId, eventId, before, after, publish) {
     { canPublish: async () => !!await finalizationTarget(db, uid, route) })));
 }
 
-module.exports = { audience, eligible, owesRsvp, sendReminders, notifyFinalized, finalizationTarget };
+module.exports = { audience, eligible, owesRsvp, sendReminders, sendShortReminders, notifyFinalized, finalizationTarget };

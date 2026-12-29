@@ -6,7 +6,7 @@ const { validMember } = require('./band_membership_index');
 const { authorizeRequest, normalize } = require('./membership_authority');
 const { canFinalizeReadyEvent, substituteReadiness } = require('./event_readiness');
 const { finalizationTarget, owesRsvp } = require('./event_rsvp_reminders');
-const { effectiveRsvpDeadlineMs, stagedRsvpTimeline } = require('./rsvp_deadline');
+const { effectiveRsvpDeadlineMs, timelineFor } = require('./rsvp_deadline');
 const {
   safeKey, feedPath, routesPath, signalPath, isAccountRevoked, withNotificationWriter,
 } = require('./notification_delivery');
@@ -188,25 +188,26 @@ async function resolveRoute(db, uid, route, options, { preview = false, slotId }
       type === 'event_reminder' ? 'Event RSVP Reminder' : 'Event RSVP Milestone';
     let eventNotice;
     const stage = type === 'event_invite' ? 'invite' : type === 'event_reminder' ? route.reminderStage : null;
-    const staged = event.rsvpTimeline === stagedRsvpTimeline && event.requireResponse &&
-      ['invite', '48h', '72h'].includes(stage);
+    const plan = timelineFor(event);
+    const staged = plan && event.requireResponse &&
+      ['invite', plan.firstStage, plan.finalStage].includes(stage);
     if (staged) {
       title = stage === 'invite' ? 'EVENT REQUEST' :
-        stage === '48h' ? 'EVENT REQUEST REMINDER' : 'EVENT REQUEST - FINAL REMINDER';
+        stage === plan.firstStage ? 'EVENT REQUEST REMINDER' : 'EVENT REQUEST - FINAL REMINDER';
       if (!event.isLocked && owesRsvp(event, { [uid]: member }, uid)) {
         const remaining = effectiveRsvpDeadlineMs(event) - Date.now();
-        const hour = 3_600_000;
+        const elapsed = plan.close - remaining;
         // Historical rows must not ask for a reply in a window that has passed.
-        const current = remaining > 36 * hour ? 'invite' : remaining > 12 * hour ? '48h' : '72h';
+        const current = elapsed < plan.first ? 'invite' : elapsed < plan.final ? plan.firstStage : plan.finalStage;
         if (remaining <= 0) eventNotice = 'Response deadline passed.';
         else if (stage === current) {
           const closes = `RSVP closes in ${durationLabel(remaining)}.`;
-          if (stage === '72h') {
+          if (stage === plan.finalStage) {
             eventNotice = 'Please be aware that if you do not respond to your event request before RSVP closes, ' +
               'your Bandleader (or other Event Creator) reserves the right to look for a substitute. ' + closes;
           } else {
             const next = stage === 'invite' ? 'First reminder' : 'Final reminder';
-            const until = remaining - (stage === 'invite' ? 36 : 12) * hour;
+            const until = (stage === 'invite' ? plan.first : plan.final) - elapsed;
             eventNotice = `Please respond before the ${next.toLowerCase()}. ${next} in ${durationLabel(until)}. ${closes}`;
           }
         }

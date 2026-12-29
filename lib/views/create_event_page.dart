@@ -176,7 +176,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
         );
       }
       final existingInterval = existing.reminderIntervalHours;
-      if (existingInterval != null && existingInterval >= 0) {
+      if (existing.shortRsvpMinutes != null) {
+        _responseWindowMinutes = existing.shortRsvpMinutes!;
+      } else if (existingInterval != null && existingInterval >= 0) {
         _responseWindowMinutes = existingInterval * 60;
         _isCustomReminderHours = existingInterval > 0 &&
             !_responsePresets.containsKey(_responseWindowMinutes);
@@ -1471,6 +1473,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
       // The server may have completed the write even if the reply was lost.
       final publishedAt = original == null ? (_newEventPublishStartedAt ??= now) : now;
       final stagedTimeline = _usesStagedRsvp;
+      final timeline = stagedTimeline
+          ? BandEvent.stagedRsvpTimeline
+          : original == null && _requireResponse
+              ? BandEvent.shortTimelines[responseMinutes]
+              : original?.rsvpTimeline;
       final originalPublishedAt = original?.createdAt ?? 0;
       final responseWindowStart = originalPublishedAt > 0 ? originalPublishedAt : publishedAt;
       final int? rsvpDeadline = switch (responseMinutes) {
@@ -1572,7 +1579,10 @@ class _CreateEventPageState extends State<CreateEventPage> {
             : start.toIso8601String(),
         endDateTime: firstScheduled == null && original != null
             ? original.endDateTime
-            : end.toIso8601String(),
+            // Short windows can run on the event day. Give the worker an
+            // unambiguous end instant rather than a legacy wall-clock value.
+            : (BandEvent.shortTimelines.containsValue(timeline) ? end.toUtc() : end)
+                .toIso8601String(),
         additionalNotes: _notesController.text.trim(),
         payment: payment,
         createdBy: appState.currentUserId ?? '',
@@ -1581,7 +1591,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         requireResponse: _requireResponse,
         rsvpDeadline: rsvpDeadline,
         reminderIntervalHours: reminderIntervalHours,
-        rsvpTimeline: stagedTimeline ? BandEvent.stagedRsvpTimeline : null,
+        rsvpTimeline: timeline,
         responses: widget.existingEvent?.responses ??
             (widget.existingGroupEvents != null && widget.existingGroupEvents!.isNotEmpty
                 ? widget.existingGroupEvents!.first.responses
@@ -1707,6 +1717,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
       return 'RSVP closes on $formatted.';
     }
     if (minutes == 0) return 'No automatic RSVP deadline.';
+    if ((_originalEvent == null || _originalEvent?.shortRsvpMinutes != null) &&
+        BandEvent.shortTimelines.containsKey(minutes)) {
+      return 'Reminders after ${minutes ~/ 2} and ${minutes * 3 ~/ 4} minutes. '
+          'RSVP closes $minutes minutes after publication.';
+    }
     final hours = minutes ~/ 60;
     final duration = minutes % 60 == 0
         ? (hours == 1 ? '1 hour' : '$hours hours')
@@ -1721,6 +1736,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
         title: const Text('RSVP Reminder Manual'),
         scrollable: true,
         content: const Text(
+          '20 minutes: reminders after 10 and 15 minutes. RSVP closes after 20 minutes.\n'
+          '40 minutes: reminders after 20 and 30 minutes. RSVP closes after 40 minutes.\n\n'
           'For new events using the 48 hours preset, reminders go only to people who still need to respond.\n\n'
           'After the First Deadline has passed, a First Automatic Reminder is sent. '
           'The response deadline for this reminder is 50% shorter than the original deadline.\n\n'
@@ -2092,7 +2109,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                                 ),
                               const DropdownMenuItem(value: 0, child: Text('No automatic reminder', overflow: TextOverflow.ellipsis)),
                             ],
-                            onChanged: _originalEvent?.rsvpTimeline == BandEvent.stagedRsvpTimeline
+                            onChanged: _originalEvent?.hasRsvpTimeline == true
                                 ? null
                                 : (val) {
                               if (val != null) {

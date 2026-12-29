@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 
 import '../models/sub_request.dart';
 import '../services/firebase_service.dart';
@@ -31,6 +32,9 @@ class NotificationRouter {
   StreamSubscription<String?>? _foregroundIdentity;
   OverlayEntry? _foregroundBanner;
   Timer? _foregroundTimeout;
+  (String, String)? _pendingForeground;
+  (String, String)? _resolving;
+  int _previewGeneration = 0;
 
   String? _nativeId(Map<String, dynamic> payload) {
     final id = payload['notificationId'];
@@ -51,6 +55,11 @@ class NotificationRouter {
   void resumeNativeOpen() {
     final uid = service.currentUserId;
     if (uid == null || navigator() == null || isReady?.call() == false) return;
+    final pending = _pendingForeground;
+    _pendingForeground = null;
+    if (pending != null && pending.$1 == uid) {
+      unawaited(_preview(uid, pending.$2));
+    }
     final id = _pendingNativeId;
     final owner = _pendingOwner;
     final unavailable = _pendingUnavailable;
@@ -73,20 +82,53 @@ class NotificationRouter {
   Future<void> receiveForeground(Map<String, dynamic> payload) async {
     final uid = service.currentUserId;
     final id = _nativeId(payload);
-    if (uid == null || id == null || isReady?.call() == false ||
-        !_remember(_foregroundSeen, (uid, id))) {
+    if (uid == null || id == null) return;
+    if (isReady?.call() == false || navigator()?.overlay == null) {
+      // Only the latest opaque ID is needed while the profile loads.
+      _pendingForeground = (uid, id);
       return;
     }
+    await _preview(uid, id);
+  }
+
+  Future<void> _preview(String uid, String id) async {
+    final key = (uid, id);
+    if (_resolving == key || _foregroundSeen.contains(key)) return;
+    final generation = ++_previewGeneration;
+    _resolving = key;
+    bool current() => generation == _previewGeneration &&
+        service.currentUserId == uid && isReady?.call() != false;
     try {
-      final result = await service.resolveNotificationAsync(id, preview: true);
-      final nav = navigator();
-      if (nav == null || uid != service.currentUserId) return;
-      final title = result['title'];
-      final body = result['body'];
-      if (title is! String || title.isEmpty) return;
-      final overlay = nav.overlay;
-      if (overlay == null || !overlay.mounted) return;
-      clearForeground();
+      // Never use native payload text. Resolve under the active account and
+      // retry only temporary failures. Denied or deleted content stays hidden.
+      String title = 'New activity in Musicians';
+      String? body;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        if (!current()) return;
+        try {
+          final result = await service.resolveNotificationAsync(id, preview: true)
+              .timeout(const Duration(seconds: 3));
+          final resolved = result['title'];
+          if (resolved is! String || resolved.isEmpty) return;
+          title = resolved;
+          if (result['body'] is String) body = result['body'] as String;
+          break;
+        } catch (error) {
+          if (!current() || isPrivateDataAccessDenied(error)) return;
+          final transient = error is TimeoutException ||
+              (error is FirebaseException && const {
+                'unavailable', 'deadline-exceeded', 'network-request-failed', 'internal',
+              }.contains(error.code));
+          if (!transient) return;
+          if (attempt == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+        }
+      }
+      final overlay = navigator()?.overlay;
+      if (!current() || overlay == null || !overlay.mounted) return;
+      _removeBanner();
+      final message = body == null || body.isEmpty ? title : '$title\n$body';
       final banner = OverlayEntry(builder: (context) => SafeArea(
         child: Align(
           alignment: Alignment.bottomCenter,
@@ -99,7 +141,7 @@ class NotificationRouter {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),
                 child: ListTile(
-                  title: Text(body is String && body.isNotEmpty ? '$title\n$body' : title),
+                  title: Text(message, maxLines: 3, overflow: TextOverflow.ellipsis),
                   trailing: TextButton(onPressed: () {
                     clearForeground();
                     if (service.currentUserId == uid) unawaited(open(id));
@@ -111,17 +153,25 @@ class NotificationRouter {
         ),
       ));
       overlay.insert(banner);
+      _remember(_foregroundSeen, key);
       _foregroundBanner = banner;
-      _foregroundTimeout = Timer(const Duration(seconds: 4), clearForeground);
+      _foregroundTimeout = Timer(const Duration(seconds: 4), _removeBanner);
       _foregroundIdentity = service.catalogueIdentityChanges.listen((next) {
         if (next != uid) clearForeground();
       }, onError: (Object _) => clearForeground());
-    } catch (_) {
-      // Foreground previews are optional and require current authorization.
+    } finally {
+      if (_previewGeneration == generation) _resolving = null;
     }
   }
 
   void clearForeground() {
+    _previewGeneration++;
+    _resolving = null;
+    _pendingForeground = null;
+    _removeBanner();
+  }
+
+  void _removeBanner() {
     final banner = _foregroundBanner;
     _foregroundBanner = null;
     banner?.remove();

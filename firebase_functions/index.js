@@ -2,8 +2,7 @@ const notificationDelivery = require('./notification_delivery');
 const notificationAccess = require('./notification_access');
 const eventReadiness = require('./event_readiness');
 const eventRsvpReminders = require('./event_rsvp_reminders');
-const { stagedRsvpTimeline } = require('./rsvp_deadline');
-const { effectiveRsvpDeadlineMs, isBeforeRsvpDeadline } = require('./rsvp_deadline');
+const { timelineFor, effectiveRsvpDeadlineMs, isBeforeRsvpDeadline } = require('./rsvp_deadline');
 const { currentMember: notificationMember } = notificationAccess;
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
@@ -504,7 +503,7 @@ exports.onBandEventCreated = functions.region(databaseTriggerRegion)
       const membersRef = admin.database().ref(`/Bands/${bandId}/Members_band`);
       const membersSnapshot = await membersRef.once('value');
       const members = membersSnapshot.val();
-      const staged = eventData.rsvpTimeline === stagedRsvpTimeline;
+      const staged = timelineFor(eventData);
       const recipients = staged
         ? eventRsvpReminders.audience(eventData, members).filter(uid =>
           eventRsvpReminders.eligible(eventData, members, uid))
@@ -2421,7 +2420,12 @@ exports.onEventResponseChanged = functions.region(databaseTriggerRegion)
     return null;
   });
 
-// Run hourly; each 48-hour timeline has two bounded reminder windows.
+// The hourly task scans Bands. The minute task reads only due server-owned jobs.
+exports.checkShortRsvpReminders = onSchedule({
+  region: 'europe-west1', schedule: '* * * * *', maxInstances: 1,
+  timeoutSeconds: 120,
+}, () => eventRsvpReminders.sendShortReminders(admin.database(), publishNotification));
+
 exports.checkEventReminders = functions.region('us-central1')
   .runWith({ preserveExternalChanges: true }).pubsub
   .schedule('every 1 hours')
@@ -3165,7 +3169,7 @@ exports.triggerEventReminder = onCall({
   const deadlineMs = effectiveRsvpDeadlineMs(eventData);
   const deadlineError = () => new HttpsError('failed-precondition', 'Response deadline passed.');
   if (!isBeforeRsvpDeadline(deadlineMs)) throw deadlineError();
-  if (eventData.rsvpTimeline === stagedRsvpTimeline &&
+  if (timelineFor(eventData) &&
       (eventData.requireResponse !== true || !eventReadiness.eventIsOpen(eventData, Date.now()))) {
     throw new HttpsError('failed-precondition', 'This event is not open for RSVP reminders.');
   }
@@ -3199,7 +3203,7 @@ exports.triggerEventReminder = onCall({
     Object.keys(eventData.attendees).forEach(uid => memberIdsSet.add(uid));
   }
 
-  const memberIds = eventData.rsvpTimeline === stagedRsvpTimeline
+  const memberIds = timelineFor(eventData)
     ? eventRsvpReminders.audience(eventData, members).filter(uid =>
       eventRsvpReminders.owesRsvp(eventData, members, uid))
     : Array.from(memberIdsSet).filter(uid => uid && typeof uid === 'string' && uid.trim().length > 0);

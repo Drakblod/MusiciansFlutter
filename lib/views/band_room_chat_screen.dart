@@ -122,7 +122,7 @@ class _BandRoomChatScreenState extends State<_BandRoomContent>
 
         final schedule = event.rehearsals;
         final needsResponse = schedule.isEmpty
-            ? (event.rsvpTimeline == BandEvent.stagedRsvpTimeline
+            ? (event.hasRsvpTimeline
                 ? classifyEventResponse(event.responses[userId]?.status) ==
                     EventResponseStatus.noAnswer
                 : !event.responses.containsKey(userId))

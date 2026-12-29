@@ -94,15 +94,12 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   }
 
   String? get _nextReminder {
-    if (widget.event.rsvpTimeline != BandEvent.stagedRsvpTimeline ||
-        !widget.event.requireResponse) {
-      return null;
-    }
-    final published = widget.event.createdAt;
-    if (published <= 0) return null;
-    final first = published + const Duration(hours: 48).inMilliseconds - _nowMs;
+    final offsets = RsvpDeadlineUtils.reminderOffsets(widget.event);
+    if (offsets == null) return null;
+    final elapsed = _nowMs - widget.event.createdAt;
+    final first = offsets.first.inMilliseconds - elapsed;
     if (first > 0) return 'First reminder in ${_formatRemainingTime(first)}';
-    final last = first + const Duration(hours: 24).inMilliseconds;
+    final last = offsets.last.inMilliseconds - elapsed;
     return last > 0 ? 'Final reminder in ${_formatRemainingTime(last)}' : null;
   }
 
@@ -463,7 +460,7 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
                       fontWeight: FontWeight.w600,
                     ),
                     children: [
-                      TextSpan(text: widget.event.rsvpTimeline == BandEvent.stagedRsvpTimeline
+                      TextSpan(text: widget.event.hasRsvpTimeline
                           ? 'RSVP closes in: ' : 'Time left for your answer: '),
                       TextSpan(
                         text: _formatRemainingTime(remainingMs),

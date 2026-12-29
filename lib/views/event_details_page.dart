@@ -91,12 +91,12 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
   DateTime get _now => (widget.clock ?? DateTime.now)();
 
   bool _rsvpClosed(BandEvent event) =>
-      event.rsvpTimeline == BandEvent.stagedRsvpTimeline &&
+      event.hasRsvpTimeline &&
       RsvpDeadlineUtils.hasRsvpDeadlinePassed(event, nowMs: _now.millisecondsSinceEpoch);
 
   void _scheduleRsvpClose(BandEvent? event) {
     _rsvpCloseTimer?.cancel();
-    if (event == null || event.rsvpTimeline != BandEvent.stagedRsvpTimeline) return;
+    if (event == null || !event.hasRsvpTimeline) return;
     final deadline = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(event);
     if (deadline == null) return;
     final delay = deadline - _now.millisecondsSinceEpoch;

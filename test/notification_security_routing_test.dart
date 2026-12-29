@@ -148,6 +148,82 @@ void main() {
     expect(find.textContaining(summary), findsNothing);
   });
 
+  testWidgets('temporary preview failure retries and shows authorized text', (tester) async {
+    await mount(tester, uid: 'a');
+    service.resolve = (_, __, ___) {
+      if (service.calls.length == 1) throw TimeoutException('offline');
+      return {'title': 'Event Request', 'body': summary};
+    };
+    final preview = router.receiveForeground(payload);
+    await tester.pump();
+    await router.receiveForeground(payload);
+    await tester.pump(const Duration(milliseconds: 500));
+    await preview;
+    await tester.pump();
+    expect(service.calls, hasLength(2));
+    expect(find.text('Event Request\n$summary'), findsOneWidget);
+    router.clearForeground();
+  });
+
+  testWidgets('persistent outage shows a neutral banner, never payload text', (tester) async {
+    await mount(tester, uid: 'a');
+    service.resolve = (_, __, ___) => throw FirebaseException(plugin: 'test', code: 'unavailable');
+    final preview = router.receiveForeground({...payload, 'body': summary});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await preview;
+    await tester.pump();
+    expect(find.text('New activity in Musicians'), findsOneWidget);
+    expect(find.textContaining(summary), findsNothing);
+    expect(service.marked, isEmpty);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(find.text('New activity in Musicians'), findsNothing);
+  });
+
+  testWidgets('a denied preview stays private and is not marked delivered', (tester) async {
+    await mount(tester, uid: 'a');
+    service.resolve = (_, __, ___) => throw const PrivateDataAccessException();
+    await router.receiveForeground(payload);
+    await tester.pump();
+    expect(find.text('New activity in Musicians'), findsNothing);
+    expect(find.text('Open'), findsNothing);
+    service.resolve = (_, __, ___) => {'title': 'Fresh authorization'};
+    await router.receiveForeground(payload);
+    await tester.pump();
+    expect(find.text('Fresh authorization'), findsOneWidget);
+    router.clearForeground();
+  });
+
+  testWidgets('a pending preview waits for profile readiness', (tester) async {
+    await mount(tester, uid: 'a');
+    var ready = false;
+    router = NotificationRouter(service, () => key.currentState,
+        selectBand: (_) {}, isReady: () => ready);
+    service.resolve = (_, __, ___) => {'title': 'Event Request'};
+    await router.receiveForeground(payload);
+    expect(service.calls, isEmpty);
+    ready = true;
+    router.resumeNativeOpen();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Event Request'), findsOneWidget);
+    router.clearForeground();
+  });
+
+  testWidgets('logout during preview retry cancels the banner', (tester) async {
+    await mount(tester, uid: 'a');
+    service.resolve = (_, __, ___) => throw TimeoutException('offline');
+    final preview = router.receiveForeground(payload);
+    await tester.pump();
+    router.clearForeground();
+    service.switchTo('b');
+    await tester.pump(const Duration(milliseconds: 500));
+    await preview;
+    expect(service.calls, hasLength(1));
+    expect(find.text('Open'), findsNothing);
+  });
+
   testWidgets('cold-start open waits for login and background duplicates are ignored', (tester) async {
     await mount(tester);
     service.resolve = (uid, _, __) {

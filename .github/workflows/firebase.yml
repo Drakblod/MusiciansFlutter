@@ -65,7 +65,7 @@ jobs:
           npm ci --prefix firebase_functions --ignore-scripts --no-audit --no-fund
           npm ci --prefix tool/firebase_cli --ignore-scripts --no-audit --no-fund
           export PATH="$PWD/tool/firebase_cli/node_modules/.bin:$PATH"
-          (cd firebase_functions && node_modules/.bin/mocha test/{catalogue_projections,event_map_feed_integration,event_projection,map_address}.test.js)
+          (cd firebase_functions && node_modules/.bin/mocha test/{event_read_models,band_membership_index,functions_logic,catalogue_projections,event_map_feed_integration,event_projection,map_address}.test.js)
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           firebase setup:emulators:database
@@ -73,7 +73,8 @@ jobs:
           python3 -B firebase_functions/scripts/run_isolated_emulators.py \
             --test-file test/emulator_storage_media.test.js \
             --test-file test/emulator_event_map_feed.test.js \
-            --test-file test/emulator_map_pin_security.test.js
+            --test-file test/emulator_map_pin_security.test.js \
+            --test-file test/emulator_notification_security.test.js
 
   release:
     if: inputs.mode == 'check' || inputs.mode == 'deploy'

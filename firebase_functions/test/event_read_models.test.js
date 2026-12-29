@@ -15,6 +15,23 @@ describe('RSVP deadline parity with the client read model', () => {
     rsvpDeadline: String(deadline + 3_600_000),
   };
 
+  for (const [minutes, first, final] of [[20,10,15], [40,20,30]]) {
+    it(`keeps ${minutes}-minute stages and server deadline across projections`, () => {
+      const {rsvpTimelineStage} = require('../rsvp_deadline');
+      const rsvpTimeline = `${first}m-${final}m-${minutes}m-v1`;
+      const model = memberEvent('band', 'event', 'Band', {...source, rsvpTimeline});
+      const at = min => createdAt + min * 60000;
+      assert.equal(model.rsvpTimeline, rsvpTimeline);
+      assert.equal(effectiveRsvpDeadlineMs(model), at(minutes));
+      assert.equal(rsvpTimelineStage(model, at(first)-1), null);
+      assert.equal(rsvpTimelineStage(model, at(first)), first+'m');
+      assert.equal(rsvpTimelineStage(model, at(final)-1), first+'m');
+      assert.equal(rsvpTimelineStage(model, at(final)), final+'m');
+      assert.equal(rsvpTimelineStage(model, at(minutes)-1), final+'m');
+      assert.equal(rsvpTimelineStage(model, at(minutes)), null);
+    });
+  }
+
   it('uses the publication interval before a conflicting legacy deadline', () => {
     const readModel = memberEvent('band', 'event', 'Band', source);
     assert.equal(readModel.reminderIntervalHours, 48);

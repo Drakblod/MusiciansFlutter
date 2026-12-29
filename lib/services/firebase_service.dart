@@ -33,6 +33,7 @@ import '../utils/band_membership_policy.dart';
 import '../utils/catalogue_profiles.dart';
 import '../utils/conversation_thread_metadata.dart';
 import 'storage_media_service.dart';
+import 'push_registration.dart';
 
 class PrivateDataAccessException implements Exception {
   const PrivateDataAccessException();
@@ -257,7 +258,7 @@ class FirebaseService {
   Future<void> logoutAsync() async {
     final uid = currentUserId;
     if (!kIsWeb && uid != null) {
-      _pushSessionEnding = true;
+      stopPushRegistration();
       try {
         await _queueInstallationUpdate(uid, unregister: true)
             .timeout(const Duration(seconds: 3));
@@ -2553,45 +2554,51 @@ class FirebaseService {
     if (message != null) _notificationClickStreamController.add(message.data);
   }
 
-  StreamSubscription<String>? _pushTokenRefresh;
+  PushRegistration? _pushRegistration;
+
+  void stopPushRegistration() {
+    _pushSessionEnding = true;
+    _pushRegistration?.stop();
+    _pushRegistration = null;
+  }
+
+  void resumePushRegistration() => _pushRegistration?.resume();
 
   Future<void> initializePushNotifications() async {
     final uid = currentUserId;
     if (kIsWeb || uid == null) return;
-    if (_pushUid != uid || _pushSessionEnding) {
-      final switched = _pushUid != null && _pushUid != uid;
-      _pushUid = uid;
-      _pushSessionEnding = false;
-      if (switched) await _clearNativeNotificationAlerts();
-    }
-    try {
-      final messaging = FirebaseMessaging.instance;
-      final settings = await messaging.requestPermission();
-      if (settings.authorizationStatus != AuthorizationStatus.authorized &&
-          settings.authorizationStatus != AuthorizationStatus.provisional) {
-        return;
-      }
-      await messaging.setForegroundNotificationPresentationOptions(
-        alert: false, badge: true, sound: true,
-      );
-      _pushTokenRefresh ??= messaging.onTokenRefresh.listen((token) {
-        unawaited(savePushTokenAsync(token).catchError((Object _) {}));
-      });
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        for (var attempt = 0; attempt < 20; attempt++) {
-          if (currentUserId != uid || _pushSessionEnding) return;
-          if (await messaging.getAPNSToken() != null) break;
-          if (attempt == 19) return;
-          await Future<void>.delayed(const Duration(milliseconds: 500));
+    final switched = _pushUid != null && _pushUid != uid;
+    _pushRegistration?.stop();
+    _pushUid = uid;
+    _pushSessionEnding = false;
+    final messaging = FirebaseMessaging.instance;
+    final registration = PushRegistration(
+      isCurrent: () => currentUserId == uid && !_pushSessionEnding,
+      authorize: (request) async {
+        final settings = request ? await messaging.requestPermission()
+            : await messaging.getNotificationSettings();
+        if (settings.authorizationStatus != AuthorizationStatus.authorized &&
+            settings.authorizationStatus != AuthorizationStatus.provisional) {
+          return false;
         }
-      }
-      final token = await messaging.getToken();
-      if (token != null && uid == currentUserId && !_pushSessionEnding) {
-        await _queueInstallationUpdate(uid, token: token);
-      }
-    } catch (_) {
-      debugPrint('Notification registration is unavailable.');
-    }
+        await messaging.setForegroundNotificationPresentationOptions(
+          alert: false, badge: true, sound: true,
+        );
+        return true;
+      },
+      getToken: () async {
+        if (defaultTargetPlatform == TargetPlatform.iOS &&
+            await messaging.getAPNSToken() == null) {
+          return null;
+        }
+        return messaging.getToken();
+      },
+      save: (token) => _queueInstallationUpdate(uid, token: token),
+      refreshes: messaging.onTokenRefresh,
+    );
+    _pushRegistration = registration;
+    if (switched) await _clearNativeNotificationAlerts();
+    await registration.start();
   }
 
   Future<Map<String, dynamic>> resolveNotificationAsync(
@@ -2759,6 +2766,7 @@ class FirebaseService {
     'payment',
     'requireResponse',
     'rsvpDeadline',
+    'rsvpTimeline',
     'reminderIntervalHours',
     'rehearsals',
     'externalInvitees',
@@ -2875,6 +2883,8 @@ class FirebaseService {
         'payment': event.payment?.toJson(),
         'requireResponse': event.requireResponse,
         'rsvpDeadline': event.rsvpDeadline,
+        // Create Event reserves an ID before saving, so new events also use this path.
+        if (event.hasRsvpTimeline) 'rsvpTimeline': event.rsvpTimeline,
         'reminderIntervalHours': event.reminderIntervalHours,
         'rehearsals': event.rehearsals.map((r) => r.toJson()).toList(),
         'externalInvitees': event.externalInvitees.map((k, v) => MapEntry(k, v.toJson())),
@@ -3844,6 +3854,7 @@ class FirebaseService {
     }
 
     await _functions.httpsCallable('deleteUserAccount').call();
+    if (_pushUid == uid) stopPushRegistration();
 
     // The server deletes the authenticated caller; never delete whichever client
     // account happens to be current after this asynchronous operation.

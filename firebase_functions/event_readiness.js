@@ -6,7 +6,7 @@ const { validMember } = require('./band_membership_index');
 const { bandKey, manager, normalize } = require('./membership_authority');
 const { excludedIds, key, verifiedAssignments, manualInvite } = require('./event_read_models');
 const { canonicalField } = require('./membership_authority');
-const { stagedRsvpTimeline } = require('./rsvp_deadline');
+const { timelineFor } = require('./rsvp_deadline');
 
 const type = 'event_ready_to_finalize';
 const responses = new Set(['yes', 'no', 'maybe', 'uncertain', 'attending', 'declined']);
@@ -74,7 +74,7 @@ function readiness(event, members, now = Date.now()) {
   const eligible = new Map();
   const persistedResponses = event.Responses ?? event.responses;
   const schedule = scheduleObligations(event);
-  const usesSchedule = event.rsvpTimeline === stagedRsvpTimeline && schedule.hasSchedule;
+  const usesSchedule = timelineFor(event) && schedule.hasSchedule;
   if (usesSchedule && !schedule.ids.length) return null;
   const hasResponded = uid => usesSchedule
     ? !owesRsvp(event, members, uid, schedule)
@@ -96,7 +96,7 @@ function readiness(event, members, now = Date.now()) {
 
 function eventAudienceChanged(before, after) {
   if (!after) return false;
-  if (after.rsvpTimeline === stagedRsvpTimeline &&
+  if (timelineFor(after) &&
       ['ScheduleResponses', 'scheduleResponses', 'rehearsals'].some(field =>
         !isDeepStrictEqual(before?.[field], after[field]))) return true;
   return ['externalInvitees', 'excludedMemberIds', 'ExcludedMemberIds', 'requireResponse', 'responses', 'createdAt',

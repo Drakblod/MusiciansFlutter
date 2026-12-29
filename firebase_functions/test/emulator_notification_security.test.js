@@ -355,6 +355,115 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       }
     });
 
+    for (const [minutes, first, final] of [[20, 10, 15], [40, 20, 30]]) {
+      it(`queues both ${minutes}-minute stages once and only for outstanding dates`, async () => {
+        const {sendShortReminders} = require('../event_rsvp_reminders');
+        const [leader, member, guest, excluded] = await Promise.all([client(), client(), client(), client()]);
+        const bandId = 'minute_' + minutes + suffix;
+        const eventId = 'two_dates';
+        const path = `Bands/${bandId}/Events/${eventId}`;
+        await db.ref(`Bands/${bandId}/Members_band`).set({
+          [leader.uid]: {Role:'Leader', Status:'active'},
+          [member.uid]: {Role:'Member', Status:'active'},
+          [excluded.uid]: {Role:'Member', Status:'active'},
+        });
+        const event = {
+          title: 'Short window', startDateTime: new Date(Date.now() + 86400000).toISOString(),
+          requireResponse: true, rsvpTimeline: `${first}m-${final}m-${minutes}m-v1`,
+          reminderIntervalHours: 48, rsvpDeadline: 1, excludedMemberIds: [excluded.uid],
+          externalInvitees: {[guest.uid]: {source:'manual', status:'pending'}},
+          rehearsals: [{id:'first'}, {id:'second'}],
+        };
+        const save = () => leader.call('mutateBandEvent', {
+          action:'save', bandId, eventId, event, createEventChat: minutes === 20,
+        });
+        await waitForRoute(db, guest.uid, row => row.bandId === bandId && row.type === 'event_invite', save);
+        const saved = await get(db, path);
+        const at = min => saved.createdAt + min * 60000;
+        assert.equal(saved.rsvpDeadline, at(minutes));
+        assert.equal(saved.reminderIntervalHours, undefined);
+        assert.equal(!!saved.temporaryRoomId, minutes === 20);
+        await save();
+        assert.equal((await get(db, path)).rsvpDeadline, saved.rsvpDeadline);
+        const jobs = async () => Object.entries(await get(db, 'shortRsvpJobs') || {})
+          .filter(([, job]) => job.bandId === bandId);
+        assert.deepEqual((await jobs()).map(([,job]) => job.due).sort(), [at(first), at(final)]);
+        await assertFails(leader.rulesDb.ref('shortRsvpJobs').once('value'));
+        await assertFails(leader.rulesDb.ref('shortRsvpJobs/fake').set({bandId}));
+        const answer = date => member.rulesDb.ref(`${path}/ScheduleResponses/${date}/${member.uid}`)
+          .set({status:'Yes', timestamp:new Date().toISOString()});
+        await assertSucceeds(answer('first'));
+        const published = [];
+        const payloads = [];
+        const token = 'mock-iphone-' + minutes + suffix;
+        await guest.call('registerNotificationInstallation', {
+          installation: randomBytes(16).toString('hex'), proof: 'a'.repeat(64),
+          sequence: 1, token, soundProfile: 'ios-v2',
+        });
+        const messaging = {send: async payload => {
+          payloads.push(payload);
+          return 'synthetic-only';
+        }};
+        const publish = async (uid, type, key, route, options) => {
+          assert.equal(await options.canPublish(), true);
+          const result = await delivery.publish(db, messaging, uid, type, key, route, options);
+          if (result && !result.duplicate) published.push([uid, route.reminderStage, options.deadlineMs]);
+          return result;
+        };
+        const run = ms => sendShortReminders(db, publish, () => ms);
+        await run(at(first)-1);
+        assert.deepEqual(published, []);
+        await Promise.all([run(at(first)), run(at(first)+1)]);
+        assert.deepEqual(published.sort(), [member.uid, guest.uid].sort().map(uid => [uid, first+'m', at(final)]));
+        await assertSucceeds(answer('second'));
+        await run(at(final)-1);
+        await run(at(final));
+        await run(at(minutes));
+        assert.equal(published.length, 3);
+        assert.deepEqual(published[2], [guest.uid, final+'m', at(minutes)]);
+        assert.equal((await jobs()).length, 0);
+        assert.equal(payloads.length, 2);
+        for (const payload of payloads) {
+          assert.equal(payload.token, token);
+          assert.equal(payload.apns.payload.aps.sound, 'notification_event_rsvp_v2.wav');
+          assert.equal(payload.data.type, 'event_reminder');
+        }
+        const access = require('../notification_access');
+        const originalNow = Date.now;
+        try {
+          for (const [index, minute] of [first, final].entries()) {
+            Date.now = () => at(minute);
+            const opened = await access.resolve(db, guest.uid, payloads[index].data.notificationId, null, {});
+            assert.equal(opened.title, index ? 'EVENT REQUEST - FINAL REMINDER' : 'EVENT REQUEST REMINDER');
+            assert.ok(opened.eventNotice.includes(`RSVP closes in ${minutes-minute}m.`));
+          }
+        } finally {
+          Date.now = originalNow;
+        }
+        // Simulate missing the first run. Only the final stage is still valid.
+        const missed = 'missed';
+        await leader.call('mutateBandEvent', {action:'save', bandId, eventId:missed, event: {
+          ...event, externalInvitees:{}, excludedMemberIds:[excluded.uid],
+        }});
+        const delayed = await get(db, `Bands/${bandId}/Events/${missed}`);
+        await run(delayed.createdAt + final * 60000);
+        assert.equal(published.length, 4);
+        assert.deepEqual(published.pop(), [member.uid, final+'m', delayed.rsvpDeadline]);
+        // A late worker discards both expired jobs without creating any routes.
+        const late = 'late';
+        await leader.call('mutateBandEvent', {action:'save', bandId, eventId:late, event: {...event, externalInvitees:{}}});
+        const latePath = `Bands/${bandId}/Events/${late}`;
+        await run((await get(db, latePath)).rsvpDeadline);
+        assert.equal(published.length, 3);
+        assert.equal((await jobs()).length, 0);
+        await db.ref(path).update({createdAt:Date.now()-minutes*60000-1000, rsvpDeadline:Date.now()-1000});
+        await assertFails(answer('second'));
+        await assert.rejects(guest.call('mutateBandEvent', {
+          action:'inviteResponse', bandId, eventId, status:'attending',
+        }), error => error.code === 'functions/failed-precondition');
+      });
+    }
+
     it('uses the original publication clock, pending schedule obligations and two retry-safe reminder windows', async () => {
       const [leader, member, guest, excluded, pending] =
         await Promise.all([client(), client(), client(), client(), client()]);

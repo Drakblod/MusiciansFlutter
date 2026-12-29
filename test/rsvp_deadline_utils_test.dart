@@ -37,6 +37,28 @@ void main() {
       );
     }
 
+    for (final (minutes, first, last) in [(20, 10, 15), (40, 20, 30)]) {
+      test('$minutes-minute timeline uses publication and exact stage boundaries', () {
+        final event = BandEvent.fromJson({
+          'createdAt': pubTimeMs,
+          'requireResponse': true,
+          'rsvpTimeline': '${first}m-${last}m-${minutes}m-v1',
+          'reminderIntervalHours': 48,
+          'rsvpDeadline': 1,
+        }, 'event');
+        int at(int minute) => pubTimeMs + minute * 60000;
+        String? title(int ms) =>
+            RsvpDeadlineUtils.stagedReminderCopy(event, nowMs: ms)?.title;
+        expect(RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(event), at(minutes));
+        expect(title(at(first) - 1), 'EVENT REQUEST');
+        expect(title(at(first)), 'EVENT REQUEST REMINDER');
+        expect(title(at(last) - 1), 'EVENT REQUEST REMINDER');
+        expect(title(at(last)), 'EVENT REQUEST - FINAL REMINDER');
+        expect(title(at(minutes) - 1), 'EVENT REQUEST - FINAL REMINDER');
+        expect(title(at(minutes)), isNull);
+      });
+    }
+
     // 1. New deadline calculation tests
     test('1. Publication plus 48 hours produces the correct deadline', () {
       final event = createTestEvent(

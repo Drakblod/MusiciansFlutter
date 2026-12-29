@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -10,11 +11,43 @@ class ReleaseTests(unittest.TestCase):
         self.sha = 'a' * 40
         self.dbs = [dict(name=release.INSTANCE, location='europe-west1', type='DEFAULT_DATABASE', state='ACTIVE')]
         self.functions = []
-        for name in release.FUNCTIONS + release.LAST:
-            v1 = name == 'onPublicEventWritten'
-            self.functions.append(dict(id=name, project='musiciansapp-35f70', region='europe-west1',
+        for name in (*release.READERS, release.WRITER, release.SHORT):
+            v1 = name in ('checkEventReminders', 'onBandEventCreated', 'onEventResponseChanged')
+            region = 'us-central1' if name == 'checkEventReminders' else 'europe-west1'
+            self.functions.append(dict(id=name, project='musiciansapp-35f70', region=region,
                                        runtime='nodejs22', platform='gcfv1' if v1 else 'gcfv2',
                                        serviceAccount=release.APPENGINE if v1 else release.COMPUTE))
+
+            if name in ('checkEventReminders', 'checkShortRsvpReminders'):
+                self.functions[-1].update(scheduleTrigger={}, uri='https://example.invalid/' + name)
+
+    def test_minute_scheduler_only_creation(self):
+        self.assertIsNone(release.check_targets(self.functions[:-1], self.dbs, allow_new=True))
+        self.assertEqual(release.check_targets(self.functions, self.dbs), self.functions[-1])
+        for rows in [self.functions[:-1], self.functions + [self.functions[-1]],
+                     [*self.functions[:-1], dict(self.functions[-1], region='us-central1')]]:
+            with self.assertRaises(SystemExit):
+                release.check_targets(rows, self.dbs)
+        with self.assertRaises(SystemExit):
+            release.check_targets(self.functions[1:], self.dbs, allow_new=True)
+
+    @patch('builtins.print')
+    @patch('firebase_release.subprocess.run')
+    def test_job_verification(self, run, _output):
+        short = self.functions[-1]
+        job = dict(state='ENABLED', schedule='* * * * *', uri=short['uri'])
+        run.return_value.stdout = 'null'
+        release.check_scheduler(None)
+        with self.assertRaises(SystemExit):
+            release.check_scheduler(short)
+        run.return_value.stdout = json.dumps(job)
+        release.check_scheduler(short)
+        with self.assertRaises(SystemExit):
+            release.check_scheduler(None)
+        for key in ['uri', 'schedule', 'state']:
+            run.return_value.stdout = json.dumps({**job, key:'other'})
+            with self.assertRaises(SystemExit):
+                release.check_scheduler(short)
 
     def test_explicit_deployment(self):
         self.assertEqual(release.commands('check', self.sha, self.sha), [])
@@ -22,8 +55,12 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.commands(mode, self.sha, value)
         stages = release.commands('deploy', self.sha, self.sha)
-        self.assertEqual(stages[1:], ['database', 'functions:storageMedia'])
-        self.assertEqual(stages[0].split(','), ['functions:' + name for name in release.FUNCTIONS])
+        self.assertEqual(stages, ['database', 'functions:checkShortRsvpReminders',
+            'functions:onBandEventCreated,functions:onBandEventReadModelWritten,'
+            'functions:onEventResponseChanged,functions:onBandMemberWritten,'
+            'functions:onCatalogueBandWritten,functions:listNotificationFeed,'
+            'functions:resolveNotification,functions:triggerEventReminder,functions:checkEventReminders',
+            'functions:mutateBandEvent'])
 
     def test_wrong_targets_fail_closed(self):
         release.check_targets(self.functions, self.dbs)
@@ -36,16 +73,18 @@ class ReleaseTests(unittest.TestCase):
                 release.check_targets([{**self.functions[0], key: 'other'}, *self.functions[1:]], self.dbs)
 
     @patch('builtins.print')
-    def test_check_never_deploys_and_failure_stops_release(self, _output):
+    @patch('firebase_release.check_scheduler')
+    def test_check_never_deploys_and_failure_stops_release(self, scheduler, _output):
         env = dict(GITHUB_ACTIONS='true', GITHUB_REF='refs/heads/main',
                    GITHUB_REPOSITORY_ID='1255502374', GITHUB_ACTOR_ID='150568911',
                    GOOGLE_APPLICATION_CREDENTIALS='fixture', GITHUB_SHA=self.sha,
                    RELEASE_MODE='check', CONFIRM_SHA=self.sha)
         with patch.dict(os.environ, env, clear=True), patch.object(release, 'current_main') as tip, \
-                patch.object(release, 'inventory', side_effect=[self.functions, self.dbs] * 2), \
+                patch.object(release, 'inventory', side_effect=[self.dbs, self.functions] * 2), \
                 patch.object(release.subprocess, 'run') as run:
             release.main()
             run.assert_not_called()
+            scheduler.assert_called_once_with(self.functions[-1])
             os.environ['RELEASE_MODE'] = 'deploy'
             tip.side_effect = [None, None, SystemExit('main moved')]
             with self.assertRaises(SystemExit):

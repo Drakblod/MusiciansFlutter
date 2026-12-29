@@ -10,7 +10,7 @@ import '../models/app_notification.dart';
 import '../main.dart';
 import '../utils/notification_router.dart';
 
-class AppState extends ChangeNotifier {
+class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final FirebaseService firebaseService;
 
   UserProfile? _currentUserProfile;
@@ -175,6 +175,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _observingPush = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) firebaseService.resumePushRegistration();
+  }
+
   void _listenToNotifications() {
     _notificationOpens = FirebaseService.notificationClickStream
         .listen(notificationRouter.receiveNativeOpen);
@@ -330,6 +337,10 @@ class AppState extends ChangeNotifier {
         _currentUserProfile = profile;
         _subscribeToUnread();
         if (!kIsWeb) {
+          if (!_observingPush) {
+            WidgetsBinding.instance.addObserver(this);
+            _observingPush = true;
+          }
           unawaited(firebaseService.initializePushNotifications());
         }
         await _loadButtonClicks();
@@ -631,6 +642,10 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_observingPush) {
+      WidgetsBinding.instance.removeObserver(this);
+      firebaseService.stopPushRegistration();
+    }
     notificationRouter.clearForeground();
     unawaited(_notificationOpens?.cancel());
     unawaited(_foregroundNotifications?.cancel());

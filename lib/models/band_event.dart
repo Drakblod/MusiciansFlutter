@@ -383,7 +383,21 @@ class BandEvent {
   final Map<String, SubstituteAssignment> substituteAssignments;
   final int? rsvpDeadline; // epoch millis
   static const stagedRsvpTimeline = '48h-72h-84h-v1';
+  static const shortTimelines = {
+    20: '10m-15m-20m-v1',
+    40: '20m-30m-40m-v1',
+  };
   final String? rsvpTimeline;
+  int? get shortRsvpMinutes {
+    for (final entry in shortTimelines.entries) {
+      if (entry.value == rsvpTimeline) return entry.key;
+    }
+    return null;
+  }
+
+  bool get hasRsvpTimeline =>
+      rsvpTimeline == stagedRsvpTimeline || shortRsvpMinutes != null;
+
   final int? reminderIntervalHours; // e.g. 24, 48, 72
   final String? temporaryRoomId;
   final String? parentEventId;
@@ -586,7 +600,10 @@ class BandEvent {
       rsvpDeadline: json['rsvpDeadline'] is int
           ? json['rsvpDeadline'] as int
           : int.tryParse(json['rsvpDeadline']?.toString() ?? ''),
-      rsvpTimeline: json['rsvpTimeline'] == stagedRsvpTimeline ? stagedRsvpTimeline : null,
+      rsvpTimeline: json['rsvpTimeline'] == stagedRsvpTimeline ||
+              shortTimelines.containsValue(json['rsvpTimeline'])
+          ? json['rsvpTimeline'] as String
+          : null,
       reminderIntervalHours: json['reminderIntervalHours'] is int
           ? json['reminderIntervalHours'] as int
           : int.tryParse(json['reminderIntervalHours']?.toString() ?? ''),

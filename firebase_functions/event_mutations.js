@@ -5,7 +5,7 @@ const {key,manualInvite,legacyCalendarEvent,eventPayment,schedulePin}=require('.
 const {requireManager}=require('./membership_authority');
 const {eligible,scheduleObligations}=require('./event_readiness');
 const {assertActive,filterFields,filterText,eventChat}=require('./user_safety');
-const {effectiveRsvpDeadlineMs,isBeforeRsvpDeadline,stagedRsvpTimeline}=require('./rsvp_deadline');
+const {effectiveRsvpDeadlineMs,isBeforeRsvpDeadline,timelineFor,isShortTimeline}=require('./rsvp_deadline');
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const text=(value,max=4000)=>typeof value==='string'&&value.trim().length>0&&
   value.trim().length<=max?value.trim():undefined;
@@ -132,7 +132,7 @@ async function mutate(db,uid,data) {
     const responseError=event=>{
       if(!manualInvite(event?.externalInvitees?.[uid]))
         return new HttpsError('permission-denied','Invitation unavailable.');
-      if(event.isLocked===true || (event.rsvpTimeline===stagedRsvpTimeline &&
+      if(event.isLocked===true || (timelineFor(event) &&
         (!event.requireResponse || !isBeforeRsvpDeadline(effectiveRsvpDeadlineMs(event)))))
         return new HttpsError('failed-precondition','Event responses are locked or the deadline passed.');
       return null;
@@ -210,8 +210,8 @@ async function mutate(db,uid,data) {
     if(prior==null){
       const now=Date.now();
       const event={...safe,createdBy:uid,createdAt:now,updatedAt:now};
-      if(data.event.rsvpTimeline===stagedRsvpTimeline && event.requireResponse===true){
-        event.rsvpTimeline=stagedRsvpTimeline;
+      if(timelineFor(data.event) && event.requireResponse===true){
+        event.rsvpTimeline=data.event.rsvpTimeline;
         event.rsvpDeadline=effectiveRsvpDeadlineMs(event);
         delete event.reminderIntervalHours;
       }
@@ -223,6 +223,17 @@ async function mutate(db,uid,data) {
           event.ScheduleResponses=Object.fromEntries(ids.map(id=>[id,{[uid]:response}]));
         }
       }
+      // Publish the event, optional room and both short reminder jobs atomically.
+      const writes={};
+      const eventPath=`Bands/${bandId}/Events/${eventId}`;
+      if(isShortTimeline(event)){
+        const plan=timelineFor(event);
+        const id=createHash('sha256').update(JSON.stringify([bandId,eventId,now])).digest('hex');
+        for(const offset of [plan.first,plan.final]){
+          const due=now+offset;
+          writes[`shortRsvpJobs/${due}_${id}`]={bandId,eventId,createdAt:now,due};
+        }
+      }
       if(createEventChat){
         // A retry for the same event must refer to the same room.
         const roomId='event_'+createHash('sha256').update(eventId).digest('hex');
@@ -231,15 +242,13 @@ async function mutate(db,uid,data) {
           isTemporary:true,isClosed:false,members:{[uid]:'leader'},
         };
         event.chatAudienceVersion=randomUUID();
-        await db.ref(`Bands/${bandId}`).update({
-          [`Events/${eventId}`]:{...event,temporaryRoomId:roomId},
-          [`eventRooms/${roomId}`]:room,
-        });
-      }else{
-        await ref.set(event);
+        event.temporaryRoomId=roomId;
+        writes[`Bands/${bandId}/eventRooms/${roomId}`]=room;
       }
+      writes[eventPath]=event;
+      await db.ref().update(writes);
     }else{
-      if(prior.rsvpTimeline===stagedRsvpTimeline){
+      if(timelineFor(prior)){
         delete safe.rsvpDeadline;
         safe.reminderIntervalHours=null;
       }
