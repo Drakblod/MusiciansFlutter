@@ -84,6 +84,28 @@ async function authorizeMapPin(db, uid, record) {
     await requireManager(db, bandId, uid);
   }
 }
+const MAP_PERMISSION_VERSION = 1;
+
+function mapPermissionChange(value) {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).length !== 1 || ![0, MAP_PERMISSION_VERSION].includes(value.version)) {
+    throw new HttpsError('invalid-argument', 'Invalid band map permission.');
+  }
+  return value.version;
+}
+
+// Call only after authorizing the canonical band. Personal pins have no band.
+async function requireMapPermission(db, bandId) {
+  if (bandId == null || ['freelance', 'standalone'].includes(bandId)) return;
+  const version = (await db.ref(`Bands/${bandKey(bandId)}/MapViewPermission/version`).get()).val();
+  if (version !== MAP_PERMISSION_VERSION) {
+    throw new HttpsError('failed-precondition',
+      'Enable location and media sharing in Edit Band before publishing a pin.',
+      {reason: 'band-map-permission-required'});
+  }
+}
+
 const metadataFields = ['Name','EnsembleType','Genres','Qualification','Location','PublicLocation','Style_band','Style','Level',
   'RehearsalLocation','RehearsalDayOfWeek','RehearsalDate','RehearsalTime','RehearsalStartTime','RehearsalEndTime',
   'RehearsalDateTime','About','Description','Address','Contact','Members','History','ConcertsProjects'];
@@ -136,6 +158,8 @@ async function mutate(db, uid, data) {
   const musicalRole = ['add', 'musicalRole'].includes(action)
     ? musicalRoleValue(data, action === 'musicalRole')
     : undefined;
+  const permission = ['create', 'metadata'].includes(action)
+    ? mapPermissionChange(data.metadata?.MapViewPermission) : undefined;
   // Validate creation before allocating private retry state for a new band ID.
   if (action === 'create' || action === 'metadata') {
     const fields = metadata(data.metadata,!!data.cityGrantNonce);
@@ -319,6 +343,12 @@ async function mutate(db, uid, data) {
         }
         affected = Object.keys(members).concat(uid,target);
       }
+      // Preserve the original approval across retries and older clients' edits.
+      // No client-provided timestamp or actor is ever accepted.
+      if (permission === 0) delete current.MapViewPermission;
+      if (permission === MAP_PERMISSION_VERSION && current.MapViewPermission?.version !== permission) {
+        current.MapViewPermission = { version: permission, acceptedAt: now, acceptedBy: uid };
+      }
       current._membershipOperations ||= {};
       current._membershipOperations[receiptKey] = now;
       trimLedger(current._membershipOperations);
@@ -336,4 +366,4 @@ async function mutate(db, uid, data) {
   if (deleted) await db.ref().update({ [`membershipMutationOperations/${bandId}`]:null, [`bandconversations/${bandId}`]:null, [`bandSectionConversations/${bandId}`]:null });
   return { success:true, bandId };
 }
-module.exports = { normalize, role, manager, leader, key, bandKey, canonicalField, requireManager, authorizeRequest, authorizeMapPin, mutate, metadataFields };
+module.exports = { normalize, role, manager, leader, key, bandKey, canonicalField, requireManager, authorizeRequest, authorizeMapPin, requireMapPermission, mutate, metadataFields };

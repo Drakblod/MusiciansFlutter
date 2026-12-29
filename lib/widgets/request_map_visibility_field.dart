@@ -114,6 +114,7 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
   BuildContext context,
   String address, {
   CanonicalLocation? initialPin,
+  bool recruitment = false,
   Future<({double latitude, double longitude})?>? preview,
 }) {
   final city = LocationService.resolveEventCity(address) ??
@@ -147,6 +148,9 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(address),
+              if (recruitment)
+                const Text('Anyone who can see this request on the map will see the exact spot you choose. '
+                    'Choose a place you can share.'),
               FutureBuilder(
                 future: preview,
                 builder: (context, snapshot) {
@@ -166,7 +170,8 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
                             ? 'Exact address unavailable. Place the pin manually.'
                             : 'Address preview. Tap the map to set a manual pin.'),
                       if (preview == null || point != null)
-                        const Text('Tap the venue on the map to place the pin.'),
+                        Text(recruitment ? 'Tap the map to place the pin.'
+                            : 'Tap the venue on the map to place the pin.'),
                       const SizedBox(height: 12),
                       SizedBox(
                         width: 420,

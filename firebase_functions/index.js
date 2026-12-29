@@ -27,7 +27,8 @@ exports.userSafety = onCall({
   ingressSettings: 'ALLOW_ALL',
   timeoutSeconds: 60,
 }, request => userSafety.handler(admin, request));
-const { mapVisibilityFields, preserveExactPoint, setMapVisibility } = require('./sub_request_map_visibility');
+const { mapVisibilityFields, preserveExactPoint, setMapVisibility,
+  validateMemberPin, memberMapFields } = require('./sub_request_map_visibility');
 const { resolveKnownCityCentroid } = require('./swedish_cities');
 const { resolvePublicationLocation } = require('./sub_request_publication_location');
 exports.storageMedia = onRequest({
@@ -975,8 +976,7 @@ function buildSanitizedFeedItem(subRequest) {
     locationPrecision: isCityPrecision ? 'city' : (subRequest.LocationPrecision || subRequest.locationPrecision || 'exact'),
     ...(mapAddressResolved ? { mapAddressResolved: true } : {}),
     // The address stays in the band's metadata, never in the recruitment feed.
-    ...(isNewMember && subRequest.useBandMapAddress === true && subRequest.showOnMapView === true
-      ? { useBandMapAddress: true } : {}),
+    ...(isNewMember ? memberMapFields(subRequest) : {}),
     ...mapVisibilityFields(subRequest),
     ...(!isNewMember && subRequest.showOnMapView === true && subRequest.mapTrackId
       ? {mapTrackId: subRequest.mapTrackId} : {}),
@@ -1245,6 +1245,10 @@ exports.publishSubRequestGroup = onCall({
     const keepSavedVisibility = existing && (slot.showOnMapView === undefined ||
       membershipAuthority.normalize(existing.Status ?? existing.status) !== 'draft');
     const mapVisibility = mapVisibilityFields(keepSavedVisibility ? existing : { showOnMapView: slot.showOnMapView });
+    // No implicit band pins from coordinates supplied by older clients.
+    if (!bandless && mapVisibility.showOnMapView === undefined) {
+      mapVisibility.showOnMapView = false;
+    }
     const useBandMapAddress = (keepSavedVisibility ? existing : slot).useBandMapAddress === true;
     const resolveMapLocation = slot.resolveMapLocationOnPublish === true;
     delete slot.resolveMapLocationOnPublish;
@@ -1270,6 +1274,20 @@ exports.publishSubRequestGroup = onCall({
     // Only the authorized manager publication path can opt in. Old and
     // standalone requests retain their city-only behavior.
     delete locationResolvedSlot.useBandMapAddress;
+    delete locationResolvedSlot.memberMapPin;
+    delete locationResolvedSlot.memberPinRevision;
+    if (slot.memberMapPin !== undefined &&
+        (bandless || ownScope || !isNewMemberRequest(slot) || !mapVisibility.showOnMapView)) {
+      throw new HttpsError('invalid-argument', 'A visible band recruitment request is required.');
+    }
+    if (!bandless && !ownScope && isNewMemberRequest(slot)) {
+      const city = locationResolvedSlot.City ?? locationResolvedSlot.city;
+      if (slot.memberMapPin !== undefined) {
+        locationResolvedSlot.memberMapPin = validateMemberPin(slot.memberMapPin, city);
+      } else if (existing?.memberMapPin && existing.memberMapPin.city === city) {
+        locationResolvedSlot.memberMapPin = existing.memberMapPin;
+      }
+    }
     if (!bandless && !ownScope && isNewMemberRequest(slot) &&
         mapVisibility.showOnMapView === true &&
         useBandMapAddress) {
@@ -1288,6 +1306,9 @@ exports.publishSubRequestGroup = onCall({
     };
   });
 
+  if (resolvedSlots.some(slot => slot.showOnMapView === true)) {
+    await membershipAuthority.requireMapPermission(db, bandId);
+  }
   // A single track can cover multiple positions, each with its own audience.
   for (const slot of resolvedSlots) {
     if (slot.mapTrackId == null) continue;
@@ -1364,6 +1385,9 @@ exports.publishSubRequestGroup = onCall({
       const rawLoc = canonicalItem.City || canonicalItem.city || canonicalItem.Location || canonicalItem.location || '';
       const knownCentroid = resolveKnownCityCentroid(extractCityLabel(rawLoc));
       const cleanCity = knownCentroid ? knownCentroid.name : (extractCityLabel(rawLoc) || 'Stockholm');
+      if (canonicalItem.memberMapPin && canonicalItem.memberMapPin.city !== cleanCity) {
+        throw new HttpsError('invalid-argument', 'Confirm the recruitment city again.');
+      }
       canonicalItem.Location = cleanCity;
       canonicalItem.location = cleanCity;
       canonicalItem.City = cleanCity;
@@ -4748,6 +4772,8 @@ exports.createMapPin = onCall({
     CreatorUserId: callerUid, ...(bandId != null ? {BandId: bandId} : {}),
   });
 
+  await membershipAuthority.requireMapPermission(db, bandId);
+
   // 6. Generate server-owned Firebase push ID
   const subRequestsRef = db.ref('SubRequests');
   const newPinRef = subRequestsRef.push();
@@ -4898,6 +4924,7 @@ exports.updateMapPin = onCall({
     throw new HttpsError('failed-precondition', 'updateMapPin can only update ordinary map pins.');
   }
   await membershipAuthority.authorizeMapPin(db, callerUid, existing);
+  await membershipAuthority.requireMapPermission(db, existing.BandId ?? existing.bandId);
 
   const updates = {};
   if (data.title !== undefined || data.Title !== undefined) {

@@ -1,3 +1,4 @@
+import '../widgets/band_map_disclaimer.dart';
 import '../config/feature_toggles.dart';
 import 'dart:async';
 import '../utils/catalogue_loading.dart';
@@ -114,6 +115,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
   @override
   void initState() {
     super.initState();
+    _isMapDisclaimerAccepted = widget.band.hasMapPermission;
     _nameController = TextEditingController(text: widget.band.name);
     _cityLocation = widget.band.publicLocation;
     _rehearsalLocationController = TextEditingController(text: widget.band.rehearsalLocation);
@@ -273,6 +275,9 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
         level: _level,
         location: _cityLocation?.label,
         publicLocation: _cityLocation,
+        mapViewPermissionVersion: _isMapDisclaimerAccepted == widget.band.hasMapPermission
+            ? null
+            : (_isMapDisclaimerAccepted ? Band.mapPermissionVersion : 0),
         rehearsalLocation: _rehearsalLocationController.text.trim(),
         address: FeatureToggles.enableMapView
             ? _mapViewLocationController.text.trim()
@@ -1238,6 +1243,12 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
 
               if (FeatureToggles.enableMapView) ...[
                 OfficialBandAddressField(controller: _mapViewLocationController),
+                if (canManage) BandMapDisclaimer(
+                  previouslyAccepted: widget.band.hasMapPermission,
+                  accepted: _isMapDisclaimerAccepted,
+                  onChanged: _isSaving ? null : (value) =>
+                      setState(() => _isMapDisclaimerAccepted = value),
+                ),
                 const SizedBox(height: 12),
               ],
               CityLocationPickerField(label: 'City / Country', initialLocation: _cityLocation,
@@ -1604,57 +1615,6 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
                 ),
                 const SizedBox(height: 8),
 
-                // Map Location & Media Permission Disclaimer Container
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBackground,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFF2E2A4E), width: 1.2),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Checkbox(
-                        value: _isMapDisclaimerAccepted,
-                        activeColor: AppTheme.primaryAccent,
-                        checkColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                        side: const BorderSide(color: Colors.white54),
-                        onChanged: (val) {
-                          setState(() {
-                            _isMapDisclaimerAccepted = val ?? false;
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _isMapDisclaimerAccepted = !_isMapDisclaimerAccepted;
-                            });
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Location & Media disclaimer for Map View',
-                                style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'By checking this box, you give MUSICIANS permission to display your band’s location in "Map View" and make your uploaded media available through your band’s map icon. You confirm that you have all necessary rights and permissions for the media you upload.',
-                                style: GoogleFonts.inter(fontSize: 11, color: Colors.white70, height: 1.4),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
               ],
 
               // Band Members Section

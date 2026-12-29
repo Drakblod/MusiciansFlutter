@@ -1736,19 +1736,13 @@ class _CreateEventPageState extends State<CreateEventPage> {
         title: const Text('RSVP Reminder Manual'),
         scrollable: true,
         content: const Text(
-          '20 minutes: reminders after 10 and 15 minutes. RSVP closes after 20 minutes.\n'
-          '40 minutes: reminders after 20 and 30 minutes. RSVP closes after 40 minutes.\n\n'
-          'For new events using the 48 hours preset, reminders go only to people who still need to respond.\n\n'
-          'After the First Deadline has passed, a First Automatic Reminder is sent. '
-          'The response deadline for this reminder is 50% shorter than the original deadline.\n\n'
-          'If no response is received before the First Automatic Reminder deadline, '
-          'a Final Reminder is sent. The response deadline for the Final Reminder is 50% shorter '
-          'than the previous reminder deadline.\n\n'
-          'Example:\n'
-          '• First Deadline: 48 hours\n'
-          '• First Automatic Reminder deadline: 24 hours (50% shorter)\n'
-          '• Final Reminder deadline: 12 hours (50% shorter than the previous deadline)\n\n'
-          'RSVP closes 84 hours after publication. Other presets and older events keep their own deadlines.',
+          'Times below start when you publish the event. Only people who still owe a reply '
+          'for at least one date receive reminders.\n\n'
+          '20 minutes\nReminders after 10 and 15 minutes. RSVP closes after 20 minutes.\n\n'
+          '40 minutes\nReminders after 20 and 30 minutes. RSVP closes after 40 minutes.\n\n'
+          '48 hours\nReminders after 48 and 72 hours. RSVP closes after 84 hours.\n\n'
+          'These schedules apply to new events using these presets. '
+          'Custom response windows and older events keep their own deadlines.',
         ),
         actions: [
           TextButton(

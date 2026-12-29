@@ -12,15 +12,11 @@ COMPUTE = '674065132924-compute@developer.gserviceaccount.com'
 APPENGINE = PROJECT + '@appspot.gserviceaccount.com'
 SHORT = 'checkShortRsvpReminders'
 HOURLY = 'checkEventReminders'
-FIRST_GEN = {HOURLY, 'onBandEventCreated', 'onEventResponseChanged'}
-READERS = (
-    'onBandEventCreated', 'onBandEventReadModelWritten', 'onEventResponseChanged',
-    'onBandMemberWritten', 'onCatalogueBandWritten', 'listNotificationFeed',
-    'resolveNotification', 'triggerEventReminder', HOURLY,
-)
-WRITER = 'mutateBandEvent'
-# No new short event can be queued until the worker and readers are ready.
-TARGETS = ('database', (SHORT,), READERS, (WRITER,))
+# Make the permission editor and the private pin resolver available before
+# enforcing consent on writes. Verify existing RSVP jobs without deploying them.
+MAP_SETUP = ('mutateBandMembership', 'resolveMapAddress')
+MAP_WRITERS = ('publishSubRequestGroup', 'createMapPin', 'updateMapPin', 'storageMedia')
+TARGETS = ('database', MAP_SETUP, MAP_WRITERS)
 
 
 def require(ok, message):
@@ -43,18 +39,16 @@ def commands(mode, sha, confirm):
             for group in TARGETS]
 
 
-def check_targets(functions, databases, *, allow_new=False):
+def check_targets(functions, databases):
     require(any(db['name'] == INSTANCE and db['location'] == REGION
                 and db['type'].lower() == 'default_database' and db['state'].lower() == 'active'
                 for db in databases), 'Wrong or unavailable default database')
     short = None
-    for name in (*READERS, WRITER, SHORT):
+    for name in (*MAP_SETUP, *MAP_WRITERS, HOURLY, SHORT):
         rows = [f for f in functions if f['id'] == name]
-        if name == SHORT and not rows and allow_new:
-            continue
         require(len(rows) == 1, 'Expected one function: ' + name)
         row = rows[0]
-        v1 = name in FIRST_GEN
+        v1 = name == HOURLY
         region = 'us-central1' if name == HOURLY else REGION
         require(row.get('region') == region and row.get('project') == PROJECT
                 and row.get('platform') == ('gcfv1' if v1 else 'gcfv2')
@@ -69,15 +63,9 @@ def check_targets(functions, databases, *, allow_new=False):
 
 
 def check_scheduler(short):
-    # A missing job is safe only when the function is also new. Fail closed
-    # on an orphan, a paused job or a target belonging to another service.
     result = subprocess.run(['node', 'tool/check_rsvp_scheduler.js'],
                             stdout=subprocess.PIPE, text=True, check=True)
     job = json.loads(result.stdout)
-    if short is None:
-        require(job is None, 'Existing minute job without a matching function')
-        print('New minute job required in', REGION, flush=True)
-        return
     require(job and job.get('state') == 'ENABLED' and job.get('schedule') == '* * * * *'
             and short.get('uri') and job.get('uri') == short['uri'],
             'Minute job missing, disabled or pointing to an unexpected service')
@@ -113,7 +101,7 @@ def main():
     stages = commands(env['RELEASE_MODE'], sha, env.get('CONFIRM_SHA'))
     current_main(sha)
     databases = inventory('database:instances:list')
-    short = check_targets(inventory('functions:list'), databases, allow_new=True)
+    short = check_targets(inventory('functions:list'), databases)
     check_scheduler(short)
     print('Verified Musicians release targets at', sha, flush=True)
     if not stages:
@@ -124,11 +112,9 @@ def main():
         print('Deploying', target, flush=True)
         subprocess.run(['firebase', 'deploy', '--project', PROJECT, '--non-interactive',
                         '--only', target], check=True)
-        if target == 'functions:' + SHORT:
-            check_scheduler(check_targets(inventory('functions:list'), databases))
     current_main(sha)
     check_scheduler(check_targets(inventory('functions:list'), inventory('database:instances:list')))
-    print('Verified RSVP backend at', sha, flush=True)
+    print('Verified Map View backend and existing RSVP schedule at', sha, flush=True)
 
 
 if __name__ == '__main__':

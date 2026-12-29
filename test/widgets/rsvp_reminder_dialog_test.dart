@@ -388,6 +388,22 @@ void main() {
       expect(find.text('Bring the printed score.'), findsOneWidget);
     });
 
+    testWidgets('An open dialog changes stage at the boundary between minute ticks', (tester) async {
+      final published = DateTime.utc(2027, 1, 1);
+      final boundary = published.add(const Duration(hours: 72));
+      var now = boundary.subtract(const Duration(seconds: 9));
+      await tester.pumpWidget(createTestWidget(
+        event: createTestEvent(publishedAt: published),
+        mockFirebase: MockRsvpFirebaseService(),
+        clock: () => now,
+      ));
+      expect(find.text('EVENT REQUEST REMINDER'), findsOneWidget);
+      now = boundary;
+      await tester.pump(const Duration(seconds: 9));
+      expect(find.text('EVENT REQUEST - FINAL REMINDER'), findsOneWidget);
+      expect(find.text('RSVP closes in: 12h', findRichText: true), findsOneWidget);
+    });
+
     testWidgets('Staged RSVP countdown and copy follow the publication clock', (tester) async {
       final published = DateTime.utc(2027, 1, 1);
       var now = published.add(const Duration(hours: 47, minutes: 59));

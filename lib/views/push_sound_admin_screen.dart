@@ -67,7 +67,7 @@ class _PushSoundAdminScreenState extends State<PushSoundAdminScreen> {
       'iosSound': 'notification_event_rsvp_v2.wav',
       'duration': '4.03s',
       'assetPath': 'audio/notification_event_rsvp_v2.wav',
-      'description': 'Dispatched 24 hours prior to event start for pending attendees.',
+      'description': 'Legacy sound test. The 24-hour response window has no scheduled 24-hour reminder.',
     },
     {
       'id': 'reminder_48h',
@@ -79,7 +79,7 @@ class _PushSoundAdminScreenState extends State<PushSoundAdminScreen> {
       'iosSound': 'notification_event_rsvp_v2.wav',
       'duration': '4.03s',
       'assetPath': 'audio/notification_event_rsvp_v2.wav',
-      'description': 'Dispatched 48 hours prior to event start for unconfirmed members.',
+      'description': 'First reminder 48 hours after publication for the 48-hour preset.',
     },
     {
       'id': 'reminder_72h',
@@ -91,7 +91,7 @@ class _PushSoundAdminScreenState extends State<PushSoundAdminScreen> {
       'iosSound': 'notification_event_rsvp_v2.wav',
       'duration': '4.03s',
       'assetPath': 'audio/notification_event_rsvp_v2.wav',
-      'description': 'Dispatched 72 hours prior to event start for early RSVP confirmations.',
+      'description': 'Final reminder 72 hours after publication for the 48-hour preset.',
     },
     {
       'id': 'reminder_final',
@@ -103,7 +103,7 @@ class _PushSoundAdminScreenState extends State<PushSoundAdminScreen> {
       'iosSound': 'notification_event_rsvp_v2.wav',
       'duration': '4.03s',
       'assetPath': 'audio/notification_event_rsvp_v2.wav',
-      'description': 'Final deadline alert before attendance is locked and substitute search begins.',
+      'description': 'Final reminder for outstanding replies. The organizer decides whether to find a substitute.',
     },
     {
       'id': 'reminder_rsvp',
@@ -115,7 +115,7 @@ class _PushSoundAdminScreenState extends State<PushSoundAdminScreen> {
       'iosSound': 'notification_event_rsvp_v2.wav',
       'duration': '4.03s',
       'assetPath': 'audio/notification_event_rsvp_v2.wav',
-      'description': 'Dispatched for impending event reminders and RSVP threshold warnings.',
+      'description': 'Used for event invitations and RSVP reminders, including the 20- and 40-minute presets.',
     },
     {
       'id': 'finalized_gig',

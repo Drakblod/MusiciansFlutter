@@ -3,6 +3,7 @@
 const { HttpsError } = require('firebase-functions/v2/https');
 const gate = require('./city_verification');
 const { requireManager } = require('./membership_authority');
+const { isOpenStaffingRequest, validateMemberPin } = require('./sub_request_map_visibility');
 const { addressCityKey } = require('./swedish_cities');
 const { knownCentroid } = require('./sub_request_publication_location');
 const bucket = 'mapAddressRateState';
@@ -98,9 +99,21 @@ async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch) 
     // Derive the band only from the viewer-authorized feed. Never accept an
     // address or band ID from the caller as the lookup target.
     const band = row.bandId;
-    if (row.showOnMapView !== true || row.useBandMapAddress !== true ||
-        typeof band !== 'string' || !band || /[.#$/\[\]\x00-\x1f\x7f]/.test(band) ||
+    if (row.showOnMapView !== true || typeof band !== 'string' || !band || /[.#$/\[\]\x00-\x1f\x7f]/.test(band) ||
         !city) return null;
+    if (Number.isSafeInteger(row.memberPinRevision)) {
+      // Read the point only after verifying the viewer's feed. A stale copy
+      // must not expose a different publication, a hidden pin or a new audience.
+      const saved = (await db.ref('SubRequests/' + id).get()).val();
+      if (!isOpenStaffingRequest(saved) || !isNewMember(saved) || saved.moderated ||
+          saved.showOnMapView !== true || saved.BandId !== band ||
+          !saved.PublicationId || saved.PublicationId !== row.publicationId ||
+          (saved.mapVisibilityRevision ?? 0) !== row.memberPinRevision ||
+          (saved.City ?? saved.city) !== city || !saved.memberMapPin) return null;
+      const {latitude, longitude} = validateMemberPin(saved.memberMapPin, city);
+      return {latitude, longitude};
+    }
+    if (row.useBandMapAddress !== true) return null;
     const official = (await db.ref('Bands/' + band + '/Address').get()).val();
     target = addressOf({location:official, city});
   } else {

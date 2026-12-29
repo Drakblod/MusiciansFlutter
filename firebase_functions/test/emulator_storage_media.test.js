@@ -201,6 +201,13 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
     });
 
     it('Substitute audio follows the exact publication and Favorites-only audience', async () => {
+      const permission = db.ref(`Bands/${bandId}/MapViewPermission`);
+      const blocked = await request(uids[0], 'POST', {action:'begin'}, {
+        kind:'mapTrack', bandId, fileName:'demo.wav', contentType:'audio/wav',
+        trackTitle:'Solna demo', trackInfo:'Live', byteLength:wave.length,
+      });
+      assert.notEqual(blocked.status, 200);
+      await permission.set({version:1});
       const {id, report} = await track(bandId);
       const publish = async (group, slots, ownerBand = bandId) => {
         const response = await fetch('http://127.0.0.1:5001/' + projectId +
@@ -267,6 +274,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal((await request(uids[0],'DELETE',{id})).status,200);
     });
     it('band Map audio requires current canonical management, never creator or stale role alone',async()=>{
+      await db.ref(`Bands/${bandId}/MapViewPermission`).set({version:1});
       const id=await upload('map');
       assert.equal((await request(uids[1],'DELETE',{id})).status,403);
       await db.ref(`Bands/${bandId}/Members_band/${uids[0]}/Status`).set('removed');

@@ -1,3 +1,4 @@
+import '../widgets/band_map_disclaimer.dart';
 import '../config/feature_toggles.dart';
 import '../utils/catalogue_loading.dart';
 import 'package:flutter/material.dart';
@@ -177,6 +178,7 @@ class _CreateBandScreenState extends State<CreateBandScreen> {
         level: _level,
         location: _cityLocation?.label,
         publicLocation: _cityLocation,
+        mapViewPermissionVersion: _isMapDisclaimerAccepted ? Band.mapPermissionVersion : null,
         rehearsalLocation: _rehearsalLocationController.text.trim(),
         address: _mapViewLocationController.text.trim(),
         rehearsalDayOfWeek: _hasRegularRehearsal ? _rehearsalDay : null,
@@ -626,6 +628,11 @@ class _CreateBandScreenState extends State<CreateBandScreen> {
 
               if (FeatureToggles.enableMapView) ...[
                 OfficialBandAddressField(controller: _mapViewLocationController),
+                BandMapDisclaimer(
+                  accepted: _isMapDisclaimerAccepted,
+                  onChanged: _isSaving ? null : (value) =>
+                      setState(() => _isMapDisclaimerAccepted = value),
+                ),
                 const SizedBox(height: 12),
               ],
               CityLocationPickerField(label: 'City / Country', requiredSelection: true,
@@ -989,57 +996,6 @@ class _CreateBandScreenState extends State<CreateBandScreen> {
                 ),
                 const SizedBox(height: 8),
 
-                // Map Location & Media Permission Disclaimer Container
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBackground,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFF2E2A4E), width: 1.2),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Checkbox(
-                        value: _isMapDisclaimerAccepted,
-                        activeColor: AppTheme.primaryAccent,
-                        checkColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                        side: const BorderSide(color: Colors.white54),
-                        onChanged: (val) {
-                          setState(() {
-                            _isMapDisclaimerAccepted = val ?? false;
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _isMapDisclaimerAccepted = !_isMapDisclaimerAccepted;
-                            });
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Location & Media disclaimer for Map View',
-                                style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'By checking this box, you give MUSICIANS permission to display your band’s location in "Map View" and make your uploaded media available through your band’s map icon. You confirm that you have all necessary rights and permissions for the media you upload.',
-                                style: GoogleFonts.inter(fontSize: 11, color: Colors.white70, height: 1.4),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
               ],
 
               // Band Members Section

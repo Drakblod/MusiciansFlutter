@@ -83,7 +83,7 @@ class EventDetailsPage extends StatefulWidget {
   State<EventDetailsPage> createState() => _EventDetailsPageState();
 }
 
-class _EventDetailsPageState extends State<EventDetailsPage> {
+class _EventDetailsPageState extends State<EventDetailsPage> with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   BandEvent? _event;
   Timer? _rsvpCloseTimer;
@@ -94,16 +94,29 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       event.hasRsvpTimeline &&
       RsvpDeadlineUtils.hasRsvpDeadlinePassed(event, nowMs: _now.millisecondsSinceEpoch);
 
-  void _scheduleRsvpClose(BandEvent? event) {
+  bool get _hasRsvpNotice => widget.notificationNotice != null &&
+      (widget.notificationType == 'event_invite' || widget.notificationType == 'event_reminder');
+
+  void _scheduleRsvpRefresh() {
     _rsvpCloseTimer?.cancel();
-    if (event == null || !event.hasRsvpTimeline) return;
-    final deadline = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(event);
-    if (deadline == null) return;
-    final delay = deadline - _now.millisecondsSinceEpoch;
-    if (delay > 0) {
-      _rsvpCloseTimer = Timer(Duration(milliseconds: delay), () => setState(() {}));
-    }
+    final event = _event;
+    if (event == null || !event.hasRsvpTimeline || event.isLocked) return;
+    final delay = RsvpDeadlineUtils.refreshDelay(event,
+      nowMs: _now.millisecondsSinceEpoch, countdown: _hasRsvpNotice);
+    if (delay != null) _rsvpCloseTimer = Timer(delay, _refreshRsvp);
   }
+
+  void _refreshRsvp() {
+    if (!mounted || _event == null) return;
+    _scheduleRsvpRefresh();
+    setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshRsvp();
+  }
+
   bool _eventResolved = false;
   StreamSubscription<BandEvent?>? _eventSubscription;
   Stream<bool?>? _roomClosed;
@@ -132,6 +145,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // The route argument is only an identity hint. Display data after the
     // exact authorized read model has arrived.
     _event = null;
@@ -167,6 +181,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       return;
     }
     _eventSubscription?.cancel();
+    _rsvpCloseTimer?.cancel();
     if (!mounted) return;
     for (final controller in _draftCommentControllers.values) {
       controller.dispose();
@@ -192,6 +207,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _observedAppState?.removeListener(_onSessionChanged);
     _eventSubscription?.cancel();
     _rsvpCloseTimer?.cancel();
@@ -229,7 +245,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
             }
           }
         });
-        _scheduleRsvpClose(_event);
+        _scheduleRsvpRefresh();
         if (firstLoad) {
           unawaited(_loadMembersAndProfiles());
           unawaited(_loadOwnBandMusicalRole(appState, uid, selectedBand));
@@ -237,6 +253,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
       }
     },onError:(_){
       if (mounted) {
+        _rsvpCloseTimer?.cancel();
         setState(() {
           _event=null;_eventResolved=true;_canManageEvent=false;
         });
@@ -733,12 +750,17 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
     // whether its call to action still applies, even while the page is open.
     final showNotice = switch (widget.notificationType) {
       'event_invite' || 'event_reminder' => !isRsvpDisabled && event.requireResponse &&
+          currentUserId != null && !event.excludedMemberIds.contains(currentUserId) &&
           (hasSchedule ? needsScheduleResponse :
               classifyEventResponse(legacyDetails?.status) == EventResponseStatus.noAnswer),
       'event_finalized' => event.isLocked,
       'event_ready_to_finalize' => !event.isLocked,
       _ => true,
     };
+    // A missing notice is intentional for an older or ineligible route.
+    final activeNotice = _hasRsvpNotice && event.hasRsvpTimeline
+        ? RsvpDeadlineUtils.liveNotice(event, nowMs: now.millisecondsSinceEpoch)
+        : widget.notificationNotice;
 
     return GradientScaffold(
       appBar: const CustomTopBar(
@@ -759,7 +781,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> {
                   containerId: widget.bandId,
                 ),
               ),
-            if (widget.notificationNotice case final String notice when showNotice)
+            if (activeNotice case final String notice when showNotice)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(notice),

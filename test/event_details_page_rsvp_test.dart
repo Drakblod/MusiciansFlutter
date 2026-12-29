@@ -199,6 +199,7 @@ void main() {
     String currentUserId = 'user_1',
     DateTime Function()? clock,
     String? reminderNotice,
+    String noticeType = 'event_reminder',
   }) {
     mockFirebase.mockEvent = event;
     mockFirebase.mockMembers = [
@@ -212,12 +213,62 @@ void main() {
           bandId: 'band_1',
           eventId: event.id ?? 'evt_1',
           initialEvent: event,
-          notificationType: reminderNotice == null ? null : 'event_reminder',
+          notificationType: reminderNotice == null ? null : noticeType,
           notificationNotice: reminderNotice,
           clock: clock,
         ),
       ),
     );
+  }
+
+  for (final minutes in [20, 40, 84 * 60]) {
+    testWidgets('Open invitation follows live RSVP stages and closes at $minutes minutes', (tester) async {
+      final start = DateTime.utc(2027, 1, 1);
+      final first = minutes == 20 ? 10 : minutes == 40 ? 20 : 48 * 60;
+      final last = minutes == 20 ? 15 : minutes == 40 ? 30 : 72 * 60;
+      final atFirst = start.add(Duration(minutes: first));
+      final atLast = start.add(Duration(minutes: last));
+      final close = start.add(Duration(minutes: minutes));
+      var now = atFirst.subtract(const Duration(seconds: 9));
+      final event = BandEvent.fromJson({
+        'title': 'Two sets', 'startDateTime': '2027-01-08T19:00:00Z',
+        'endDateTime': '2027-01-09T21:00:00Z',
+        'createdAt': start.millisecondsSinceEpoch, 'requireResponse': true,
+        'rsvpTimeline': BandEvent.shortTimelines[minutes] ?? BandEvent.stagedRsvpTimeline,
+        'rehearsals': [
+          {'id':'first', 'date':'2027-01-08', 'startTime':'19:00', 'endTime':'21:00'},
+          {'id':'second', 'date':'2027-01-09', 'startTime':'19:00', 'endTime':'21:00'},
+        ],
+        'ScheduleResponses': {
+          'first': {'user_1': {'status':'YES', 'timestamp':start.toIso8601String()}},
+        },
+      }, 'evt_1');
+      await tester.pumpWidget(createTestWidget(
+        event: event, mockFirebase: MockEventDetailsFirebaseService(), clock: () => now,
+        noticeType: 'event_invite', reminderNotice: 'First reminder in less than 1 min.',
+      ));
+      await tester.pump();
+      expect(find.textContaining('First reminder in less than 1 min.'), findsOneWidget);
+      now = atFirst;
+      await tester.pump(const Duration(seconds: 9));
+      final untilLast = minutes > 40 ? '24h' : '${last-first}m';
+      expect(find.textContaining('Final reminder in $untilLast.'), findsOneWidget);
+      expect(find.textContaining('First reminder in'), findsNothing);
+      now = atFirst.add(const Duration(minutes: 1));
+      await tester.pump(const Duration(minutes: 1));
+      final remaining = minutes > 40 ? '35h 59m' : '${minutes-first-1}m';
+      expect(find.textContaining('RSVP closes in $remaining.'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      now = atLast;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.textContaining('Final reminder in'), findsNothing);
+      expect(find.textContaining('look for a substitute'), findsOneWidget);
+      now = close;
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.textContaining('look for a substitute'), findsNothing);
+      expect(find.text('Response deadline passed'), findsOneWidget);
+    });
   }
 
   for (final pending in [true, false]) {

@@ -24,6 +24,10 @@ class Band {
   final String? style;
   final String? level;
   final String? address;
+  // null omits the change on save, 0 explicitly withdraws permission.
+  static const mapPermissionVersion = 1;
+  final int? mapViewPermissionVersion;
+  bool get hasMapPermission => mapViewPermissionVersion == mapPermissionVersion;
   final String? contact;
   final String? members;
   final String? history;
@@ -53,6 +57,7 @@ class Band {
     this.style,
     this.level,
     this.address,
+    this.mapViewPermissionVersion,
     this.contact,
     this.members,
     this.history,
@@ -71,7 +76,10 @@ class Band {
       });
     }
 
+    final permission = json['MapViewPermission'];
+    final version = permission is Map ? permission['version'] : null;
     return Band(
+      mapViewPermissionVersion: version is int ? version : null,
       id: keyId,
       ensembleType: json['EnsembleType']?.toString(),
       name: json['Name']?.toString(),
@@ -129,6 +137,8 @@ class Band {
       'Style': style,
       'Level': level,
       'Address': address,
+      if (mapViewPermissionVersion != null)
+        'MapViewPermission': {'version': mapViewPermissionVersion},
       'Contact': contact,
       'Members': members,
       'History': history,

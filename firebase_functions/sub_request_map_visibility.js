@@ -24,6 +24,24 @@ const validPoint = (latitude, longitude) =>
   Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 &&
   (latitude !== 0 || longitude !== 0);
 
+// Only a deliberate selection may override the city on the map. The
+// underlying recruitment location and every list projection stay city-only.
+function validateMemberPin(pin, city) {
+  if (!pin || typeof pin !== 'object' || Array.isArray(pin) ||
+      Object.keys(pin).some(k => !['city', 'latitude', 'longitude'].includes(k)) ||
+      typeof city !== 'string' || !city.trim() || city !== pin.city ||
+      !validPoint(pin.latitude, pin.longitude)) {
+    throw new HttpsError('invalid-argument', 'Invalid recruitment map pin.');
+  }
+  return {city, latitude: pin.latitude, longitude: pin.longitude};
+}
+
+function memberMapFields(row) {
+  if (row.showOnMapView !== true) return {};
+  if (row.memberMapPin) return {memberPinRevision: row.mapVisibilityRevision ?? 0};
+  return row.useBandMapAddress === true ? {useBandMapAddress: true} : {};
+}
+
 function isCityPoint(request) {
   return [request.LocationPrecision, request.locationPrecision]
     .some(value => authority.normalize(value) === 'city');
@@ -67,7 +85,8 @@ function coordinateFields(point) {
 
 async function setMapVisibility(db, uid, data, isNewMemberRequest) {
   const { subRequestId, showOnMapView, pin } = data;
-  const allowed = ['action', 'subRequestId', 'showOnMapView', 'pin'];
+  const allowed = ['action', 'subRequestId', 'showOnMapView', 'pin', 'memberMapPin'];
+  const editingMemberPin = data.memberMapPin !== undefined;
   if (typeof showOnMapView !== 'boolean' || Object.keys(data).some(key => !allowed.includes(key))) {
     throw new HttpsError('invalid-argument', 'Invalid map visibility update.');
   }
@@ -83,6 +102,13 @@ async function setMapVisibility(db, uid, data, isNewMemberRequest) {
     throw new HttpsError('failed-precondition', 'This request is no longer open.');
   }
   const owner = await authority.authorizeRequest(db, uid, before);
+  if (showOnMapView) await authority.requireMapPermission(db, owner.bandId);
+  if (editingMemberPin && (!owner.bandId || !isNewMemberRequest(before) || !showOnMapView || pin)) {
+    throw new HttpsError('invalid-argument', 'A visible band recruitment request is required.');
+  }
+  // An explicit null restores automatic placement. An omitted field only toggles visibility.
+  const memberPin = editingMemberPin && data.memberMapPin !== null
+    ? validateMemberPin(data.memberMapPin, before.City ?? before.city) : null;
   const sameAuthorization = row =>
     ['BandId','bandId','EventId','eventId','CreatorUserId','creatorUserId','UserId','userId','createdBy']
       .every(key => row[key] === before[key]);
@@ -96,10 +122,18 @@ async function setMapVisibility(db, uid, data, isNewMemberRequest) {
         (point && (point.latitude !== pin.latitude || point.longitude !== pin.longitude)))) {
       return undefined;
     }
+    if (editingMemberPin && (!isNewMemberRequest(current) ||
+        (current.City ?? current.city) !== (before.City ?? before.city))) return undefined;
+    const savedPin = current.memberMapPin;
+    const changed = editingMemberPin && (memberPin
+      ? savedPin?.city !== memberPin.city || savedPin?.latitude !== memberPin.latitude ||
+        savedPin?.longitude !== memberPin.longitude
+      : !!savedPin);
     const previous = mapVisibilityFields(current);
-    if (previous.showOnMapView === showOnMapView && (!pin || point)) return current;
+    if (!changed && previous.showOnMapView === showOnMapView && (!pin || point)) return current;
     return {
       ...current, showOnMapView,
+      ...(editingMemberPin ? {memberMapPin: memberPin} : {}),
       ...(pin && !point ? coordinateFields({ latitude: pin.latitude, longitude: pin.longitude }) : {}),
       mapVisibilityRevision: (previous.mapVisibilityRevision ?? 0) + 1,
     };
@@ -126,6 +160,9 @@ async function setMapVisibility(db, uid, data, isNewMemberRequest) {
     }
     return {
       ...current, ...fields,
+      ...(isNewMemberRequest(saved) ? {
+        memberPinRevision: null, useBandMapAddress: null, ...memberMapFields(saved),
+      } : {}),
       ...(point && exactStreetAddress(current, isNewMemberRequest) === confirmedAddress ? {
         ...point, locationPrecision: 'exact', locationStatus: 'resolved',
         Latitude: null, Longitude: null, LocationPrecision: null, LocationStatus: null,
@@ -135,4 +172,7 @@ async function setMapVisibility(db, uid, data, isNewMemberRequest) {
   return { success: true };
 }
 
-module.exports = { mapVisibilityFields, preserveExactPoint, setMapVisibility };
+module.exports = {
+  mapVisibilityFields, preserveExactPoint, setMapVisibility,
+  validateMemberPin, memberMapFields, isOpenStaffingRequest,
+};

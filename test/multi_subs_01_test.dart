@@ -89,6 +89,7 @@ class MockMultiSubsFirebaseService extends FirebaseService {
     return Band(
       id: bandId,
       name: userBands[bandId] ?? 'Electric Dreamers',
+      mapViewPermissionVersion: Band.mapPermissionVersion,
       userRole: userRoles[bandId] ?? 'Leader',
       membersBand: {for (final member in await getBandMembersAsync(bandId)) member.userId!: member},
       location: 'Stockholm, Sweden',

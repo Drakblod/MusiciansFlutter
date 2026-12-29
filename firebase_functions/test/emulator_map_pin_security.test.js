@@ -450,8 +450,15 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
     it(`AUTH guard: active ${role} creates and manages exact-band pins`, async()=>{
       const bandId='map_auth_'+role;
       await adminDb.ref(`Bands/${bandId}`).set({Name:'Map authority',Members_band:{[userAlice]:{Role:role,Status:'active'}}});
-      const created=await httpsCallable(clientFunctionsAlice,'createMapPin')({bandId,eventType:'gigConcert',latitude:59.33,longitude:18.06});
+      const permission = adminDb.ref(`Bands/${bandId}/MapViewPermission`);
+      const create = () => httpsCallable(clientFunctionsAlice,'createMapPin')({bandId,eventType:'gigConcert',latitude:59.33,longitude:18.06});
+      await assert.rejects(create(), e=>e.details?.reason==='band-map-permission-required');
+      await permission.set({version:1});
+      const created = await create();
       await httpsCallable(clientFunctionsAlice,'updateMapPin')({pinId:created.data.id,title:'Authorized'});
+      await permission.remove();
+      await assert.rejects(httpsCallable(clientFunctionsAlice,'updateMapPin')({pinId:created.data.id,title:'Blocked'}),
+        e=>e.details?.reason==='band-map-permission-required');
       await httpsCallable(clientFunctionsAlice,'deleteMapPin')({pinId:created.data.id});
     });
   }
@@ -548,6 +555,28 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
         const outsiderPublish = httpsCallable(clientFunctionsCarol, 'publishSubRequestGroup');
         await assert.rejects(call('forbidden', [slot('blocked', address)], { bandId }, outsiderPublish),
           error => error.code === 'functions/permission-denied');
+        const permission = adminDb.ref(`Bands/${bandId}/MapViewPermission`);
+        const needsPermission = error => error.details?.reason === 'band-map-permission-required';
+        const hiddenSlot = slot('before_approval', address, {showOnMapView:false});
+        await assert.rejects(call('blocked_group', [hiddenSlot, slot('blocked_pin', address)], {bandId}), needsPermission);
+        assert.equal((await canonical('before_approval').get()).exists(), false);
+        const legacy = slot('legacy_coordinates', address, {
+          LocationStatus:'resolved', Latitude:point.lat, Longitude:point.lng,
+        });
+        delete legacy.showOnMapView;
+        await call('legacy_placement', [legacy], {bandId});
+        assert.equal((await publicRow('legacy_coordinates')).showOnMapView, false);
+        await call('list_band', [hiddenSlot], {bandId});
+        const toggle = showOnMapView => publish({action:'setMapVisibility', subRequestId:hiddenSlot.slotId, showOnMapView});
+        await assert.rejects(toggle(true), needsPermission);
+        await permission.set({version:1});
+        await toggle(true);
+        await permission.remove();
+        assert.equal((await publicRow('before_approval')).showOnMapView, true);
+        await toggle(false);
+        assert.equal((await publicRow('before_approval')).showOnMapView, false);
+        await assert.rejects(toggle(true), needsPermission);
+        await permission.set({version:1});
         await call('city_pins', [slot('sub', address), slot('other', address, { RequestType: 'Other' }),
           slot('private', address, { searchSource: 'favorites', targetUserIds: [userBob] })]);
         for (const id of ['sub', 'other']) {
@@ -669,6 +698,64 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
         assert.strictEqual(member.mapAddressResolved, undefined);
         assert.equal(member.useBandMapAddress, undefined);
         await adminDb.ref('Bands/' + bandId + '/Address').set('Torggatan 14, Ljusdal');
+        const pin = {city:'Ljusdal', latitude:point.lat, longitude:point.lng};
+        const memberSlot = (id, fields = {}) => slot(id, 'Ljusdal', {
+          RequestType:'New Band Member', City:'Ljusdal', Latitude:city.lat, Longitude:city.lng,
+          LocationPrecision:'city', memberMapPin:pin, ...fields,
+        });
+        for (const invalid of [{...pin, latitude:92}, {...pin, city:'Solna'}, {...pin, address},
+            {...pin, longitude:'16'}, {...pin, latitude:0, longitude:0}]) {
+          await assert.rejects(call('bad_member', [memberSlot('bad_member', {memberMapPin:invalid})], {bandId}));
+        }
+        await assert.rejects(call('bad_member', [memberSlot('bad_member', {showOnMapView:false})], {bandId}));
+        await assert.rejects(call('bad_member', [memberSlot('bad_member')]));
+        await assert.rejects(call('bad_member', [memberSlot('bad_member', {RequestType:'Other'})], {bandId}));
+        assert.equal((await canonical('bad_member').get()).exists(),false);
+        await permission.remove();
+        await assert.rejects(call('before_consent', [memberSlot('manual')], {bandId}), needsPermission);
+        await permission.set({version:1});
+        await call('manual', [memberSlot('manual', {useBandMapAddress:true})], {bandId});
+        const readPin = async (client, id) => (await httpsCallable(client,'resolveMapAddress')({
+          source:'request', id:id+'_'+variant, address:'Ljusdal', city:'Ljusdal',
+        })).data;
+        const manual = await publicRow('manual');
+        assert.equal(manual.memberPinRevision,0);
+        assert.equal(manual.memberMapPin,undefined);
+        assert.equal(manual.useBandMapAddress,undefined);
+        assert.deepEqual(pointOf(manual), [61.8,16.1,'city']);
+        assert(!JSON.stringify(manual).includes('Torggatan'));
+        assert.deepEqual(await readPin(clientFunctionsCarol,'manual'),{latitude:pin.latitude,longitude:pin.longitude});
+        await call('private_member', [memberSlot('private_member', {
+          searchSource:'favorites', targetUserIds:[userBob],
+        })], {bandId});
+        const privateId = 'private_member_'+variant;
+        assert.equal(await publicRow('private_member'),null);
+        const privateMember = favorite.ref('userSubRequestFeed/'+userBob+'/'+privateId);
+        assert.equal((await assertSucceeds(privateMember.get())).val().memberMapPin,undefined);
+        await assertFails(favorite.ref('SubRequests/'+privateId).get());
+        assert.equal(await readPin(clientFunctionsCarol,'private_member'),null);
+        assert.deepEqual(await readPin(clientFunctionsBob,'private_member'),{latitude:pin.latitude,longitude:pin.longitude});
+        const move = {action:'setMapVisibility', subRequestId:privateId, showOnMapView:true,
+          memberMapPin:{...pin, latitude:61.83}};
+        await assert.rejects(outsiderPublish(move));
+        await assert.rejects(publish({...move, memberMapPin:{...pin,city:'Solna'}}));
+        await assert.rejects(publish({...move, showOnMapView:false}));
+        await publish(move);
+        await publish(move);
+        assert.equal((await privateMember.get()).val().memberPinRevision,1);
+        assert.deepEqual(await readPin(clientFunctionsBob,'private_member'),{latitude:61.83,longitude:pin.longitude});
+        assert.equal(await readPin(clientFunctionsCarol,'private_member'),null);
+        const visibility = {action:'setMapVisibility',subRequestId:privateId};
+        await publish({...visibility,showOnMapView:false});
+        assert.equal(await readPin(clientFunctionsBob,'private_member'),null);
+        await publish({...visibility,showOnMapView:true});
+        assert.equal((await readPin(clientFunctionsBob,'private_member')).latitude,61.83);
+        await publish({...move,memberMapPin:null});
+        assert.equal(await readPin(clientFunctionsBob,'private_member'),null);
+        assert.equal((await canonical('private_member').get()).val().memberMapPin,undefined);
+        assert.equal((await privateMember.get()).val().memberPinRevision,undefined);
+        await publish({...move,subRequestId:'manual_'+variant,memberMapPin:null});
+        assert.equal((await publicRow('manual')).useBandMapAddress,true);
         for (const id of ['sax', 'drums']) {
           await call('member_' + id, [slot(id, 'Ljusdal', {
             RequestType:'New Member', City:'Ljusdal', VoicePart:id, Latitude:city.lat,

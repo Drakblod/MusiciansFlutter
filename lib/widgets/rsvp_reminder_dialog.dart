@@ -94,13 +94,8 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   }
 
   String? get _nextReminder {
-    final offsets = RsvpDeadlineUtils.reminderOffsets(widget.event);
-    if (offsets == null) return null;
-    final elapsed = _nowMs - widget.event.createdAt;
-    final first = offsets.first.inMilliseconds - elapsed;
-    if (first > 0) return 'First reminder in ${_formatRemainingTime(first)}';
-    final last = offsets.last.inMilliseconds - elapsed;
-    return last > 0 ? 'Final reminder in ${_formatRemainingTime(last)}' : null;
+    final next = RsvpDeadlineUtils.nextReminder(widget.event, nowMs: _nowMs);
+    return next == null ? null : '${next.label} in ${_formatRemainingTime(next.remainingMs)}';
   }
 
   // Receipt state
@@ -140,11 +135,8 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
 
   void _scheduleDeadlineRefresh() {
     _deadlineTimer?.cancel();
-    final remainingMs = _remainingMs;
-    if (remainingMs == null || remainingMs <= 0) return;
-    final delay = Duration(milliseconds: remainingMs);
-    const maxDelay = Duration(minutes: 1);
-    _deadlineTimer = Timer(delay > maxDelay ? maxDelay : delay, _refreshDeadline);
+    final delay = RsvpDeadlineUtils.refreshDelay(widget.event, nowMs: _nowMs);
+    if (delay != null) _deadlineTimer = Timer(delay, _refreshDeadline);
   }
 
   void _refreshDeadline() {
@@ -238,13 +230,8 @@ class _RsvpReminderDialogState extends State<RsvpReminderDialog>
   }
 
   String _formatRemainingTime(int remainingMs) {
-    final remaining = Duration(milliseconds: remainingMs);
-    if (remaining.inMinutes == 0) return 'Less than 1 min';
-    final hours = remaining.inHours;
-    final minutes = remaining.inMinutes.remainder(60);
-    if (hours == 0) return '${minutes}m';
-    if (minutes == 0) return '${hours}h';
-    return '${hours}h ${minutes}m';
+    final text = RsvpDeadlineUtils.formatRemainingTime(remainingMs);
+    return text[0].toUpperCase() + text.substring(1);
   }
 
   String _formatEventDate() {

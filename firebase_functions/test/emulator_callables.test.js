@@ -1571,6 +1571,7 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
         const bandId = 'band_membership_pin_test';
         await adminDb.ref(`Bands/${bandId}`).set({
           Name: 'Pin Test Band',
+          MapViewPermission: {version: 1},
           Members_band: {
             user_a: { Role: 'Admin', Status: 'active' },
           },
@@ -1726,6 +1727,7 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
         const bandId = 'band_auth_matrix_test';
         await adminDb.ref(`Bands/${bandId}`).set({
           Name: 'Matrix Band',
+          MapViewPermission: {version: 1},
           Members_band: {
             user_a: { Role: 'Admin', Status: 'active' },  // Creator has active management authority
             user_b: { Role: 'Leader' },  // user_b is Leader
@@ -1901,6 +1903,7 @@ describe('Real Cloud Functions Emulator Integration Tests (JS Client SDK + Emula
         const bandId = 'band_del_test_1';
         await adminDb.ref(`Bands/${bandId}`).set({
           Name: 'Band Del Test',
+          MapViewPermission: {version: 1},
           Members_band: {
             user_b: { Role: 'Leader' },
             user_a: { Role: 'Admin', Status: 'active' },

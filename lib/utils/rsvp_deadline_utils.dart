@@ -71,6 +71,51 @@ class RsvpDeadlineUtils {
     return (title: 'EVENT REQUEST', body: 'Please respond before the first reminder.');
   }
 
+  static String formatRemainingTime(int ms) {
+    final remaining = Duration(milliseconds: ms);
+    if (remaining.inMinutes < 1) return 'less than 1 min';
+    final hours = remaining.inHours;
+    final minutes = remaining.inMinutes.remainder(60);
+    if (hours == 0) return '${minutes}m';
+    if (minutes == 0) return '${hours}h';
+    return '${hours}h ${minutes}m';
+  }
+
+  static ({String label, int remainingMs})? nextReminder(BandEvent event, {required int nowMs}) {
+    final offsets = reminderOffsets(event);
+    if (offsets == null) return null;
+    final elapsed = nowMs - event.createdAt;
+    final first = offsets.first.inMilliseconds - elapsed;
+    if (first > 0) return (label: 'First reminder', remainingMs: first);
+    final last = offsets.last.inMilliseconds - elapsed;
+    return last > 0 ? (label: 'Final reminder', remainingMs: last) : null;
+  }
+
+  /// Match the authorized notice on open, then follow the publication clock.
+  static String? liveNotice(BandEvent event, {required int nowMs}) {
+    final deadline = calculateEffectiveRsvpDeadlineMs(event);
+    final copy = stagedReminderCopy(event, nowMs: nowMs);
+    if (deadline == null || copy == null || event.isLocked) return null;
+    final next = nextReminder(event, nowMs: nowMs);
+    return [
+      copy.body,
+      if (next != null) '${next.label} in ${formatRemainingTime(next.remainingMs)}.',
+      'RSVP closes in ${formatRemainingTime(deadline - nowMs)}.',
+    ].join(' ');
+  }
+
+  /// Keep minute-resolution text fresh and never skip a stage boundary,
+  /// including when the page opened only seconds before a reminder.
+  static Duration? refreshDelay(BandEvent event, {required int nowMs, bool countdown = true}) {
+    final deadline = calculateEffectiveRsvpDeadlineMs(event);
+    if (deadline == null || deadline <= nowMs) return null;
+    final remaining = deadline - nowMs;
+    if (!countdown) return Duration(milliseconds: remaining);
+    final next = nextReminder(event, nowMs: nowMs);
+    final untilChange = next?.remainingMs ?? remaining;
+    return Duration(milliseconds: untilChange.clamp(1, Duration.millisecondsPerMinute));
+  }
+
   static bool hasRsvpDeadlinePassed(BandEvent event, {required int nowMs}) {
     final deadlineMs = calculateEffectiveRsvpDeadlineMs(event);
     return deadlineMs != null && nowMs >= deadlineMs;

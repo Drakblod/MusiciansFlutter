@@ -84,6 +84,43 @@ for (const ruleFile of ['database.rules.json','database.transitional.rules.json'
         .map(root => [root + '/' + id, null]))));
   });
 
+  it('records a private manager approval per band, preserves it on retry and allows withdrawal', async () => {
+    const field = 'MapViewPermission';
+    const metadata = {Name: 'Map band', [field]: {version: 1}};
+    const path = `Bands/${band}/${field}`;
+    const read = () => db.ref(path).get().then(s => s.val());
+    const publicMember = env.authenticatedContext(uid.member).database();
+    const admin = env.authenticatedContext(uid.admin).database();
+    await denied(mutation('member', 'metadata', {metadata}));
+    await denied(mutation('other', 'metadata', {metadata}));
+    for (const value of [true, null, {}, {version: 2}, {version: '1'}, {version: 1, acceptedBy: uid.other}]) {
+      await denied(mutation('leader', 'metadata', {metadata: {[field]: value}}));
+    }
+    assert.equal(await read(), null);
+    await mutation('leader', 'create', {bandId: 'created_' + band, metadata});
+    assert.equal((await db.ref('Bands/created_' + band + '/' + field + '/acceptedBy').get()).val(), uid.leader);
+    assert.equal(await read(), null);
+    const args = {metadata, operationId: 'approve'};
+    await mutation('admin', 'metadata', args);
+    const first = await read();
+    assert.equal(first.acceptedBy, uid.admin);
+    assert.equal(first.version, 1);
+    assert(Number.isSafeInteger(first.acceptedAt));
+    await mutation('admin', 'metadata', args);
+    await mutation('leader', 'metadata', {metadata: {About:'Legacy edit'}});
+    await mutation('leader', 'metadata', {metadata});
+    assert.deepEqual(await read(), first);
+    assert.equal((await assertSucceeds(publicMember.ref(path + '/version').get())).val(), 1);
+    await assertFails(env.authenticatedContext(uid.other).database().ref(path + '/version').get());
+    await assertFails(admin.ref(path).get());
+    await assertFails(publicMember.ref(path + '/acceptedBy').get());
+    await assertFails(admin.ref(path + '/version').set(1));
+    await denied(mutation('member', 'metadata', {metadata:{[field]:{version:0}}}));
+    await mutation('leader', 'metadata', {metadata:{[field]:{version:0}}});
+    await mutation('admin', 'metadata', args);
+    assert.equal(await read(), null);
+  });
+
   it('creates mixed legacy and musical members atomically without changing authority', async () => {
     const created = 'created_' + band;
     const args = {

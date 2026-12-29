@@ -11,8 +11,8 @@ class ReleaseTests(unittest.TestCase):
         self.sha = 'a' * 40
         self.dbs = [dict(name=release.INSTANCE, location='europe-west1', type='DEFAULT_DATABASE', state='ACTIVE')]
         self.functions = []
-        for name in (*release.READERS, release.WRITER, release.SHORT):
-            v1 = name in ('checkEventReminders', 'onBandEventCreated', 'onEventResponseChanged')
+        for name in (*release.MAP_SETUP, *release.MAP_WRITERS, release.HOURLY, release.SHORT):
+            v1 = name == 'checkEventReminders'
             region = 'us-central1' if name == 'checkEventReminders' else 'europe-west1'
             self.functions.append(dict(id=name, project='musiciansapp-35f70', region=region,
                                        runtime='nodejs22', platform='gcfv1' if v1 else 'gcfv2',
@@ -21,15 +21,14 @@ class ReleaseTests(unittest.TestCase):
             if name in ('checkEventReminders', 'checkShortRsvpReminders'):
                 self.functions[-1].update(scheduleTrigger={}, uri='https://example.invalid/' + name)
 
-    def test_minute_scheduler_only_creation(self):
-        self.assertIsNone(release.check_targets(self.functions[:-1], self.dbs, allow_new=True))
+    def test_existing_schedulers_required(self):
         self.assertEqual(release.check_targets(self.functions, self.dbs), self.functions[-1])
         for rows in [self.functions[:-1], self.functions + [self.functions[-1]],
                      [*self.functions[:-1], dict(self.functions[-1], region='us-central1')]]:
             with self.assertRaises(SystemExit):
                 release.check_targets(rows, self.dbs)
         with self.assertRaises(SystemExit):
-            release.check_targets(self.functions[1:], self.dbs, allow_new=True)
+            release.check_targets(self.functions[1:], self.dbs)
 
     @patch('builtins.print')
     @patch('firebase_release.subprocess.run')
@@ -37,13 +36,10 @@ class ReleaseTests(unittest.TestCase):
         short = self.functions[-1]
         job = dict(state='ENABLED', schedule='* * * * *', uri=short['uri'])
         run.return_value.stdout = 'null'
-        release.check_scheduler(None)
         with self.assertRaises(SystemExit):
             release.check_scheduler(short)
         run.return_value.stdout = json.dumps(job)
         release.check_scheduler(short)
-        with self.assertRaises(SystemExit):
-            release.check_scheduler(None)
         for key in ['uri', 'schedule', 'state']:
             run.return_value.stdout = json.dumps({**job, key:'other'})
             with self.assertRaises(SystemExit):
@@ -55,12 +51,12 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.commands(mode, self.sha, value)
         stages = release.commands('deploy', self.sha, self.sha)
-        self.assertEqual(stages, ['database', 'functions:checkShortRsvpReminders',
-            'functions:onBandEventCreated,functions:onBandEventReadModelWritten,'
-            'functions:onEventResponseChanged,functions:onBandMemberWritten,'
-            'functions:onCatalogueBandWritten,functions:listNotificationFeed,'
-            'functions:resolveNotification,functions:triggerEventReminder,functions:checkEventReminders',
-            'functions:mutateBandEvent'])
+        self.assertEqual(stages, [
+            'database',
+            'functions:mutateBandMembership,functions:resolveMapAddress',
+            'functions:publishSubRequestGroup,functions:createMapPin,'
+            'functions:updateMapPin,functions:storageMedia',
+        ])
 
     def test_wrong_targets_fail_closed(self):
         release.check_targets(self.functions, self.dbs)

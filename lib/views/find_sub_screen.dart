@@ -1,3 +1,4 @@
+import '../widgets/band_map_disclaimer.dart';
 import '../widgets/map_track.dart';
 import '../widgets/request_management_gate.dart';
 import '../utils/catalogue_loading.dart';
@@ -202,6 +203,7 @@ class FindSubScreen extends StatelessWidget {
         bandId: band.id,
         bandName: band.name,
         bandAddress: band.address,
+        hasMapPermission: band.hasMapPermission,
         initialRequest: initialRequest,
       ),
     );
@@ -419,12 +421,14 @@ class _FindSubForm extends StatefulWidget {
   final String? bandId;
   final SubRequest? initialRequest;
 
+  final bool hasMapPermission;
   final String? bandAddress;
   final String? bandName;
 
   const _FindSubForm({
     required this.bandName,
     required this.bandAddress,
+    required this.hasMapPermission,
     this.eventId,
     this.bandId,
     this.initialRequest,
@@ -444,7 +448,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
   final _newMemberDescriptionController = TextEditingController();
   final _newMemberLocationController = TextEditingController();
   CanonicalLocation? _newMemberCanonicalLocation;
-  late final CanonicalLocation? _officialBandCity;
+  CanonicalLocation? _memberPin;
+  late String? _memberBandAddress = widget.bandAddress;
+  CanonicalLocation? _officialBandCity;
+  bool get _hasMemberCity => _newMemberCanonicalLocation?.precision == LocationPrecision.city &&
+      _newMemberCanonicalLocation!.hasValidCoordinates;
   String? _existingRequestGroupId;
   String? _canonicalMultipleEventParentId;
 
@@ -475,6 +483,69 @@ class _FindSubScreenState extends State<_FindSubForm> {
       : null;
   bool _isSubmitting = false;
   String? _mapPublishError;
+  late bool _hasMapPermission = widget.hasMapPermission;
+
+  bool _openingBandSettings = false;
+
+  Future<void> _openBandSettings() async {
+    if (_openingBandSettings || _isSubmitting) return;
+    final state = context.read<AppState>();
+    final uid = state.currentUserId;
+    _openingBandSettings = true;
+    try {
+      final band = await state.resolveAuthorizedBand(widget.bandId, requireManager: true);
+      if (!mounted || band == null || uid != state.currentUserId || _isSubmitting) return;
+      if (band.hasMapPermission) {
+        setState(() => _hasMapPermission = true);
+        return;
+      }
+      await Navigator.of(context).pushNamed('/edit-band', arguments: band);
+      if (!mounted || uid != state.currentUserId) return;
+      final refreshed = await state.resolveAuthorizedBand(widget.bandId, requireManager: true);
+      if (!mounted || refreshed == null || uid != state.currentUserId) return;
+      setState(() {
+        _hasMapPermission = refreshed.hasMapPermission;
+        if (_memberBandAddress != refreshed.address &&
+            (widget.initialRequest == null || widget.initialRequest!.usesBandMapAddress)) {
+          _memberBandAddress = refreshed.address;
+          _officialBandCity = LocationService.resolveEventCity(refreshed.address ?? '');
+          _newMemberCanonicalLocation = _officialBandCity;
+          _memberPin = null;
+          _newMemberLocationController.text = _officialBandCity == null
+              ? '' : '${_officialBandCity!.locationLabel}, Sweden';
+        }
+      });
+    } catch (_) {
+      if (mounted && uid == state.currentUserId) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not load band settings. Please try again.'),
+        ));
+      }
+    } finally {
+      _openingBandSettings = false;
+    }
+  }
+
+  void _permissionMissing() {
+    setState(() => _hasMapPermission = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: const Text(BandMapDisclaimer.guidance),
+      action: SnackBarAction(label: 'Edit Band', onPressed: () {
+        if (mounted) _openBandSettings();
+      }),
+    ));
+  }
+
+  Future<bool> _canPublish(AppState state, bool onMap) async {
+    final band = await state.resolveAuthorizedBand(widget.bandId, requireManager: true);
+    if (!mounted || band == null) return false;
+    if (onMap && !band.hasMapPermission) {
+      _permissionMissing();
+      return false;
+    }
+    return true;
+  }
+
   bool _isLoading = true;
 
   String? _staffingError;
@@ -561,7 +632,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     final savedMember = initial != null && initial.isNewMember ? initial : null;
     // Keep an explicitly chosen city when reopening a city-only request.
     _officialBandCity = savedMember == null || savedMember.usesBandMapAddress
-        ? LocationService.resolveEventCity(widget.bandAddress ?? '')
+        ? LocationService.resolveEventCity(_memberBandAddress ?? '')
         : null;
     final city = savedMember?.city ?? savedMember?.location ?? '';
     _newMemberCanonicalLocation = _officialBandCity ?? LocationService.resolveEventCity(city);
@@ -1356,19 +1427,42 @@ class _FindSubScreenState extends State<_FindSubForm> {
   );
 
   bool get _useBandStreet => _officialBandCity != null &&
-      eventLocationMapUri(widget.bandAddress) != null;
+      eventLocationMapUri(_memberBandAddress) != null;
+
+  Future<void> _pickMemberPin() async {
+    final city = _newMemberCanonicalLocation;
+    if (city == null || !_hasMemberCity || !_showNewMemberOnMap || !_hasMapPermission) return;
+    final label = city.locationLabel;
+    final pin = await showRequestMapPinPicker(
+      context, label, initialPin: _memberPin, recruitment: true,
+      preview: _memberPin == null && _useBandStreet && widget.bandId != null
+          ? context.read<AppState>().firebaseService.previewRequestAddress(
+              widget.bandId!, _memberBandAddress!.trim())
+          : null,
+    );
+    if (!mounted || pin == null || !_showNewMemberOnMap ||
+        city != _newMemberCanonicalLocation || _isSubmitting) return;
+    setState(() => _memberPin = pin);
+  }
 
   String get _memberMapHelp {
+    if (_memberPin != null && _showNewMemberOnMap) {
+      return 'Map View will show the exact spot you selected for this request. '
+          'The listing will still show only the city.';
+    }
     final city = _officialBandCity;
     if (city == null) {
-      return 'Confirm your city to show an approximate pin in Map View. No street address is shown.';
+      return !_hasMemberCity
+          ? 'Confirm your city to show an approximate pin in Map View. No street address is shown.'
+          : 'Map View will show an approximate city location. Use Set Map Pin to adjust it.';
     }
     if (!_useBandStreet) {
       return 'Map View will show an approximate pin in ${city.locationLabel}, Sweden, '
-          'based on the Official Band Address.';
+          'based on the Official Band Address. Use Set Map Pin to adjust it.';
     }
-    return 'Map View will try to place the pin at the Official Band Address (${widget.bandAddress!.trim()}). '
-        'If it cannot be matched, the pin shows an approximate location in ${city.locationLabel}.';
+    return 'Map View will try to place the pin at the Official Band Address (${_memberBandAddress!.trim()}). '
+        'If it cannot be matched, the pin shows an approximate location in ${city.locationLabel}. '
+        'Use Set Map Pin to adjust it.';
   }
 
   Widget _mapVisibilityHeading({bool cityOnly = false}) => Padding(
@@ -1432,21 +1526,39 @@ class _FindSubScreenState extends State<_FindSubForm> {
     String? scopeLabel,
   }) => ValueListenableBuilder<TextEditingValue>(
     valueListenable: cityOnly ? _newMemberLocationController : section.locationController,
-    builder: (context, _, _) => RequestMapVisibilityField(
-      enabled: enabled,
-      location: cityOnly && _useBandStreet ? null : _draftMapLocation(section, cityOnly: cityOnly),
-      resolvesOnPublish: !cityOnly,
-      cityOnly: cityOnly,
-      scopeLabel: scopeLabel,
-      onChanged: _isSubmitting ? null : (value) {
-        setState(() => _mapPublishError = null);
-        onChanged(value);
-      },
+    builder: (context, _, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RequestMapVisibilityField(
+          enabled: enabled,
+          location: cityOnly && enabled && _memberPin != null
+              ? _memberPin
+              : cityOnly && _useBandStreet ? null : _draftMapLocation(section, cityOnly: cityOnly),
+          resolvesOnPublish: !cityOnly,
+          cityOnly: cityOnly,
+          scopeLabel: scopeLabel,
+          onChanged: _isSubmitting ? null : (value) {
+            setState(() => _mapPublishError = null);
+            onChanged(value);
+          },
+        ),
+        if (enabled && !_hasMapPermission) ...[
+          const Text(BandMapDisclaimer.guidance),
+          TextButton(
+            onPressed: _isSubmitting ? null : _openBandSettings,
+            child: const Text('Edit Band'),
+          ),
+        ],
+      ],
     ),
   );
 
   bool _handleMapPublishError(Object error) {
     if (error is! FirebaseFunctionsException || error.details is! Map) return false;
+    if ((error.details as Map)['reason'] == 'band-map-permission-required') {
+      _permissionMissing();
+      return true;
+    }
     final message = switch ((error.details as Map)['reason']) {
       'map-address-unresolved' => 'Add or correct the locality in the address, or turn off map visibility to publish in the list.',
       _ => null,
@@ -1554,6 +1666,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
       final List<SubRequest> requestsToSave = [];
       final uid = appState.currentUserId;
+      final onMap = _eventSections.any((section) =>
+          section.showOnMapView && section.slots.any(draftSlots.contains));
+      if (!await _canPublish(appState, onMap)) return;
       bool submittedTrack = false;
 
       for (final section in _eventSections) {
@@ -1644,7 +1759,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         }
       }
 
-      if (!mounted || await appState.resolveAuthorizedBand(widget.bandId, requireManager: true) == null || !mounted) return;
+      if (!mounted || uid != appState.currentUserId) return;
       await appState.firebaseService.publishSubRequestGroupAsync(
         bandId: effectiveBandId,
         requestGroupId: groupId,
@@ -2504,7 +2619,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       key: ValueKey('location_picker_new_member_'),
                       controller: _newMemberLocationController,
                       initialLocation: _newMemberCanonicalLocation,
-                      onLocationChanged: (loc) => setState(() => _newMemberCanonicalLocation = loc),
+                      onLocationChanged: (loc) => setState(() {
+                        if (!loc.hasValidCoordinates || loc.locationLabel != _newMemberCanonicalLocation?.locationLabel) {
+                          _memberPin = null;
+                        }
+                        _newMemberCanonicalLocation = loc;
+                      }),
                       cityPrecisionOnly: true,
                       label: 'City / Country',
                       hint: 'e.g. Solna, Sweden',
@@ -2516,6 +2636,19 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     cityOnly: true,
                   ),
                   _mapVisibilityHeading(cityOnly: true),
+                  if (FeatureToggles.enableMapView && _showNewMemberOnMap &&
+                      _hasMapPermission && _hasMemberCity)
+                    Wrap(children: [
+                      TextButton(
+                        onPressed: _isSubmitting ? null : _pickMemberPin,
+                        child: Text(_memberPin == null ? 'Set Map Pin' : 'Change Map Pin'),
+                      ),
+                      if (_memberPin != null)
+                        TextButton(
+                          onPressed: _isSubmitting ? null : () => setState(() => _memberPin = null),
+                          child: const Text('Use automatic location'),
+                        ),
+                    ]),
                 ] else ...[
                   // For Substitute and Other:
                   // 2. Event Type
@@ -2726,7 +2859,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       ? section.draftCount > 0 && section.showOnMapView
                       : identical(section, _eventSections.first) && _showOtherOnMap)
                     _mapPinButton(section),
-                  if (isSubstitute && section.draftCount > 0 && section.showOnMapView &&
+                  if (isSubstitute && _hasMapPermission && section.draftCount > 0 && section.showOnMapView &&
                       FeatureToggles.enableMapView)
                     MapTrackField(
                       key: ObjectKey(section.track),
@@ -3868,10 +4001,17 @@ class _FindSubScreenState extends State<_FindSubForm> {
         extraFields: {
           'PublicationId': pubId,
           if (_showNewMemberOnMap && _useBandStreet) 'useBandMapAddress': true,
+          if (_showNewMemberOnMap && _memberPin != null &&
+              _memberPin!.locationLabel == effectiveCanon.locationLabel)
+            'memberMapPin': {
+              'city': finalLocLabel,
+              'latitude': _memberPin!.latitude,
+              'longitude': _memberPin!.longitude,
+            },
         },
       );
 
-      if (!mounted || await appState.resolveAuthorizedBand(widget.bandId, requireManager: true) == null || !mounted) return;
+      if (!mounted || !await _canPublish(appState, _showNewMemberOnMap)) return;
       await appState.firebaseService.publishSubRequestGroupAsync(
         bandId: effectiveBandId,
         requestGroupId: groupId,
@@ -3885,7 +4025,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         );
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !_handleMapPublishError(e)) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to publish. Please try again.'), backgroundColor: AppTheme.danger),
         );
@@ -4204,7 +4344,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         },
       );
 
-      if (!mounted || await appState.resolveAuthorizedBand(widget.bandId, requireManager: true) == null || !mounted) return;
+      if (!mounted || !await _canPublish(appState, _showOtherOnMap)) return;
       await appState.firebaseService.publishSubRequestGroupAsync(
         bandId: effectiveBandId,
         requestGroupId: groupId,

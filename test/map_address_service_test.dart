@@ -39,6 +39,34 @@ void main() {
     expect(row.latitude, 59.3642);
   });
 
+  test('manual recruitment points stay separate across instruments, revisions and automatic pins', () async {
+    final member = row.copyWith(
+      id: 'sax', subRequestId: 'sax', bandId: 'north', location: 'Lidingö', requestType: 'New Member',
+      requestGroupId: 'same', extraFields: {'memberPinRevision': 0},
+    );
+    final other = member.copyWith(id: 'bass', subRequestId: 'bass');
+    final automatic = member.copyWith(id: 'drums', subRequestId: 'drums',
+      extraFields: {'useBandMapAddress': true});
+    final updated = member.copyWith(extraFields: {'memberPinRevision': 1});
+    final session = MapAddressSession(lookup: (r) async =>
+        r.usesBandMapAddress ? null : r == member ? first : second);
+    await session.update([member, other, automatic], () {});
+    expect(session.pointFor(member), first);
+    expect(session.pointFor(other), second);
+    expect(session.pointFor(automatic), isNull);
+    expect(session.pointFor(member.copyWith(showOnMapView:false)), isNull);
+    expect(session.pointFor(updated), isNull);
+    final distant = LatLngBounds(southwest: const LatLng(63, 17), northeast: const LatLng(64, 18));
+    expect(MapAddressSession.nearViewport(distant, member), isTrue);
+    expect(MapAddressSession.nearViewport(distant, member.copyWith(showOnMapView: false)), isFalse);
+    final pins = processUnifiedMapItems(staffingAndPromoItems: [member, other, automatic],
+        eventItems: [], addressPoint: session.pointFor);
+    expect(pins.length, 3);
+    expect(pins.singleWhere((p) => p.primaryGig == member).position, first);
+    await session.update([updated], () {});
+    expect(session.pointFor(updated), second);
+  });
+
   test('two eligible New Member pins share a band lookup and stay selectable at different zooms', () async {
     final member = row.copyWith(
       id: 'sax', subRequestId: 'sax', bandId: 'north', location: 'Lidingö', requestType: 'New Member',

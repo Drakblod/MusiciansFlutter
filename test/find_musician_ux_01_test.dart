@@ -193,6 +193,20 @@ class _MockFindMusicianAppState extends AppState {
 Widget _createTestApp(_MockFindMusicianAppState appState, {SubRequest? initialRequest}) {
   return MaterialApp(
     onGenerateRoute: MyApp.buildDiscoveryRoute,
+    routes: {
+      '/edit-band': (context) => Scaffold(
+        body: TextButton(
+          onPressed: () {
+            final band = ModalRoute.of(context)!.settings.arguments as Band;
+            appState.mockService.bandInfo = Band.fromJson({
+              ...band.toJson(), 'MapViewPermission': {'version': 1},
+            }, band.id!);
+            Navigator.pop(context, true);
+          },
+          child: const Text('Save approval'),
+        ),
+      ),
+    },
     home: ChangeNotifierProvider<AppState>.value(
       value: appState,
       child: FindSubScreen(initialRequest: initialRequest),
@@ -231,7 +245,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     appState = _MockFindMusicianAppState();
-    appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band',
+    appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band', mapViewPermissionVersion: 1,
       membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')});
     appState.testUserProfile = UserProfile(
       userId: 'organizer_1',
@@ -577,8 +591,59 @@ void main() {
       expect(published.longitude, equals(18.1));
     });
 
+    testWidgets('returning from Edit Band keeps the selected pin and enables audio', (tester) async {
+      final band = appState.mockService.bandInfo!;
+      appState.mockService.bandInfo = Band(id: band.id, name: band.name, membersBand: band.membersBand);
+      await _pumpFindSubScreen(tester, appState);
+      final toggle = find.byType(RequestMapVisibilityField);
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(find.text('Upload Audio'), findsNothing);
+      final link = find.widgetWithText(TextButton, 'Edit Band');
+      await tester.ensureVisible(link);
+      await tester.tap(link);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Save approval'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(tester.widget<RequestMapVisibilityField>(toggle).enabled, isTrue);
+      expect(find.textContaining('Enable location and media sharing'), findsNothing);
+      expect(find.text('Upload Audio'), findsOneWidget);
+    });
+
+    testWidgets('unapproved band can keep a draft and publish without a pin', (tester) async {
+      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Legacy band',
+        address: 'Torget 7, Solna',
+        membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')});
+      await _pumpFindSubScreen(tester, appState, size: const Size(360, 2400));
+      await tester.tap(find.text('Substitute').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('New Band Member').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final toggle = find.byType(RequestMapVisibilityField);
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(find.textContaining('Enable location and media sharing'), findsOneWidget);
+      final publish = find.text('PUBLISH NEW BAND MEMBER SEARCH');
+      await tester.tap(publish);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(appState.mockService.publishCalls, 0);
+      await tester.tap(toggle);
+      await tester.pump();
+      await tester.tap(publish);
+      await tester.pump();
+      expect(appState.mockService.publishCalls, 1);
+      expect(appState.mockService.savedBatchRequests.single.showOnMapView, isFalse);
+    });
+
     testWidgets('New Member opts into the official pin without copying a street to the request', (tester) async {
-      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band',
+      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band', mapViewPermissionVersion: 1,
         address: 'Torget 7, Solna', rehearsalLocation: 'Private street 9',
         membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')});
       await _pumpFindSubScreen(tester, appState, size: const Size(360, 2400));
@@ -614,8 +679,97 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('New Member manually adjusts one pin and keeps the address out of the posting', (tester) async {
+      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Band', mapViewPermissionVersion: 1,
+        address: 'Torget 7, Solna',
+        membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')});
+      await _pumpFindSubScreen(tester, appState, size: const Size(320, 1600));
+      Future<void> tap(Finder item) async {
+        await tester.ensureVisible(item);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(item);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+      await tap(find.text('Substitute').first);
+      await tap(find.text('New Band Member').last);
+      await tap(find.byType(RequestMapVisibilityField));
+      final map = find.byType(GoogleMap);
+      expect(map, findsNothing);
+      await tap(find.text('Set Map Pin'));
+      expect(appState.mockService.previewAddresses, ['Torget 7, Solna']);
+      expect(find.textContaining('exact spot you choose'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Use this pin')).onPressed, isNull);
+      const first = LatLng(59.36, 18.0123);
+      tester.widget<GoogleMap>(map).onTap!(first);
+      await tester.pump();
+      await tap(find.text('Use this pin'));
+      expect(find.text('Exact pin available.'), findsOneWidget);
+      await tap(find.text('Change Map Pin'));
+      expect(tester.widget<GoogleMap>(map).markers.single.position, first);
+      tester.widget<GoogleMap>(map).onTap!(const LatLng(59.37, 18.02));
+      await tester.pump();
+      await tap(find.text('Cancel'));
+      await tap(find.text('Change Map Pin'));
+      expect(tester.widget<GoogleMap>(map).markers.single.position, first);
+      const moved = LatLng(59.361234, 18.012345);
+      tester.widget<GoogleMap>(map).onTap!(moved);
+      await tester.pump();
+      await tap(find.text('Use this pin'));
+      expect(find.text('Upload Audio'), findsNothing);
+      await tap(find.text('PUBLISH NEW BAND MEMBER SEARCH'));
+      final saved = appState.mockService.savedBatchRequests.single;
+      expect(saved.location, 'Solna');
+      expect(saved.locationPrecision, LocationPrecision.city);
+      expect([saved.latitude, saved.longitude], [59.4, 18.0]);
+      expect(saved.toJson()['memberMapPin'], {
+        'city':'Solna', 'latitude':moved.latitude, 'longitude':moved.longitude,
+      });
+      expect(saved.toJson().toString(), isNot(contains('Torget')));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('New Member discards stale and hidden selections', (tester) async {
+      await _pumpFindSubScreen(tester, appState, size: const Size(390, 1800));
+      Future<void> tap(Finder item) async {
+        await tester.ensureVisible(item);
+        await tester.tap(item);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+      await tap(find.text('Substitute').first);
+      await tap(find.text('New Band Member').last);
+      final toggle = find.byType(RequestMapVisibilityField);
+      await tap(toggle);
+      expect(find.text('Set Map Pin'), findsNothing);
+      Future<void> choose(String city, LatLng point) async {
+        await tester.enterText(find.widgetWithText(TextFormField, 'City / Country'), city);
+        await tester.pump();
+        expect(find.text('Change Map Pin'), findsNothing);
+        expect(find.text('Set Map Pin'), findsNothing);
+        await tap(find.text('Confirm city · $city'));
+        await tap(find.text('Set Map Pin'));
+        tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(point);
+        await tester.pump();
+        await tap(find.text('Use this pin'));
+        expect(find.text('Change Map Pin'), findsOneWidget);
+      }
+      await choose('Solna', const LatLng(59.36, 18.02));
+      await tap(find.text('Use automatic location'));
+      expect(find.text('Set Map Pin'), findsOneWidget);
+      await choose('Ljusdal', const LatLng(61.82, 16.09));
+      await choose('Stockholm', const LatLng(59.33, 18.06));
+      await tap(toggle);
+      expect(find.text('Change Map Pin'), findsNothing);
+      await tap(find.text('PUBLISH NEW BAND MEMBER SEARCH'));
+      final saved = appState.mockService.savedBatchRequests.single;
+      expect(saved.city, 'Stockholm');
+      expect(saved.showOnMapView, isFalse);
+      expect(saved.toJson().containsKey('memberMapPin'), isFalse);
+    });
+
     testWidgets('Reopening a city-only New Band Member request keeps the chosen city', (tester) async {
-      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band',
+      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band', mapViewPermissionVersion: 1,
         address: 'Torget 7, Solna',
         membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')});
       await _pumpFindSubScreen(tester, appState, initialRequest: SubRequest(
@@ -636,7 +790,7 @@ void main() {
     });
 
     testWidgets('New Member falls back to a confirmed city for an unknown band address', (tester) async {
-      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band',
+      appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band', mapViewPermissionVersion: 1,
         address: 'Torget 7, Unknownville',
         membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')});
       await _pumpFindSubScreen(tester, appState, size: const Size(360, 2400));

@@ -578,13 +578,15 @@ class FirebaseService {
       'RehearsalStartTime','RehearsalEndTime','Description','About','UserRole',
       'Location','PublicLocation','RehearsalDateTime','Members_band',
       'Style_band','Style','Level','Address','Contact','Members','History',
-      'ConcertsProjects',
+      'ConcertsProjects','MapViewPermission/version',
     ];
     final values = await Future.wait(fields.map((field) => read('Bands/$bandId/$field')));
     final data = <String, dynamic>{};
     for (var index = 0; index < fields.length; index++) {
       if (values[index] != null) data[fields[index]] = values[index];
     }
+    final version = data.remove('MapViewPermission/version');
+    if (version != null) data['MapViewPermission'] = {'version': version};
     return data.isEmpty ? null : Band.fromJson(data, bandId);
     } finally {
       await subscription.cancel();
@@ -1633,12 +1635,19 @@ class FirebaseService {
     String subRequestId,
     bool showOnMapView, {
     CanonicalLocation? pin,
+    bool editMemberPin = false,
   }) => _forCurrentSession(() async {
     await _functions.httpsCallable('publishSubRequestGroup').call({
       'action': 'setMapVisibility',
       'subRequestId': subRequestId,
       'showOnMapView': showOnMapView,
-      if (pin != null) 'pin': {
+      if (editMemberPin)
+        'memberMapPin': pin == null ? null : {
+          'city': pin.locationLabel,
+          'latitude': pin.latitude,
+          'longitude': pin.longitude,
+        }
+      else if (pin != null) 'pin': {
         'address': pin.locationLabel,
         'latitude': pin.latitude,
         'longitude': pin.longitude,

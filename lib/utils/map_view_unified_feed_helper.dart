@@ -385,7 +385,7 @@ List<UnifiedMapMarkerItem> processUnifiedMapItems({
   for (final item in itemsFilteredOfParentEvents) {
     final kind = classifyMapItem(item);
     // New Member postings are separate positions even on older shared group IDs.
-    if (kind == MapItemKind.staffingRequest || (kind == MapItemKind.newMemberRequest && !item.usesBandMapAddress)) {
+    if (kind == MapItemKind.staffingRequest || (kind == MapItemKind.newMemberRequest && !item.hasRecruitmentMapTarget)) {
       final groupId = item.requestGroupId?.trim();
       if (groupId != null && groupId.isNotEmpty) {
         final ownerScope = (item.bandId ?? item.creatorUserId ?? '').trim();
@@ -461,7 +461,7 @@ void _separateRecruitmentPins(List<UnifiedMapMarkerItem> markers, double zoom) {
   final groups = <LatLng, List<int>>{};
   for (var i = 0; i < markers.length; i++) {
     final marker = markers[i];
-    if (marker.primaryGig.usesBandMapAddress) {
+    if (marker.primaryGig.hasRecruitmentMapTarget) {
       groups.putIfAbsent(marker.position, () => []).add(i);
     }
   }

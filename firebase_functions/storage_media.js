@@ -158,6 +158,9 @@ async function begin(db, uid, data) {
     fileName:data.fileName, contentType:data.contentType, byteLength:data.byteLength,
     expiresAt:Date.now() + SESSION_MS, state:'uploading'};
   await authorize(db, uid, record, 'write');
+  if (record.kind === 'mapTrack' || record.kind === 'map') {
+    await authority.requireMapPermission(db, record.bandId);
+  }
   await db.ref(`storageUploadSessions/${id}`).set(record);
   return {id, chunkBytes:CHUNK_BYTES};
 }

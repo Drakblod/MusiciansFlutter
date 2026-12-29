@@ -1,3 +1,6 @@
+import 'package:cloud_functions/cloud_functions.dart';
+import '../widgets/band_map_disclaimer.dart';
+import '../services/map_address_service.dart';
 import 'package:flutter/material.dart';
 import '../models/canonical_location.dart';
 import '../widgets/open_event_address_button.dart';
@@ -63,6 +66,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
   bool _isSavingMapVisibility = false;
   bool? _savedMapVisibility;
   CanonicalLocation? _savedMapLocation;
+  bool _memberPinCleared = false;
 
   @override
   void initState() {
@@ -424,7 +428,7 @@ class __AuthorizedSubRequestResponseDetailsScreenState
     final service = context.read<AppState>().firebaseService;
     var selected = _savedMapVisibility ?? request.showOnMapView ??
         request.hasValidCoordinates;
-    final location = _savedMapLocation ?? SubRequestMapTarget.resolveLocation(
+    final location = SubRequestMapTarget.resolveLocation(
       address: request.location,
       cityLabel: request.city,
       latitude: request.latitude,
@@ -433,7 +437,13 @@ class __AuthorizedSubRequestResponseDetailsScreenState
           request.isNewMember || request.locationPrecision == LocationPrecision.city,
       useResolvedCityPoint: !request.isNewMember && request.extraFields['mapAddressResolved'] == true,
     );
-    final address = request.location?.trim() ?? '';
+    final member = request.isNewMember;
+    final address = (member ? request.city : request.location)?.trim() ?? '';
+    final canPickMember = FeatureToggles.enableMapView && member &&
+        address.isNotEmpty && (request.bandId?.isNotEmpty ?? false) &&
+        !const {'freelance', 'standalone'}.contains(request.bandId);
+    final existingPin = _savedMapLocation ?? (_memberPinCleared ? null : request.savedMemberPin);
+    var reset = false;
     final canSetPin = FeatureToggles.enableMapView && !request.isNewMember &&
         request.scheduleItemId == null && _savedMapLocation == null &&
         (request.hasApproximateMapAddress ||
@@ -452,9 +462,52 @@ class __AuthorizedSubRequestResponseDetailsScreenState
               children: [
                 RequestMapVisibilityField(
                   enabled: selected,
-                  location: pin ?? location,
+                  location: pin ?? (reset ? null : existingPin) ??
+                      (member && !reset && !_memberPinCleared && request.hasRecruitmentMapTarget
+                          ? null : location),
+                  cityOnly: member,
                   onChanged: (value) => updateSwitch(() => selected = value),
                 ),
+                if (canPickMember && selected) ...[
+                  TextButton(
+                    onPressed: () async {
+                      var initial = pin ?? (reset ? null : existingPin);
+                      if (initial == null && !reset && !_memberPinCleared && request.hasMemberMapPin) {
+                        try {
+                          final saved = await MapAddressSession.lookupPoint(request);
+                          if (saved != null) {
+                            initial = CanonicalLocation.exact(
+                              locationLabel: address, latitude: saved.latitude, longitude: saved.longitude,
+                            );
+                          }
+                        } catch (_) {
+                          // The manager can still place a fresh pin from the city.
+                        }
+                      }
+                      if (!context.mounted || !_current || !selected) return;
+                      final point = await showRequestMapPinPicker(
+                        context, address, initialPin: initial, recruitment: true,
+                      );
+                      if (point == null || !context.mounted) return;
+                      updateSwitch(() {
+                        pin = point;
+                        reset = false;
+                      });
+                    },
+                    child: Text(pin != null || (!reset && (existingPin != null ||
+                            (!_memberPinCleared && request.hasMemberMapPin)))
+                        ? 'Change Map Pin' : 'Set Map Pin'),
+                  ),
+                  if (!reset && (pin != null || existingPin != null ||
+                      (!_memberPinCleared && request.hasMemberMapPin)))
+                    TextButton(
+                      onPressed: () => updateSwitch(() {
+                        reset = true;
+                        pin = null;
+                      }),
+                      child: const Text('Use automatic location'),
+                    ),
+                ],
                 if (canSetPin)
                   TextButton.icon(
                     icon: const Icon(Icons.place_outlined),
@@ -488,17 +541,31 @@ class __AuthorizedSubRequestResponseDetailsScreenState
     final (showOnMapView, confirmedPin) = update;
     setState(() => _isSavingMapVisibility = true);
     try {
-      await service.setSubRequestMapVisibilityAsync(id, showOnMapView, pin: confirmedPin);
+      await service.setSubRequestMapVisibilityAsync(
+        id, showOnMapView,
+        pin: member && !showOnMapView ? null : confirmedPin,
+        editMemberPin: member && showOnMapView && (confirmedPin != null || reset),
+      );
       if (_current) {
         setState(() {
           _savedMapVisibility = showOnMapView;
-          if (confirmedPin != null) _savedMapLocation = confirmedPin;
+          if (member && showOnMapView && (reset || confirmedPin != null)) {
+            _memberPinCleared = reset;
+            _savedMapLocation = confirmedPin;
+          } else if (!member && confirmedPin != null) {
+            _savedMapLocation = confirmedPin;
+          }
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && _current) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Could not save map visibility. Try again.'),
+        final permissionMissing = error is FirebaseFunctionsException &&
+            error.details is Map &&
+            (error.details as Map)['reason'] == 'band-map-permission-required';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(permissionMissing
+              ? BandMapDisclaimer.guidance
+              : 'Could not save map visibility. Try again.'),
         ));
       }
     } finally {

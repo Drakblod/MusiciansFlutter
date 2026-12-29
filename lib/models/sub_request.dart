@@ -647,10 +647,30 @@ class SubRequest {
   /// Whether this request represents a New Member recruitment search.
   bool get isNewMember => SubRequest.isNewMemberRecord(this);
 
-  /// An approximate map pin can accompany a street address in a staffing feed.
+  // Only the revision travels in a viewer's list. The authorized map
+  // lookup returns the chosen point for this specific request.
+  bool get hasMemberMapPin => isNewMember && showOnMapView == true &&
+      extraFields['memberPinRevision'] is int && (bandId?.trim().isNotEmpty ?? false);
+
   bool get usesBandMapAddress => isNewMember && showOnMapView == true &&
       extraFields['useBandMapAddress'] == true && (bandId?.trim().isNotEmpty ?? false);
 
+  // Only a manager reading the canonical request can receive this object.
+  CanonicalLocation? get savedMemberPin {
+    final pin = extraFields['memberMapPin'];
+    if (!isNewMember || pin is! Map || city == null || pin['city'] != city ||
+        pin['latitude'] is! num || pin['longitude'] is! num) {
+      return null;
+    }
+    final lat = (pin['latitude'] as num).toDouble();
+    final lng = (pin['longitude'] as num).toDouble();
+    if (!LocationService.isValidCoordinate(lat, lng)) return null;
+    return CanonicalLocation.exact(locationLabel: city!, latitude: lat, longitude: lng);
+  }
+
+  bool get hasRecruitmentMapTarget => hasMemberMapPin || usesBandMapAddress;
+
+  /// An approximate map pin can accompany a street address in a staffing feed.
   bool get hasApproximateMapAddress => !isNewMember &&
       locationPrecision == LocationPrecision.city &&
       extraFields['mapAddressResolved'] == true;

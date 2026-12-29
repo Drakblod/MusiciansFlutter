@@ -85,15 +85,21 @@ class ManageService extends Fake implements FirebaseService {
         Future.value(responsesByRequest[id]?.length ?? 3);
   }
 
+  final memberChanges = <CanonicalLocation?>[];
+
   @override
   Future<void> setSubRequestMapVisibilityAsync(String id, bool enabled, {
     CanonicalLocation? pin,
+    bool editMemberPin = false,
   }) async {
+    if (editMemberPin) memberChanges.add(pin);
     mapUpdates.add((id, enabled));
     requests = requests.map((r) =>
         r.subRequestId == id ? r.copyWith(showOnMapView: enabled,
-          latitude: pin?.latitude, longitude: pin?.longitude,
-          locationPrecision: pin?.precision, locationStatus: pin?.status,
+          latitude: editMemberPin ? r.latitude : pin?.latitude,
+          longitude: editMemberPin ? r.longitude : pin?.longitude,
+          locationPrecision: editMemberPin ? r.locationPrecision : pin?.precision,
+          locationStatus: editMemberPin ? r.locationStatus : pin?.status,
         ) : r).toList();
   }
 
@@ -307,6 +313,44 @@ void main() {
     await openEditor();
     expect(find.text('Exact pin available.'), findsOneWidget);
     expect(find.text('Set map pin'), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('A manager can move and reset an existing New Member pin without republishing', (tester) async {
+    final service = ManageService();
+    service.requests.add(request(id: 'sax', role: 'New Member', date: null).copyWith(
+      city: 'Solna', location: 'Solna', latitude: 59.4, longitude: 18.0,
+      showOnMapView: true, locationPrecision: LocationPrecision.city,
+    ));
+    await mount(tester, service, openRealDetails: true);
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await settle(tester);
+    }
+    await tap(find.text('Member (1)'));
+    await tap(card('sax'));
+    final edit = find.text('Show Location/Pin in Map View');
+    await tap(edit);
+    await tap(find.text('Set Map Pin'));
+    const selected = LatLng(59.3625,18.015);
+    final map = find.byType(GoogleMap);
+    tester.widget<GoogleMap>(map).onTap!(selected);
+    await settle(tester);
+    await tap(find.text('Use this pin'));
+    expect(service.memberChanges, isEmpty);
+    await tap(find.text('Save'));
+    expect(service.mapUpdates, [('sax',true)]);
+    expect(service.memberChanges.single!.locationLabel, 'Solna');
+    expect(service.memberChanges.single!.latitude, selected.latitude);
+    expect(service.requests.single.locationPrecision, LocationPrecision.city);
+    await tap(edit);
+    await tap(find.text('Change Map Pin'));
+    expect(tester.widget<GoogleMap>(map).markers.single.position, selected);
+    await tap(find.text('Cancel').last);
+    await tap(find.text('Use automatic location'));
+    await tap(find.text('Save'));
+    expect(service.memberChanges.last, isNull);
     await unmount(tester);
   });
 

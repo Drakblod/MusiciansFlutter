@@ -10,7 +10,7 @@ import '../utils/event_address_map.dart';
 import 'location_service.dart';
 
 typedef AddressLookup = Future<LatLng?> Function(SubRequest row);
-typedef _AddressKey = (String?, String, String, double, double);
+typedef _AddressKey = (Object?, String, String, double, double);
 
 /// Display-only points. Never write provider coordinates back to a request.
 class MapAddressSession {
@@ -25,8 +25,14 @@ class MapAddressSession {
 
   static _AddressKey? _key(SubRequest row) {
     final event = row.extraFields['isEventProjection'] == true;
-    if (row.usesBandMapAddress && row.hasValidCoordinates &&
+    if (row.hasRecruitmentMapTarget && row.hasValidCoordinates &&
         row.locationPrecision == LocationPrecision.city && row.location != null) {
+      if (row.hasMemberMapPin) {
+        final id = row.subRequestId ?? row.id;
+        if (id == null || id.isEmpty) return null;
+        final key = (row.bandId, id, row.extraFields['publicationId'], row.extraFields['memberPinRevision']);
+        return (key, row.location!, row.city ?? '', row.latitude!, row.longitude!);
+      }
       // Share a lookup only across eligible roles in this band and city.
       return (row.bandId, row.location!, row.city ?? '', row.latitude!, row.longitude!);
     }
@@ -65,6 +71,9 @@ class MapAddressSession {
   // even when the street is visible. Include nearby centres, not the full feed.
   static bool nearViewport(LatLngBounds bounds, SubRequest row) {
     if (_key(row) == null) return false;
+    // The list contains only the city. A chosen point can be outside that
+    // viewport. Resolve it once per visible request revision, without geocoding.
+    if (row.hasMemberMapPin) return true;
     final lat = row.latitude!, lng = row.longitude!;
     if (bounds.contains(LatLng(lat, lng))) return true;
     final sw = bounds.southwest, ne = bounds.northeast;

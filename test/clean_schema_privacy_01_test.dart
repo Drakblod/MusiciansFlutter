@@ -100,6 +100,24 @@ void main() {
     state.dispose();
   });
 
+  test('band members read only the current map permission version', () async {
+    final paths = <String>[];
+    final service = BandReadService(membershipRead: (path) async {
+      paths.add(path);
+      return switch (path) {
+        'Bands/band/Members_band/viewer' => {'Role': 'Admin'},
+        'Bands/band/Name' => 'Permission test',
+        'Bands/band/MapViewPermission/version' => 1,
+        _ => null,
+      };
+    }, catalogueRead: (_) async => fail('Unexpected public read'));
+    addTearDown(service.identities.close);
+    final band = await service.getBandInfoAsync('band');
+    expect(band!.hasMapPermission, isTrue);
+    expect(paths.where((path) => path.contains('MapViewPermission')),
+        ['Bands/band/MapViewPermission/version']);
+  });
+
   for (final membership in [null, {'Status': 'inactive'}, {'Status': 'removed'}]) {
     test('nonmember band profile uses only sanitized public data: $membership', () async {
       final paths = <String>[];

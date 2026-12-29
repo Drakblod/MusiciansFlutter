@@ -377,7 +377,9 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         const save = () => leader.call('mutateBandEvent', {
           action:'save', bandId, eventId, event, createEventChat: minutes === 20,
         });
-        await waitForRoute(db, guest.uid, row => row.bandId === bandId && row.type === 'event_invite', save);
+        const isInvite = row => row.bandId === bandId && row.eventId === eventId && row.type === 'event_invite';
+        const guestInvite = await waitForRoute(db, guest.uid, isInvite, save);
+        await waitForRoute(db, member.uid, isInvite, async () => {});
         const saved = await get(db, path);
         const at = min => saved.createdAt + min * 60000;
         assert.equal(saved.rsvpDeadline, at(minutes));
@@ -385,6 +387,10 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         assert.equal(!!saved.temporaryRoomId, minutes === 20);
         await save();
         assert.equal((await get(db, path)).rsvpDeadline, saved.rsvpDeadline);
+        for (const actor of [leader, member, guest, excluded]) {
+          const routes = Object.values(await get(db, 'notificationRoutesV2/' + actor.uid) || {});
+          assert.equal(routes.filter(isInvite).length, [member, guest].includes(actor) ? 1 : 0);
+        }
         const jobs = async () => Object.entries(await get(db, 'shortRsvpJobs') || {})
           .filter(([, job]) => job.bandId === bandId);
         assert.deepEqual((await jobs()).map(([,job]) => job.due).sort(), [at(first), at(final)]);
@@ -425,18 +431,32 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         assert.equal(payloads.length, 2);
         for (const payload of payloads) {
           assert.equal(payload.token, token);
+          assert.deepEqual(payload.notification, {title:'Event Request', body:'Open the app to view details.'});
+          assert.deepEqual(Object.keys(payload.data).sort(), ['notificationId','schemaVersion','type']);
           assert.equal(payload.apns.payload.aps.sound, 'notification_event_rsvp_v2.wav');
           assert.equal(payload.data.type, 'event_reminder');
         }
         const access = require('../notification_access');
         const originalNow = Date.now;
         try {
+          Date.now = () => at(0);
+          const invite = await access.resolve(db, guest.uid, guestInvite, null, {});
+          assert.equal(invite.title, 'EVENT REQUEST');
+          assert.equal(invite.eventNotice,
+            `Please respond before the first reminder. First reminder in ${first}m. RSVP closes in ${minutes}m.`);
           for (const [index, minute] of [first, final].entries()) {
             Date.now = () => at(minute);
             const opened = await access.resolve(db, guest.uid, payloads[index].data.notificationId, null, {});
             assert.equal(opened.title, index ? 'EVENT REQUEST - FINAL REMINDER' : 'EVENT REQUEST REMINDER');
             assert.ok(opened.eventNotice.includes(`RSVP closes in ${minutes-minute}m.`));
+            assert.deepEqual([opened.bandId, opened.eventId], [bandId, eventId]);
+            assert.equal((await access.resolve(db, guest.uid, guestInvite, null, {})).eventNotice, undefined);
+            if (!index) assert.ok(opened.eventNotice.includes(`Final reminder in ${final-first}m.`));
+            else assert.ok(opened.eventNotice.includes('look for a substitute'));
           }
+          Date.now = () => at(minutes);
+          const closed = await access.resolve(db, guest.uid, payloads[1].data.notificationId, null, {});
+          assert.equal(closed.eventNotice, 'Response deadline passed.');
         } finally {
           Date.now = originalNow;
         }
@@ -461,6 +481,17 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         await assert.rejects(guest.call('mutateBandEvent', {
           action:'inviteResponse', bandId, eventId, status:'attending',
         }), error => error.code === 'functions/failed-precondition');
+        const finalized = row => row.type === 'event_finalized' &&
+          row.bandId === bandId && row.eventId === eventId;
+        const finalId = await waitForRoute(db, member.uid, finalized,
+          () => leader.call('mutateBandEvent', {action:'lock', bandId, eventId}));
+        const notice = await member.call('resolveNotification', {notificationId:finalId});
+        assert.deepEqual([notice.title, notice.bandId, notice.eventId], ['Event Finalized', bandId, eventId]);
+        assert.equal((await get(db, path)).isLocked, true);
+        for (const actor of [leader, guest, excluded]) {
+          const routes = Object.values(await get(db, 'notificationRoutesV2/' + actor.uid) || {});
+          assert.equal(routes.some(finalized), false);
+        }
       });
     }
 

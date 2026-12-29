@@ -1059,11 +1059,11 @@ void main() {
           find.descendant(of: dialog, matching: find.textContaining(text));
       expect(dialog, findsOneWidget);
       expect(withinDialog('RSVP Reminder Manual'), findsOneWidget);
-      expect(withinDialog('48 hours preset'), findsOneWidget);
-      expect(withinDialog('First Deadline: 48 hours'), findsOneWidget);
-      expect(withinDialog('First Automatic Reminder deadline: 24 hours (50% shorter)'), findsOneWidget);
-      expect(withinDialog('Final Reminder deadline: 12 hours (50% shorter'), findsOneWidget);
-      expect(withinDialog('RSVP closes 84 hours after publication'), findsOneWidget);
+      expect(withinDialog('start when you publish'), findsOneWidget);
+      expect(withinDialog('at least one date'), findsOneWidget);
+      expect(withinDialog('Reminders after 10 and 15 minutes. RSVP closes after 20 minutes.'), findsOneWidget);
+      expect(withinDialog('Reminders after 20 and 30 minutes. RSVP closes after 40 minutes.'), findsOneWidget);
+      expect(withinDialog('Reminders after 48 and 72 hours. RSVP closes after 84 hours.'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, 'Close'));
       await pumpUiTransitions(tester);

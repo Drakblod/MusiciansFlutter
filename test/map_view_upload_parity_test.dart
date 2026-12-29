@@ -819,7 +819,7 @@ void main() {
         role: 'Bass',
         requestType: 'Substitute',
         status: 'open',
-        date: '2026-11-20',
+        date: DateTime.now().add(const Duration(days: 7)).toIso8601String().split('T').first,
       );
 
       // Override mock feed

@@ -1,3 +1,4 @@
+import 'package:musicians_flutter/widgets/band_map_disclaimer.dart';
 import 'package:musicians_flutter/config/feature_toggles.dart';
 import 'package:musicians_flutter/widgets/band_member_profile_skills.dart';
 import 'package:musicians_flutter/widgets/custom_top_bar.dart';
@@ -649,6 +650,7 @@ void main() {
 
       expect(mockService.createdBand, isNotNull);
       expect(mockService.createdBand!.name, 'Off Schedule Band');
+      expect(mockService.createdBand!.toJson(),isNot(contains('MapViewPermission')));
       expect(mockService.createdBand!.location, 'Berlin, Germany');
       expect(mockService.createdBand!.publicLocation?.city, 'Berlin');
       expect(mockService.createdBand!.rehearsalDayOfWeek, isNull);
@@ -726,31 +728,62 @@ void main() {
       }
     });
 
-    testWidgets('8. Both band forms show the disclaimer only when map authoring is enabled', (tester) async {
-      tester.view.physicalSize = const Size(800, 3000);
+    testWidgets('8. Band approval survives reopening, can be withdrawn and is manager-only', (tester) async {
+      tester.view.physicalSize = const Size(320, 2800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
-
-      const expectedHeading = 'Location & Media disclaimer for Map View';
-      const expectedBody =
-          'By checking this box, you give MUSICIANS permission to display your band’s location in "Map View" and make your uploaded media available through your band’s map icon. You confirm that you have all necessary rights and permissions for the media you upload.';
-
-      // Create Band
-      await tester.pumpWidget(createTestWidget(const CreateBandScreen()));
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final service = MockBandFirebaseService();
+      final state = MockBandAppState(service);
+      final heading = find.text(BandMapDisclaimer.heading);
+      final toggle = find.byType(BandMapDisclaimer);
+      Future<void> tap(Finder item) async {
+        await tester.ensureVisible(item);
+        await tester.tap(item);
+        await pumpUiTransitions(tester);
+      }
+      Future<void> edit(String role, {int? version}) async {
+        final band = Band.fromJson({
+          'Name':'Approval test',
+          'Members_band': {'test_user_123':{'Role': role, 'Status':'active'}},
+          if (version != null) 'MapViewPermission':{'version':version},
+        },'b1');
+        await tester.pumpWidget(createTestWidget(EditBandInfoScreen(band: band), state));
+        await pumpUiTransitions(tester);
+      }
+      await tester.pumpWidget(createTestWidget(const CreateBandScreen(), state));
       await pumpUiTransitions(tester);
-
-      final disclaimerMatcher =
-          FeatureToggles.enableMapAuthoringInForms ? findsOneWidget : findsNothing;
-      expect(find.text(expectedHeading), disclaimerMatcher);
-      expect(find.text(expectedBody), disclaimerMatcher);
-
-      // Edit Band
-      final band = Band(id: 'b1', name: 'Disclaimer Test Band');
-      await tester.pumpWidget(createTestWidget(EditBandInfoScreen(band: band)));
-      await pumpUiTransitions(tester);
-
-      expect(find.text(expectedHeading), disclaimerMatcher);
-      expect(find.text(expectedBody), disclaimerMatcher);
+      if (!FeatureToggles.enableMapView) {
+        expect(heading, findsNothing);
+        await edit('Leader', version: 1);
+        expect(heading, findsNothing);
+        await tap(find.text('Save Changes'));
+        expect(service.updatedBand!.toJson(), isNot(contains('MapViewPermission')));
+        return;
+      }
+      expect(heading, findsOneWidget);
+      expect(tester.widget<BandMapDisclaimer>(toggle).accepted,isFalse);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Enter band name'), 'Approval test');
+      await chooseBerlin(tester);
+      await tap(heading);
+      await tap(find.text('Save Band'));
+      expect(service.createdBand!.toJson()['MapViewPermission'], {'version':1});
+      await edit('Admin');
+      expect(tester.widget<BandMapDisclaimer>(toggle).accepted,isFalse);
+      await tap(heading);
+      await tap(find.text('Save Changes'));
+      expect(service.updatedBand!.hasMapPermission,isTrue);
+      await edit('Leader',version:1);
+      expect(tester.widget<BandMapDisclaimer>(toggle).accepted,isTrue);
+      await tap(find.text('Save Changes'));
+      expect(service.updatedBand!.toJson(),isNot(contains('MapViewPermission')));
+      await edit('Admin',version:1);
+      await tap(heading);
+      await tap(find.text('Save Changes'));
+      expect(service.updatedBand!.toJson()['MapViewPermission'], {'version':0});
+      await edit('Member',version:1);
+      expect(heading, findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     test('9. Existing Band serialization remains backward compatible', () {

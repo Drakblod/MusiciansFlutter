@@ -110,6 +110,9 @@ void main() {
       expect(find.text('48h RSVP Reminder'), findsOneWidget);
       expect(find.text('72h RSVP Reminder'), findsOneWidget);
       expect(find.text('Final RSVP Reminder'), findsOneWidget);
+      expect(find.textContaining('48 hours after publication'), findsOneWidget);
+      expect(find.textContaining('72 hours after publication'), findsOneWidget);
+      expect(find.textContaining('prior to event start'), findsNothing);
       expect(find.text('RSVP Reminder'), findsOneWidget);
       expect(find.text('Finalized Gig'), findsOneWidget);
 
