@@ -57,13 +57,7 @@ class GigGroup {
     return paidReq.formattedPayAmount;
   }
 
-  bool get isNewMember => requests.any((r) {
-    final type = r.requestType?.trim().toLowerCase();
-    if (type != null && type.isNotEmpty) {
-      return type == 'new member';
-    }
-    return r.role?.trim().toLowerCase() == 'new member';
-  });
+  bool get isNewMember => requests.any((r) => r.isNewMember);
 
   bool get isOther => requests.any((r) {
     final type = r.requestType?.trim().toLowerCase();
@@ -233,8 +227,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
       });
 
       final first = reqs.first;
-      final isFirstNewMember = first.role?.trim().toLowerCase() == 'new member';
-      final defaultFallback = (first.requestType == 'New Member' || isFirstNewMember)
+      final defaultFallback = first.isNewMember
           ? 'New Member Request'
           : (first.requestType == 'Other' ? 'Other Request' : 'Substitute Request');
 
@@ -490,6 +483,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
         }
 
         final isNewMember = gig.isNewMember;
+        if (isNewMember && !gig.isLive) continue;
 
         final roleLower = gig.role?.trim().toLowerCase();
         final instToCheck = (gig.voicePart != null && gig.voicePart!.trim().isNotEmpty)
@@ -1357,10 +1351,22 @@ class _FindGigsScreenState extends State<FindGigsScreen>
     final currentUserId = appState.currentUserId;
 
     if (groupList.isEmpty) {
-      return Center(
-        child: Text(
-          'No gigs in this list.',
-          style: GoogleFonts.inter(color: AppTheme.textSecondary),
+      return RefreshIndicator(
+        color: AppTheme.primaryAccent,
+        onRefresh: _loadSubRequests,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Text(
+                  'No gigs in this list.',
+                  style: GoogleFonts.inter(color: AppTheme.textSecondary),
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }

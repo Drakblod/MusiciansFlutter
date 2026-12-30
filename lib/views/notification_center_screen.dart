@@ -668,6 +668,7 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
     };
 
     final isEventNotice = const {
+      'event_published', 'event_reminder_sent',
       'event_invite', 'event_reminder', 'event_finalized', 'event_ready_to_finalize',
     }.contains(item.type);
     final wrapTitle = isRequest || isEventNotice;

@@ -8,6 +8,8 @@ import 'package:firebase_core_platform_interface/test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 
+import 'package:musicians_flutter/utils/description_labels.dart';
+import 'package:musicians_flutter/theme/app_theme.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
@@ -377,6 +379,9 @@ void main() {
 
     testWidgets('Create Event shows the target band and quotes the name visually', (tester) async {
       final appState = MockAppStateForCreate01Test();
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       appState.mockFirebase.userBands['band_2'] = 'Second Band';
       appState.mockFirebase.userRoles['band_2'] = 'Leader';
       await appState.refreshBandMemberships();
@@ -384,23 +389,37 @@ void main() {
       expect(appState.activeBandId, 'band_1');
       await tester.pumpWidget(createTestWrapper(
         appState: appState,
-        child: const CreateEventPage(bandId: 'band_2'),
+        child: Theme(data: AppTheme.darkTheme, child: const CreateEventPage(bandId: 'band_2')),
       ));
       await pumpUiTransitions(tester);
       expect(find.text('Second Band'), findsOneWidget);
       expect(find.text('Rock Band'), findsNothing);
       final field = find.widgetWithText(TextFormField, 'Main Event Name');
-      await tester.enterText(field, 'Summer Tour 26');
-      await tester.pump();
-      expect(find.descendant(of: field, matching: find.text('“')), findsOneWidget);
-      expect(find.descendant(of: field, matching: find.text('”')), findsOneWidget);
+      void checkQuotes(String name) {
+        final editable = tester.state<EditableTextState>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        ).renderEditable;
+        final boxes = editable.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: name.length));
+        final start = editable.localToGlobal(boxes.first.toRect().topLeft).dx;
+        final end = editable.localToGlobal(boxes.last.toRect().topRight).dx;
+        expect(start - tester.getTopRight(find.text('“')).dx, inInclusiveRange(-0.1, 1.0));
+        expect(tester.getTopLeft(find.text('”')).dx - end, inInclusiveRange(-0.1, 3.0));
+        expect(tester.widget<TextFormField>(field).controller!.text, name);
+      }
+      for (final name in ['Gig', 'An exceptionally long name for a tour across Sweden', 'Summer Tour']) {
+        await tester.enterText(field, name);
+        await pumpUiTransitions(tester);
+        if (name.length <= 11) checkQuotes(name);
+        expect(tester.getTopRight(find.text('”')).dx, lessThanOrEqualTo(tester.getTopRight(field).dx));
+        expect(tester.takeException(), isNull);
+      }
       FocusManager.instance.primaryFocus?.unfocus();
       await pumpUiTransitions(tester);
       for (final quote in ['“', '”']) {
         final node = tester.element(find.descendant(of: field, matching: find.text(quote)));
         expect(DefaultTextStyle.of(node).style.color, Colors.white);
       }
-      expect(tester.widget<TextFormField>(field).controller!.text, 'Summer Tour 26');
+      checkQuotes('Summer Tour');
       await tester.enterText(field, '');
       await tester.pump();
       expect(find.text('“'), findsNothing);
@@ -429,13 +448,17 @@ void main() {
       expect(find.text('Event Type'), findsOneWidget);
       expect(find.text('EVENT SETTINGS'), findsNothing);
       expect(find.byKey(const ValueKey('partDescription')), findsNothing);
-      expect(find.text('Invitations are sent when you tap Publish Event.'), findsOneWidget);
+      expect(find.text('Use for single or multiple events, tour, season planning, etc.'), findsOneWidget);
+      expect(find.text('Name of Event 1 (Optional)'), findsOneWidget);
+      expect(find.textContaining('Invitations are sent'), findsNothing);
+      expect(find.textContaining('Choose a date or time'), findsNothing);
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.text('Specify Event Type'), findsNothing);
 
       // Create Multiple Events is completely removed
       expect(find.text('Create Multiple Events'), findsNothing);
-      expect(find.text('Publish Event'), findsOneWidget);
+      expect(find.text('Publish Event'), findsNothing);
+      expect(find.text(finalDetailsLabel), findsOneWidget);
       expect(find.text('Add Another Event Part'), findsOneWidget);
       expect(find.text('Event Description / Details'), findsOneWidget);
       expect(tester.getTopLeft(find.text('Main Event Name')).dy,
@@ -468,13 +491,14 @@ void main() {
       final address = find.widgetWithText(TextFormField, 'Address (optional)');
       await tester.enterText(address, 'Askrikevägen 2, Lidingö');
       await pumpUiTransitions(tester);
-      expect(tester.getTopLeft(find.text('Create Event Chat')).dy,
-          lessThan(tester.getTopLeft(find.text('Add Another Event Part')).dy));
+      expect(find.text('Create Event Chat'), findsNothing);
+      expect(find.text('Publish Event'), findsNothing);
+
       expect(tester.getTopLeft(find.text('Add Another Event Part')).dy,
-          lessThan(tester.getTopLeft(find.text('Publish Event')).dy));
+          lessThan(tester.getTopLeft(find.text(finalDetailsLabel)).dy));
       expect(find.text('Duplicate Event'), findsNothing);
       expect(find.text('Show in Map View'), findsNothing);
-      expect(find.text('Set Map Pin'), findsNothing);
+      expect(find.text('Set Map View Pin'), findsNothing);
       await tap('Add Another Event Part');
       expect(find.text('Main Event Name'), findsNothing);
       expect(find.byKey(const ValueKey('mainDescription')), findsNothing);
@@ -487,6 +511,8 @@ void main() {
       await tester.enterText(venue, 'Discard this');
       await tap('Cancel');
       expect(find.text('2 Events'), findsOneWidget);
+      await openBandEventFinalDetails(tester);
+      expect(appState.mockFirebase.saveBandEventCalls, 0);
       await tap('Publish Event');
       final items = appState.mockFirebase.savedBandEvents.single.rehearsals;
       expect(items.map((item) => item.venue), ['Hall A', 'Hall B']);
@@ -510,6 +536,35 @@ void main() {
       await pumpUiTransitions(tester);
     }
 
+    testWidgets('Event 1 and Event 2 keep their own titles through editing and publishing', (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final state = MockAppStateForCreate01Test();
+      await tester.pumpWidget(createTestWrapper(
+        appState: state,
+        child: const CreateEventPage(bandId: 'band_1'),
+      ));
+      await pumpUiTransitions(tester);
+      Finder part(int index) => find.widgetWithText(TextFormField, 'Name of Event $index (Optional)');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Summer Tour');
+      await tester.enterText(part(1), 'Soundcheck');
+      await tapPartAction(tester, find.text('Add Another Event Part'));
+      expect(tester.widget<TextFormField>(part(2)).controller!.text, isEmpty);
+      await tester.enterText(part(2), 'Concert');
+      await tapPartAction(tester, find.byTooltip('Edit event part'));
+      expect(tester.widget<TextFormField>(part(1)).controller!.text, 'Soundcheck');
+      await tester.enterText(part(1), 'Opening rehearsal');
+      await tapPartAction(tester, find.text('Save Changes'));
+      expect(tester.widget<TextFormField>(part(2)).controller!.text, 'Concert');
+      await openBandEventFinalDetails(tester);
+      await tapPartAction(tester, find.text('Publish Event'));
+      final saved = state.mockFirebase.savedBandEvents.single;
+      expect(saved.title, 'Summer Tour');
+      expect(saved.rehearsals.map((part) => part.title), ['Opening rehearsal', 'Concert']);
+      expect(tester.takeException(), isNull);
+    });
+
     Future<MockAppStateForCreate01Test> startSecondPart(WidgetTester tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
@@ -532,15 +587,16 @@ void main() {
       final state = await startSecondPart(tester);
       await tapPartAction(tester, find.byTooltip('Edit event part'));
       await tester.enterText(find.byKey(const ValueKey('partDescription')), 'Opening set');
-      await tapPartAction(tester, find.text('Publish Event'));
+      await tapPartAction(tester, find.text(finalDetailsLabel));
       expect(state.mockFirebase.savedBandEvents, isEmpty);
       expect(find.textContaining('Enter event details or confirm'), findsOneWidget);
-      // Let the validation snackbar clear the Publish button before retrying.
+      // Let the validation snackbar clear the button before retrying.
       await tester.pump(const Duration(seconds: 4));
       await pumpUiTransitions(tester);
       expect(find.byType(SnackBar), findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Stage B');
       await tapPartAction(tester, find.byTooltip('Edit event part'));
+      await openBandEventFinalDetails(tester);
       await tapPartAction(tester, find.text('Publish Event'));
       final parts = state.mockFirebase.savedBandEvents.single.rehearsals;
       expect(parts, hasLength(2));
@@ -577,7 +633,7 @@ void main() {
       await tester.enterText(description, 'Discard this change');
       await tapPartAction(tester, find.text('Cancel'));
       expect(tester.widget<TextFormField>(description).controller!.text, 'Evening set');
-      await tapPartAction(tester, find.text('Done'));
+      await openBandEventFinalDetails(tester);
       expect(find.text('EVENT SETTINGS'), findsOneWidget);
       expect(tester.getSize(tile).height, inInclusiveRange(48, 60));
       expect(tester.widget<Text>(find.text('Payment (optional)')).style!.fontSize,
@@ -596,15 +652,17 @@ void main() {
       await tester.enterText(address, 'Kungsgatan 63, Stockholm');
       await pumpUiTransitions(tester);
       expect(find.textContaining('Tap Done'), findsNothing);
-      expect(find.byIcon(Icons.arrow_downward_rounded), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
       expect(find.byTooltip('Edit event part'), findsOneWidget);
-      await tapPartAction(tester, find.text('Done'));
+      await openBandEventFinalDetails(tester);
+      await tapPartAction(tester, find.text('Edit schedule'));
       expect(find.byTooltip('Edit event part'), findsNWidgets(2));
       await tapPartAction(tester, find.byTooltip('Edit event part').first);
       expect(tester.widget<TextFormField>(address).controller!.text, 'Torget 1, Solna');
       await tester.enterText(address, 'Askrikevägen 2 A, Lidingö');
       await pumpUiTransitions(tester);
       await tapPartAction(tester, find.text('Save Changes'));
+      await openBandEventFinalDetails(tester);
       await tapPartAction(tester, find.text('Publish Event'));
       final saved = state.mockFirebase.savedBandEvents.single;
       final parts = BandEvent.fromJson(saved.toJson(), saved.id!).rehearsals;
@@ -805,8 +863,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Attempt submit with empty fields
-      await tester.tap(find.text('Publish Event'));
+      // The settings step requires a name and a valid first part.
+      await tester.tap(find.text(finalDetailsLabel));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -815,7 +873,7 @@ void main() {
 
       // Fill the name, but leave the schedule empty.
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Club gig – Summer Tour');
-      await tester.tap(find.text('Publish Event'));
+      await tester.tap(find.text(finalDetailsLabel));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -825,7 +883,9 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('mainDescription')), 'Solo show');
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Fasching');
       await pumpUiTransitions(tester);
-      expect(find.text('EVENT SETTINGS'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await openBandEventFinalDetails(tester);
+      expect(appState.mockFirebase.saveBandEventCalls, 0);
       final publish = find.text('Publish Event');
       await tester.ensureVisible(publish);
       await tester.tap(publish);
@@ -861,6 +921,7 @@ void main() {
       );
       await addBandEventScheduleItem(tester, 'Demo Hall');
       await addBandEventScheduleItem(tester, 'Second hall');
+      await openBandEventFinalDetails(tester);
       final publish = find.text('Publish Event');
       await tester.ensureVisible(publish);
       await tester.tap(publish);
@@ -879,7 +940,7 @@ void main() {
       expect(service.eventRoomEventIds, [firstSave.id]);
     });
 
-    testWidgets('12, 13. First date saves on Add Another Event Part and later dates have Done', (WidgetTester tester) async {
+    testWidgets('12, 13. Add Another saves locally and Final details replaces Done', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -900,7 +961,7 @@ void main() {
 
       expect(find.text('Done'), findsNothing);
       await tapPartAction(tester, find.text('Add Another Event Part'));
-      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
       await tapPartAction(tester, find.text('Cancel'));
 
       // Session card is visible
@@ -931,7 +992,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio C');
       expect(find.text('Open in Google Maps'), findsNothing);
-      await tester.tap(find.text('Done'));
+      await tapPartAction(tester, find.text(finalDetailsLabel));
+      expect(find.text('Please enter an event title'), findsOneWidget);
+      expect(find.text('Studio C'), findsOneWidget);
+      expect(find.text('Publish Event'), findsNothing);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Studio sessions');
+      await pumpUiTransitions(tester);
+      await openBandEventFinalDetails(tester);
+      expect(appState.mockFirebase.savedBandEvents, isEmpty);
+      await tapPartAction(tester, find.text('Edit schedule'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -1008,7 +1077,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Rehearsal');
       await addBandEventScheduleItem(tester, 'Demo Hall');
+      await openBandEventFinalDetails(tester);
       // Dropdown selected is 48 hours preset
       expect(find.text('48 hours'), findsOneWidget);
       final options = tester.widget<DropdownButton<int>>(
@@ -1041,7 +1112,9 @@ void main() {
       ));
       await pumpUiTransitions(tester);
 
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Rehearsal');
       await addBandEventScheduleItem(tester, 'Demo Hall');
+      await openBandEventFinalDetails(tester);
       expect(find.textContaining('84 hours · RSVP closes'), findsNothing);
       expect(tester.takeException(), isNull);
       final reminderHelp = find.text('RSVP Reminder Manual');
@@ -1091,16 +1164,18 @@ void main() {
       await pumpUiTransitions(tester);
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Two shows');
       await addBandEventScheduleItem(tester, 'Studio A');
+      await openBandEventFinalDetails(tester);
       await tapPartAction(tester, find.text('Payment (optional)'));
       await tester.enterText(find.widgetWithText(TextField, 'Amount (SEK)'), '1250');
       await selectWindow(tester, find.text('Set your own time'));
       final hours = find.widgetWithText(TextFormField, 'Set hours here');
       await tester.enterText(hours, '36');
+      await tapPartAction(tester, find.text('Edit schedule'));
       await tapPartAction(tester, find.text('Add Another Event Part'));
       expect(find.text('EVENT SETTINGS'), findsNothing);
       expect(hours, findsNothing);
       await tester.enterText(find.widgetWithText(TextFormField, 'Venue (optional)'), 'Studio B');
-      await tapPartAction(tester, find.text('Done'));
+      await openBandEventFinalDetails(tester);
       expect(tester.widget<TextFormField>(hours).controller!.text, '36');
       await tapPartAction(tester, find.text('Publish Event'));
       final saved = state.mockFirebase.savedBandEvents.single;
@@ -1123,6 +1198,7 @@ void main() {
       await pumpUiTransitions(tester);
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Club gig');
       await addBandEventScheduleItem(tester, 'Studio A');
+      await openBandEventFinalDetails(tester);
 
       await selectWindow(tester, find.text('Set your own time'));
       final field = find.widgetWithText(TextFormField, 'Set hours here');
@@ -1164,6 +1240,7 @@ void main() {
       // Enter basic event info
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Test Rehearsal');
       await addBandEventScheduleItem(tester, 'Berlin');
+      await openBandEventFinalDetails(tester);
 
       // Switch to custom mode "Set your own time"
       await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -1231,6 +1308,7 @@ void main() {
         await pumpUiTransitions(tester);
         await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Short RSVP test');
         await addBandEventScheduleItem(tester, 'Berlin');
+        await openBandEventFinalDetails(tester);
         final dropdown = find.byType(DropdownButtonFormField<int>);
         await tester.ensureVisible(dropdown);
         await tester.tap(dropdown);
@@ -1239,7 +1317,7 @@ void main() {
         await pumpUiTransitions(tester);
         expect(find.textContaining('RSVP closes $label after publication.'), findsOneWidget);
         if (minutes < 60) {
-          expect(find.textContaining('Reminders after ${minutes ~/ 2} and ${minutes * 3 ~/ 4} minutes.'), findsOneWidget);
+          expect(find.textContaining('Reminders after'), findsNothing);
         }
         expect(find.textContaining('72 hours · Final reminder'), findsNothing);
         final publish = find.text('Publish Event');
@@ -1316,6 +1394,7 @@ void main() {
 
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Preset 48 Event');
       await addBandEventScheduleItem(tester, 'Paris');
+      await openBandEventFinalDetails(tester);
 
       // Select predefined 48 hours
       await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -1355,6 +1434,7 @@ void main() {
 
       await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'No Reminder Event');
       await addBandEventScheduleItem(tester, 'Rome');
+      await openBandEventFinalDetails(tester);
 
       // Select No automatic reminder
       await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -1705,7 +1785,7 @@ void main() {
       final addressField = find.widgetWithText(TextFormField, 'Address (optional)');
       expect(tester.getTopLeft(venueField).dy, lessThan(tester.getTopLeft(addressField).dy));
       expect(find.text('Name of Venue'), findsOneWidget);
-      expect(find.text('Street number and city'), findsOneWidget);
+      expect(find.text(mapAddressHint), findsOneWidget);
       expect(find.text('Single or Multiple Event(s) Description'), findsOneWidget);
       await tester.enterText(venueField, 'Studio A');
       await tester.enterText(addressField, address);
@@ -1723,7 +1803,7 @@ void main() {
       await tester.pump();
       expect(find.text('Open in Google Maps'), findsNothing);
       await tester.enterText(find.byKey(const ValueKey('partDescription')), 'Dress rehearsal');
-      await tester.tap(find.text('Done'));
+      await openBandEventFinalDetails(tester);
       await pumpUiTransitions(tester);
 
       await tester.ensureVisible(find.text('Payment (optional)'));
@@ -1918,7 +1998,9 @@ void main() {
       };
 
       try {
+        await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Rehearsal');
         await addBandEventScheduleItem(tester, 'Narrow Hall');
+        await openBandEventFinalDetails(tester);
         await tester.scrollUntilVisible(
           find.text('Publish Event'),
           200,

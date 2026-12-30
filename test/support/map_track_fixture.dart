@@ -41,6 +41,7 @@ mixin TrackUploadFixture implements FirebaseService {
   bool audioFails = false;
   String? audioBand;
   String? audioTitle;
+  String? audioInfo;
   @override
   Future<String> uploadMapTrack({
     required Uint8List bytes,
@@ -53,6 +54,7 @@ mixin TrackUploadFixture implements FirebaseService {
     audioUploads++;
     audioBand = bandId;
     audioTitle = title;
+    audioInfo = info;
     expect(contentType, 'audio/wav');
     expect(bytes, [82, 73, 70, 70]);
     if (audioFails) throw StateError('Offline');

@@ -275,7 +275,8 @@ void main() {
     }
 
     await openEditor();
-    await tester.tap(find.text('Set map pin'));
+    expect(find.text('If the exact address is unavailable use “Set Map View Pin” as backup.'), findsOneWidget);
+    await tester.tap(find.text('Set Map View Pin'));
     await settle(tester);
     final usePin = find.widgetWithText(FilledButton, 'Use this pin');
     expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
@@ -286,6 +287,7 @@ void main() {
     expect(tester.widget<GoogleMap>(map).markers.single.position, selected);
     await tester.tap(usePin);
     await settle(tester);
+    expect(find.text('Change Map View Pin'), findsOneWidget);
     expect(service.mapUpdates, isEmpty);
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await settle(tester);
@@ -293,7 +295,7 @@ void main() {
     await unmount(tester);
 
     await openEditor();
-    await tester.tap(find.text('Set map pin'));
+    await tester.tap(find.text('Set Map View Pin'));
     await settle(tester);
     tester.widget<GoogleMap>(map).onTap!(selected);
     await settle(tester);
@@ -312,7 +314,7 @@ void main() {
 
     await openEditor();
     expect(find.text('Exact pin available.'), findsOneWidget);
-    expect(find.text('Set map pin'), findsNothing);
+    expect(find.text('Set Map View Pin'), findsNothing);
     await unmount(tester);
   });
 
@@ -332,7 +334,7 @@ void main() {
     await tap(card('sax'));
     final edit = find.text('Show Location/Pin in Map View');
     await tap(edit);
-    await tap(find.text('Set Map Pin'));
+    await tap(find.text('Set Map View Pin'));
     const selected = LatLng(59.3625,18.015);
     final map = find.byType(GoogleMap);
     tester.widget<GoogleMap>(map).onTap!(selected);
@@ -345,7 +347,7 @@ void main() {
     expect(service.memberChanges.single!.latitude, selected.latitude);
     expect(service.requests.single.locationPrecision, LocationPrecision.city);
     await tap(edit);
-    await tap(find.text('Change Map Pin'));
+    await tap(find.text('Change Map View Pin'));
     expect(tester.widget<GoogleMap>(map).markers.single.position, selected);
     await tap(find.text('Cancel').last);
     await tap(find.text('Use automatic location'));
@@ -368,7 +370,7 @@ void main() {
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await settle(tester);
-    await tester.tap(find.text('Set map pin'));
+    await tester.tap(find.text('Set Map View Pin'));
     await settle(tester);
     tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(const LatLng(59.36, 18.14));
     await settle(tester);

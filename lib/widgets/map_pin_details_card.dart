@@ -714,6 +714,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
     final canPlayTrack = calendar || (slot.showOnMapView == true &&
         !slot.isNewMember && !isEventProjection &&
         const {'substitute', 'sub'}.contains(slot.requestType?.toLowerCase()));
+    final hasTrack = canPlayTrack && trackId is String && trackTarget != null;
     final eventName = slot.eventTitle?.trim() ?? '';
     final eventType = slot.resolvedEventType?.trim() ?? '';
     final showRequest = isStaffingCard && (slot.isNewMember ||
@@ -844,6 +845,15 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
             ),
             const SizedBox(height: 5),
 
+            // Keep audio reachable above long descriptions on small screens.
+            if (hasTrack)
+              MapTrackPlayer(
+                key: ValueKey((calendar, trackId, trackTarget, currentUserId)),
+                id: trackId,
+                source: calendar ? 'public_calendar' : 'substitute',
+                targetId: trackTarget,
+                autoPlay: details.id.isNotEmpty && widget.focusedTargetId == details.id,
+              ),
             if (showRequest && slot.isNewMember && details.postedDateDisplay != null) ...[
               Text(details.postedDateDisplay!, style: GoogleFonts.inter(
                   fontSize: 11.5, color: Colors.white60)),
@@ -1082,16 +1092,8 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
               ),
             ],
 
-            // 6. Audio player / control (rendered ONLY when usable audio is present)
-            if (canPlayTrack && trackId is String && trackTarget != null)
-              MapTrackPlayer(
-                key: ValueKey((calendar, trackId, trackTarget, currentUserId)),
-                id: trackId,
-                source: calendar ? 'public_calendar' : 'substitute',
-                targetId: trackTarget,
-                autoPlay: details.id.isNotEmpty && widget.focusedTargetId == details.id,
-              )
-            else if (details.hasUsableAudio) ...[
+            // Legacy audio is only a fallback for pins without a protected track.
+            if (!hasTrack && details.hasUsableAudio) ...[
               const SizedBox(height: 10),
               AudioSnippetPlayer(
                 audioUrl: details.audioSnippetUrl!,

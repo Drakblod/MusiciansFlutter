@@ -1,3 +1,5 @@
+import '../services/location_service.dart';
+
 enum PublicEventType {
   liveGig,
   openSession,
@@ -277,6 +279,10 @@ class PublicCalendarEvent {
   bool get addressIncludesCity {
     final town = city.trim().toLowerCase();
     if (town.isEmpty) return false;
+    // The address may contain a recognised alias or a trailing postcode.
+    if (LocationService.resolveEventCity(address)?.locationLabel.toLowerCase() == town) {
+      return true;
+    }
     return address.toLowerCase().split(',').any((part) {
       final text = part.trim();
       return text == town || text.endsWith(' $town');

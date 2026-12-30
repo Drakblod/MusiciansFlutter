@@ -346,6 +346,40 @@ void main() {
     expect(find.text('This notification is unavailable.'), findsOneWidget);
   });
 
+  for (final (type, notice) in [
+    ('event_published', 'Your event has been published.'),
+    ('event_reminder_sent', 'Reminder sent to members without an RSVP.'),
+  ]) {
+    testWidgets('$type opens its event with the organizer confirmation', (tester) async {
+      await mount(tester, uid: 'a');
+      final when = DateTime.now().add(const Duration(days: 1)).toIso8601String();
+      service.notificationEvent = BandEvent.fromJson({
+        'title': 'Concert',
+        'startDateTime': when,
+        'endDateTime': when,
+      }, 'exact-event');
+      service.resolve = (_, __, ___) => {
+        'type': type,
+        'kind': 'event',
+        'bandId': 'exact-band',
+        'eventId': 'exact-event',
+        'memberAccess': true,
+        'eventNotice': notice,
+      };
+
+      await router.open(id);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+
+      expect(service.eventRead, ('exact-band', 'exact-event', true));
+      final page = tester.widget<EventDetailsPage>(find.byType(EventDetailsPage));
+      expect((page.bandId, page.eventId), ('exact-band', 'exact-event'));
+      expect(find.text(notice), findsOneWidget);
+      expect(page.notificationType, type);
+    });
+  }
+
   testWidgets('A revoked substitute notice still routes to the exact Event', (tester) async {
     await mount(tester, uid: 'a');
     final when = DateTime.now().add(const Duration(days: 1)).toIso8601String();

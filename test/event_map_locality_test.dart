@@ -40,6 +40,12 @@ void main() {
   test('Event pins recognize local variants without guessing an incomplete or conflicting city', () {
     for (final (address, city) in [
       ('Askrikevägen 2, Lidingö', 'Lidingö'),
+      ('Askrikevägen 2 A, SE-181 28 Lidingö, Sverige', 'Lidingö'),
+      ('Askrikevägen 2A, 181 28, Lidingö, Sverige', 'Lidingö'),
+      ('Askrikevägen 2, Lidingö 181 28', 'Lidingö'),
+      ('Askrikevägen 2A Lidingö, Sweden', 'Lidingö'),
+      ('Askrikevägen 2 A 181 28 Lidingö Sverige', 'Lidingö'),
+      ('Askrikevägen 2, SE 18128 Lidingö', 'Lidingö'),
       ('Askrikevägen 2 A, Lidingö', 'Lidingö'),
       ('Askrikevägen 2 A 181 28 Lidingö', 'Lidingö'),
       ('Kungsgatan 63 B, Stockholm', 'Stockholm'),

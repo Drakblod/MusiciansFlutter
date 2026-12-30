@@ -13,6 +13,7 @@ import '../widgets/custom_top_bar.dart';
 import '../utils/band_event_presentation.dart';
 import '../utils/band_member_role_label.dart';
 import '../widgets/band_event_overview_card.dart';
+import '../widgets/compact_recipient_details.dart';
 import '../widgets/user_safety_actions.dart';
 
 class MemberResultItem {
@@ -886,6 +887,7 @@ class _EventResultsPageState extends State<EventResultsPage> {
             BandEventOverviewCard(
               event: event,
               bandName: _bandName,
+              showSinglePartDetails: false,
               trailing: event.isLocked && showOverviewMetadata ? _buildFinalizedBadge() : null,
               legacyDescription: hasSchedule || event.description.trim().isEmpty
                   ? null
@@ -894,16 +896,9 @@ class _EventResultsPageState extends State<EventResultsPage> {
 
           // Render Results for Schedule Items (Single Event or Multi-Schedule)
           ...scheduleItems.map((item) {
-            final specificType = bandEventSpecificTypeLabel(item.type);
-            final itemType = specificType == null
-                ? ''
-                : ' · ${specificType.toUpperCase()}';
-            final venueAddress = formatBandEventVenueAddress(item.venue, item.location);
-            final itemTitle = item.title;
-            final titleSuffix = itemTitle == null ? '' : ' · "$itemTitle"';
-            final itemHeader = hasSchedule
-                ? 'EVENT ${item.index}$itemType$titleSuffix'
-                : 'ATTENDANCE RESPONSES';
+            final type = item.type.trim();
+            final heading = item.isMain ? 'ATTENDANCE RESPONSES' : item.title ?? type;
+            final showType = item.title != null && type.toLowerCase() != heading.toLowerCase();
 
             final Object? responseKey = responseIds.contains(item.scheduleItemId)
                 ? item.scheduleItemId
@@ -939,43 +934,31 @@ class _EventResultsPageState extends State<EventResultsPage> {
                     : null,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (!widget.embedded || scheduleItems.length > 1)
-                    Text(
-                      itemHeader,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 0.5,
+                  if (heading.isNotEmpty && (hasSchedule || !widget.embedded))
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        heading,
+                        style: GoogleFonts.outfit(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
-                  if (!widget.embedded && hasSchedule && item.dateTime.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      item.dateTime,
-                      style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
-                    ),
-                  ],
-                  if (!widget.embedded && event.isLocked && hasSchedule)
-                    FinalizedBandEventFields(
-                      venue: item.venue,
-                      address: item.location,
-                      description: item.description,
-                    ),
-                  if (!widget.embedded && !event.isLocked && venueAddress != null) ...[
+                  if (hasSchedule) ...[
                     const SizedBox(height: 4),
-                    Text(
-                      venueAddress,
-                      style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textSecondary),
+                    CompactRecipientDetails(
+                      eventType: showType ? type : null,
+                      dateTime: item.dateTime,
+                      venueAddress: formatBandEventVenueAddress(item.venue, item.location),
                     ),
-                  ],
-                  if (hasSchedule && (widget.embedded || !event.isLocked) && item.description.trim().isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    EventDescriptionTile(
-                      item.description,
-                      key: ValueKey((event.id, responseKey, 'description')),
-                      initiallyExpanded: !widget.embedded,
-                    ),
+                    if (item.description.trim().isNotEmpty)
+                      EventDescriptionTile(
+                        item.description,
+                        key: ValueKey((event.id, responseKey, 'description')),
+                        initiallyExpanded: false,
+                      ),
                   ],
                   const SizedBox(height: 10),
 

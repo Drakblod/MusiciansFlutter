@@ -740,6 +740,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> with WidgetsBinding
         !event.excludedMemberIds.contains(currentUserId);
     final personalRsvp = _managerCheckComplete &&
         (!_isAdmin || (showMyRsvp && _showPersonalRsvp));
+    final editingMySchedule = _isAdmin && hasSchedule && personalRsvp;
     final canReplyToSchedule = personalRsvp && event.requireResponse && !isRsvpDisabled &&
         currentUserId != null && !event.excludedMemberIds.contains(currentUserId);
 
@@ -877,6 +878,7 @@ class _EventDetailsPageState extends State<EventDetailsPage> with WidgetsBinding
             BandEventOverviewCard(
               event: event,
               bandName: _bandName,
+              showSinglePartDetails: !_isAdmin,
               legacyRoleOrInstrument: hasSchedule ? null : ownRole,
               legacyAddressLink: legacyDetails == null || legacyDetails.address.isEmpty
                   ? null
@@ -887,29 +889,40 @@ class _EventDetailsPageState extends State<EventDetailsPage> with WidgetsBinding
             ),
 
             if (_isAdmin) ...[
-              Text('RSVP RESULTS', style: GoogleFonts.outfit(
-                fontWeight: FontWeight.bold, color: AppTheme.primaryAccent,
-              )),
-              const SizedBox(height: 10),
-              EventResultsPage(
-                key: ValueKey((widget.bandId, widget.eventId)),
-                bandId: widget.bandId,
-                eventId: widget.eventId,
-                embedded: true,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(editingMySchedule ? 'MY RSVP' : 'RSVP RESULTS', style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.bold, color: AppTheme.primaryAccent,
+                  )),
+                  if (showMyRsvp)
+                    TextButton.icon(
+                      onPressed: () => setState(() => _showPersonalRsvp = !_showPersonalRsvp),
+                      icon: Icon(editingMySchedule ? Icons.arrow_back_rounded :
+                          _showPersonalRsvp ? Icons.expand_less : Icons.expand_more),
+                      label: Text(editingMySchedule ? 'Back to RSVP Results' : 'My RSVP'),
+                    ),
+                ],
               ),
-              if (showMyRsvp)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () => setState(() => _showPersonalRsvp = !_showPersonalRsvp),
-                    icon: Icon(_showPersonalRsvp ? Icons.expand_less : Icons.expand_more),
-                    label: const Text('My RSVP'),
-                  ),
+              const SizedBox(height: 10),
+              // Keep the selected group and expanded descriptions when switching
+              // between the band's results and the manager's own answers.
+              Visibility(
+                visible: !editingMySchedule,
+                maintainState: true,
+                child: EventResultsPage(
+                  key: ValueKey((widget.bandId, widget.eventId)),
+                  bandId: widget.bandId,
+                  eventId: widget.eventId,
+                  embedded: true,
                 ),
+              ),
             ],
 
-            // Keep each part's details visible independently of the personal controls.
-            if (hasSchedule || (event.requireResponse && personalRsvp)) ...[
+            // Members always need the schedule, even for an event without RSVP.
+            if ((hasSchedule && !_isAdmin) || (event.requireResponse && personalRsvp)) ...[
               if (!hasSchedule) ...[
                 if (rsvpClosed) ...[
                   Align(
@@ -1183,8 +1196,12 @@ class _EventDetailsPageState extends State<EventDetailsPage> with WidgetsBinding
 
                   final commentController = _draftCommentControllers[scheduleItemId];
 
-                  final heading = _scheduleCardHeading(item);
-                  final eventType = item.displayType;
+                  final heading = editingMySchedule
+                      ? (item.title.isEmpty ? item.type : item.title)
+                      : _scheduleCardHeading(item);
+                  final eventType = editingMySchedule
+                      ? (item.type == heading ? null : item.type)
+                      : item.displayType;
                   final venueAddress = item.venueAddress;
                   final canRequestForItem = canRequestOwnSubstitute &&
                       scheduleItemId != null &&
@@ -1794,7 +1811,8 @@ class _EventDetailsPageState extends State<EventDetailsPage> with WidgetsBinding
                     );
                   },
                   child: Container(
-                    height: 48,
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
                       color: AppTheme.cardBackground,
@@ -1807,9 +1825,12 @@ class _EventDetailsPageState extends State<EventDetailsPage> with WidgetsBinding
                         children: [
                           const Icon(Icons.person_search_outlined, color: AppTheme.primaryAccent, size: 20),
                           const SizedBox(width: 8),
-                          Text(
-                            "Find Substitute(s)",
-                            style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                          Flexible(
+                            child: Text(
+                              "Find Substitute(s)",
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                            ),
                           ),
                         ],
                       ),

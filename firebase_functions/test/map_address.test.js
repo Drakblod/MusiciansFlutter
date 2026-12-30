@@ -39,6 +39,12 @@ describe('Map View address display', () => {
       ['Solnavägen 1, Stockholm', 'Stockholm'],
       ['Agavägen 29, Lidingö stad', 'Lidingö'],
       ['Askrikevägen 2, Lidingo', 'Lidingö'],
+      ['Askrikevägen 2 A, SE-181 28 Lidingö, Sverige', 'Lidingö'],
+      ['Askrikevägen 2A, 181 28, Lidingö, Sverige', 'Lidingö'],
+      ['Askrikevägen 2, Lidingö 181 28', 'Lidingö'],
+      ['Askrikevägen 2A Lidingö, Sweden', 'Lidingö'],
+      ['Askrikevägen 2 A 181 28 Lidingö Sverige', 'Lidingö'],
+      ['Askrikevägen 2, SE 18128 Lidingö', 'Lidingö'],
       ['Kungsgatan 63, Stockholmstad', 'Stockholm'],
     ]) {
       const request = resolvePublicationLocation({location}, null, null);
@@ -89,12 +95,13 @@ describe('Map View address display', () => {
   it('previews a manager draft and resolves the same official band address on the published pin', async () => {
     const place = 'Agavägen 29, Lidingö';
     const draft = {auth:request.auth, data:{source:'request_draft', bandId:'north', address:place}};
-    const db = dbFor({
+    const rows = {
       'Bands/north/Members_band/alice':{Role:'Leader',Status:'active'},
       'Bands/north/Address':place,
       'userSubRequestFeed/alice/slot':{...row,location:'Lidingö',bandId:'north',
         requestType:'New Member',useBandMapAddress:true,mapAddressResolved:false},
-    });
+    };
+    const db = dbFor(rows);
     let calls = 0;
     const resolve = req => resolveMapAddress(req, db, ()=>'synthetic',
       r=>r.requestType==='New Member', async url=>{
@@ -107,13 +114,17 @@ describe('Map View address display', () => {
       });
     const expected = {latitude:59.36,longitude:18.14};
     assert.deepEqual(await resolve(draft),expected);
-    assert.deepEqual(await resolve({...request,data:{...data,address:'Lidingö'}}),expected);
+    const visible = {...request,data:{...data,address:'Lidingö'}};
+    assert.deepEqual(await resolve(visible),expected);
+    // Edit Band may store the street and confirmed city separately.
+    rows['Bands/north/Address'] = 'Agavägen 29';
+    assert.deepEqual(await resolve(visible),expected);
     await assert.rejects(resolve({...draft,auth:{uid:'bob'}}),{code:'permission-denied'});
     await assert.rejects(resolve({...draft,data:{...draft.data,uid:'alice'}}),{code:'invalid-argument'});
     for (const address of ['Agavägen 29', 'Agavägen, Lidingö','Agavägen 29, Lidingö, France']) {
       assert.equal(await resolve({...draft,data:{...draft.data,address}}),null);
     }
-    assert.equal(calls,2);
+    assert.equal(calls,3);
   });
   it('accepts a separate postal code and spaced house suffix but rejects another number', () => {
     const target = addressOf({location:'Askrikevägen 2A, 181 28, Lidingö, Sweden'});

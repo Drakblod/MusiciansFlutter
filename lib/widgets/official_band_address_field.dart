@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_theme.dart';
+import '../utils/description_labels.dart';
 
 class OfficialBandAddressField extends StatelessWidget {
   const OfficialBandAddressField({super.key, required this.controller});
@@ -20,8 +21,8 @@ class OfficialBandAddressField extends StatelessWidget {
         controller: controller,
         style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
         decoration: const InputDecoration(
-          hintText: 'Street No. required for Map View Pin Location',
-          hintMaxLines: 2,
+          hintText: mapAddressHint,
+          hintMaxLines: mapAddressHintMaxLines,
           helperText: 'Use a public address, including the city. New Member requests '
               'shown on the map can reveal this location.',
           helperMaxLines: 5,

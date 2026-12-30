@@ -2,13 +2,47 @@
 
 const { effectiveRsvpDeadlineMs, isBeforeRsvpDeadline, rsvpInteger,
   rsvpTimelineStage, timelineFor, isShortTimeline } = require('./rsvp_deadline');
-const { eventIsOpen, scheduleObligations, eligible, owesRsvp } = require('./event_readiness');
+const { eventCanFinalize, eventIsOpen, scheduleObligations, eligible, owesRsvp } = require('./event_readiness');
 
-const { verifiedAssignments, requestsFor } = require('./event_read_models');
-const { normalize } = require('./membership_authority');
+const { key, verifiedAssignments, requestsFor } = require('./event_read_models');
+const { leader, manager, normalize } = require('./membership_authority');
 
 function audience(event, members) {
   return [...new Set([...Object.keys(members || {}), ...Object.keys(event.externalInvitees || {})])];
+}
+
+// A publication belongs to the creator. A dispatch receipt belongs to the
+// current bandleader, who may be a different person from the publishing admin.
+function canReadReceipt(type, uid, event, member, eventCreatedAt) {
+  if (!event || event.createdAt !== eventCreatedAt ||
+      event.isDeleted || event.isCancelled || event.isCanceled || event.isActive === false ||
+      normalize(member?.Status ?? member?.status ?? 'active') !== 'active') return false;
+  return type === 'event_published'
+    ? uid === event.createdBy && manager(member)
+    : type === 'event_reminder_sent' && leader(member);
+}
+
+async function publishReceipt(bandRef, bandId, eventId, event, members, publish,
+    { stage, reminded = [], deadlineMs, clock = Date.now } = {}) {
+  const type = stage ? 'event_reminder_sent' : 'event_published';
+  const uid = stage ? Object.keys(members || {}).find(id => leader(members[id])) : event.createdBy;
+  if (!key(uid) || !canReadReceipt(type, uid, event, members?.[uid], event.createdAt)) return;
+  if (stage && !reminded.some(id => id !== uid)) return;
+  const route = { bandId, eventId, ...(event.createdAt != null ? { eventCreatedAt: event.createdAt } : {}),
+    ...(stage ? { reminderStage: stage } : {}) };
+  await publish(uid, type, [bandId, eventId, event.createdAt ?? null, stage ?? null], route, {
+    deadlineMs,
+    canPublish: async () => {
+      const [current, member] = await Promise.all([
+        bandRef.child(`Events/${eventId}`).get(), bandRef.child(`Members_band/${uid}`).get(),
+      ]);
+      const live = current.val();
+      return canReadReceipt(type, uid, live, member.val(), event.createdAt) &&
+        (stage ? eventIsOpen(live, clock()) && live.requireResponse === true &&
+          live.rsvpTimeline === event.rsvpTimeline &&
+          isBeforeRsvpDeadline(effectiveRsvpDeadlineMs(live), clock()) : eventCanFinalize(live));
+    },
+  });
 }
 
 function stageFor(event, now) {
@@ -48,6 +82,13 @@ async function sendStage(bandRef, bandId, eventId, event, members, stage, publis
     [bandId, eventId, stage],
     { bandId, eventId, ...(plan ? { reminderStage: stage } : {}) },
     { deadlineMs, canPublish: () => canPublish(uid) })));
+  // publish resolves after writing the in-app feed. A device token isn't
+  // required. A skipped recipient or a replay alone isn't a new dispatch.
+  const reminded = recipients.filter((_, i) => results[i] && !results[i].duplicate);
+  if (reminded.length) {
+    await publishReceipt(bandRef, bandId, eventId, event, members, publish,
+      { stage, reminded, deadlineMs, clock });
+  }
   if (!plan && results.some(Boolean)) {
     await eventRef.child(`sentReminder${stage}`).set(true);
   }
@@ -142,4 +183,4 @@ async function notifyFinalized(db, bandId, eventId, before, after, publish) {
     { canPublish: async () => !!await finalizationTarget(db, uid, route) })));
 }
 
-module.exports = { audience, eligible, owesRsvp, sendReminders, sendShortReminders, notifyFinalized, finalizationTarget };
+module.exports = { canReadReceipt, publishReceipt, audience, eligible, owesRsvp, sendReminders, sendShortReminders, notifyFinalized, finalizationTarget };

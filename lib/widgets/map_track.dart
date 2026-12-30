@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../services/firebase_service.dart';
@@ -15,6 +16,21 @@ const _formats = {
   'aac': 'audio/aac',
   'ogg': 'audio/ogg',
 };
+
+// The filename is only a suggestion. The edited title is sent on publish.
+String _suggestedTrackTitle(String fileName) {
+  final name = fileName.split(RegExp(r'[/\\]')).last;
+  final dot = name.lastIndexOf('.');
+  final title = (dot < 0 ? name : name.substring(0, dot)).trim();
+  // Firebase limits titles to 120 UTF-16 units. Don't split a visible character.
+  if (title.length <= 120) return title;
+  final result = StringBuffer();
+  for (final character in title.characters) {
+    if (result.length + character.length > 120) break;
+    result.write(character);
+  }
+  return result.toString().trimRight();
+}
 
 class MapTrackUploadError implements Exception {}
 
@@ -60,11 +76,15 @@ class MapTrackField extends StatefulWidget {
   final MapTrackDraft draft;
   final bool enabled;
   final Future<bool> Function() checkSupport;
+  // Edit Band hands the local selection to one new request. Saving band
+  // settings never stores the bytes or grants playback access.
+  final ValueChanged<MapTrackDraft>? startSubstitute;
   const MapTrackField({
     super.key,
     required this.draft,
     required this.enabled,
     required this.checkSupport,
+    this.startSubstitute,
   });
 
   @override
@@ -122,10 +142,12 @@ class _MapTrackFieldState extends State<MapTrackField> {
         setState(() => _error = 'Choose a valid audio file up to 10 MB.');
         return;
       }
-      setState(() {
-        draft.clear();
-        draft._file = file;
-      });
+      final start = widget.startSubstitute;
+      final target = start == null ? draft : MapTrackDraft();
+      target.clear();
+      target._file = file;
+      target._title = _suggestedTrackTitle(file.name);
+      start?.call(target);
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Could not open this file. Try again.');
@@ -144,35 +166,23 @@ class _MapTrackFieldState extends State<MapTrackField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            OutlinedButton.icon(
-              onPressed: enabled && _available ? _pick : null,
-              icon: const Icon(Icons.audio_file_outlined, size: 18),
-              label: Text(draft.attached ? 'Replace Audio' : 'Upload Audio'),
-            ),
-            if (draft.attached)
-              TextButton(
-                onPressed: !enabled
-                    ? null
-                    : () => setState(() {
-                        draft.clear();
-                        _error = null;
-                      }),
-                child: const Text('Remove Audio'),
-              ),
-          ],
-        ),
-        if (_error != null)
-          Text(_error!, style: const TextStyle(color: AppTheme.danger)),
         if (draft._file case final file?) ...[
-          Text(
-            file.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: hint,
+          Semantics(
+            liveRegion: true,
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_outline, color: AppTheme.success, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Audio selected · ${file.extension!.toUpperCase()}',
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
           ),
+          const SizedBox(height: 12),
           TextFormField(
             key: ObjectKey(file),
             enabled: enabled,
@@ -209,10 +219,43 @@ class _MapTrackFieldState extends State<MapTrackField> {
             'Track attached. Only approved audio plays on the map.',
             style: hint,
           )
-        else
+        else ...[
+          if (widget.startSubstitute != null)
+            const Text(
+              'Choose audio for a new Substitute request. The file uploads when '
+              'you publish the request with Show in Map View on.',
+              style: hint,
+            ),
+          OutlinedButton.icon(
+            onPressed: enabled ? _pick : null,
+            icon: const Icon(Icons.audio_file_outlined, size: 18),
+            label: const Text('Upload Audio'),
+          ),
           const Text(
             'Optional · MP3, M4A, WAV, AAC or OGG · Up to 10 MB',
             style: hint,
+          ),
+        ],
+        if (_error != null)
+          Text(_error!, style: const TextStyle(color: AppTheme.danger)),
+        if (draft.attached)
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: enabled && _available ? _pick : null,
+                child: const Text('Replace Audio'),
+              ),
+              TextButton(
+                onPressed: !enabled
+                    ? null
+                    : () => setState(() {
+                        draft.clear();
+                        _error = null;
+                      }),
+                child: const Text('Remove Audio'),
+              ),
+            ],
           ),
       ],
     );
@@ -244,9 +287,13 @@ class _MapTrackPlayerState extends State<MapTrackPlayer> {
   late final _service = widget.service ?? StorageMediaService();
   Map<String, dynamic>? _metadata;
   Uint8List? _bytes;
+  bool _checking = true;
   bool _loading = false;
   bool _failed = false;
   bool _play = false;
+
+  bool get _approved => _metadata != null &&
+      (_metadata!['reviewStatus'] == null || _metadata!['reviewStatus'] == 'approved');
 
   @override
   void initState() {
@@ -255,6 +302,12 @@ class _MapTrackPlayerState extends State<MapTrackPlayer> {
   }
 
   Future<void> _check() async {
+    if (!_checking) {
+      setState(() {
+        _checking = true;
+        _failed = false;
+      });
+    }
     try {
       final meta = await _service.trackMetadata(
         widget.id,
@@ -262,11 +315,31 @@ class _MapTrackPlayerState extends State<MapTrackPlayer> {
         widget.targetId,
       );
       if (!mounted) return;
-      setState(() => _metadata = meta);
-      if (widget.autoPlay) await _load();
+      setState(() {
+        _checking = false;
+        _metadata = meta;
+      });
+      if (_approved && widget.autoPlay) await _load();
+    } on MapTrackAccessDenied {
+      _hide();
     } catch (_) {
-      // Pending, rejected and inaccessible tracks have no playable controls.
+      if (!mounted) return;
+      setState(() {
+        _metadata = null;
+        _checking = false;
+        _failed = true;
+      });
     }
+  }
+
+  void _hide() {
+    if (!mounted) return;
+    setState(() {
+      _metadata = null;
+      _bytes = null;
+      _checking = false;
+      _failed = false;
+    });
   }
 
   @override
@@ -275,14 +348,14 @@ class _MapTrackPlayerState extends State<MapTrackPlayer> {
     if (!widget.autoPlay && oldWidget.autoPlay) _play = false;
     if (widget.autoPlay &&
         !oldWidget.autoPlay &&
-        _metadata != null &&
+        _approved &&
         _bytes == null) {
       _load();
     }
   }
 
   Future<void> _load() async {
-    if (_loading) return;
+    if (_loading || !_approved) return;
     setState(() {
       _loading = true;
       _play = true;
@@ -293,8 +366,10 @@ class _MapTrackPlayerState extends State<MapTrackPlayer> {
         widget.id,
         source: widget.source,
         targetId: widget.targetId,
-      );
+      ).timeout(const Duration(seconds: 60));
       if (mounted) setState(() => _bytes = bytes);
+    } on MapTrackAccessDenied {
+      _hide();
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     } finally {
@@ -305,12 +380,54 @@ class _MapTrackPlayerState extends State<MapTrackPlayer> {
   @override
   Widget build(BuildContext context) {
     final meta = _metadata;
-    if (meta == null) return const SizedBox.shrink();
+    if (meta == null && !_checking && !_failed) return const SizedBox.shrink();
+    final controls = _controls(meta);
+    if (!kIsWeb) return controls;
+    // Keep web taps on playback and retry from dismissing the pin through
+    // the native Google Maps surface beneath the Flutter card.
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ExcludeSemantics(
+            child: HtmlElementView.fromTagName(tagName: 'div', isVisible: false),
+          ),
+        ),
+        controls,
+      ],
+    );
+  }
+
+  Widget _controls(Map<String, dynamic>? meta) {
+    if (_checking) return const LinearProgressIndicator();
+    if (meta == null || !_approved) {
+      final status = meta?['reviewStatus'];
+      return Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Text(
+            switch (status) {
+              'pending' => 'Audio uploaded · Awaiting approval',
+              'rejected' => 'Audio not approved',
+              _ => 'Could not load audio.',
+            },
+            style: const TextStyle(color: AppTheme.textSecondary),
+          ),
+          if (status != 'rejected')
+            TextButton.icon(
+              onPressed: _check,
+              icon: const Icon(Icons.refresh),
+              label: Text(status == 'pending' ? 'Check status' : 'Retry Audio'),
+            ),
+        ],
+      );
+    }
     final info = meta['trackInfo'] as String? ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 10),
+        if (meta['reviewStatus'] == 'approved')
+          const Text('Audio approved', style: TextStyle(color: AppTheme.textSecondary)),
         Text(
           meta['trackTitle'] as String? ?? 'Audio Track',
           style: const TextStyle(

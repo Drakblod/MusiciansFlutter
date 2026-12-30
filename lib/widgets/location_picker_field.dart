@@ -19,6 +19,7 @@ class LocationPickerField extends StatefulWidget {
   final String label;
   final String hint;
   final String? hintText;
+  final int? hintMaxLines;
   final String? helperText;
   final FloatingLabelBehavior floatingLabelBehavior;
   final bool cityOnly;
@@ -37,6 +38,7 @@ class LocationPickerField extends StatefulWidget {
     this.label = 'Location / Venue',
     this.hint = 'e.g. Fasching, Kungsgatan 63, Stockholm',
     this.hintText,
+    this.hintMaxLines,
     this.helperText,
     this.floatingLabelBehavior = FloatingLabelBehavior.auto,
     this.cityOnly = false,
@@ -318,6 +320,7 @@ class LocationPickerFieldState extends State<LocationPickerField> {
             labelText: widget.label,
             floatingLabelBehavior: widget.floatingLabelBehavior,
             hintText: widget.hintText ?? widget.hint,
+            hintMaxLines: widget.hintMaxLines,
             helperText: widget.helperText,
             labelStyle: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 13),
             hintStyle: GoogleFonts.inter(color: AppTheme.textMuted.withValues(alpha: 0.7), fontSize: 13),

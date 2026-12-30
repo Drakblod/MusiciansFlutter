@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:provider/provider.dart';
+import 'package:musicians_flutter/utils/description_labels.dart';
 import 'package:musicians_flutter/views/gig_map_page.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
@@ -109,6 +110,8 @@ void main() {
 
       // Verify exact location label
       expect(find.text('Map View Note / Pin Location (Street, City)'), findsOneWidget);
+      expect(find.text(mapAddressHint), findsOneWidget);
+      expect(find.textContaining('Leave blank to place pin at crosshair'), findsOneWidget);
       expect(find.textContaining('Country'), findsNothing);
     });
 

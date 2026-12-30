@@ -352,6 +352,8 @@ function resolveNotificationFeatureId(notif) {
     case 'band_room_message':
     case 'band_section_chat':
     case 'event_finalized':
+    case 'event_published':
+    case 'event_reminder_sent':
     case 'event_invite':
     case 'event_reminder':
     case 'event_ready_to_finalize':
@@ -509,7 +511,7 @@ exports.onBandEventCreated = functions.region(databaseTriggerRegion)
         ? eventRsvpReminders.audience(eventData, members).filter(uid =>
           eventRsvpReminders.eligible(eventData, members, uid))
         : Object.keys(members || {}).filter(uid => notificationMember(members[uid]));
-      await Promise.all(recipients.filter(uid => uid !== creatorId).map(uid => publishNotification(
+      const invitations = recipients.filter(uid => uid !== creatorId).map(uid => publishNotification(
         uid, 'event_invite', [bandId, eventId], { bandId, eventId }, staged ? {
           deadlineMs: effectiveRsvpDeadlineMs(eventData),
           canPublish: async () => {
@@ -523,7 +525,12 @@ exports.onBandEventCreated = functions.region(databaseTriggerRegion)
               isBeforeRsvpDeadline(effectiveRsvpDeadlineMs(live)) &&
               eventRsvpReminders.eligible(live, { [uid]: memberSnap.val() }, uid);
           },
-        } : undefined)));
+        } : undefined));
+      await Promise.all([
+        ...invitations,
+        eventRsvpReminders.publishReceipt(admin.database().ref(`Bands/${bandId}`),
+          bandId, eventId, eventData, members, publishNotification),
+      ]);
       return null;
     } catch (error) {
       console.error('Error sending event push notification:', error);
@@ -3314,6 +3321,20 @@ exports.triggerEventReminder = onCall({
 
   if (legacyKey) {
     await admin.database().ref(`/Bands/${bandId}/Events/${eventId}/${legacyKey}`).set(true);
+  }
+
+  // The manual callable has no feed for its recipients. Count only successful
+  // sends to someone who actually owed an RSVP, including on legacy events.
+  if (batchSuccess && eventData.requireResponse === true) {
+    const reminded = recipientsWithTokens.filter((recipient, i) =>
+      fcmResponse.responses[i].success && eventRsvpReminders.owesRsvp(eventData, members, recipient.userId))
+      .map(recipient => recipient.userId);
+    await eventRsvpReminders.publishReceipt(admin.database().ref(`Bands/${bandId}`),
+      bandId, eventId, eventData, members, publishNotification,
+      { stage: reminderType, reminded, deadlineMs }).catch(error => {
+      // The manual send is complete. A failed receipt must not invite a second send.
+      console.warn('Manual RSVP receipt unavailable:', error?.code || 'unknown');
+    });
   }
 
   return {

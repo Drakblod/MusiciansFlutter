@@ -146,9 +146,20 @@ class LocationService {
     return swedishAddressAliases[city] ?? city;
   }
 
+  // Lookup only. Keep the original label and the saved-pin equality key intact.
+  // Mirror addressLookupText in firebase_functions/swedish_cities.js.
+  static String _addressLookupText(String value) => eventAddressKey(value)
+      .replaceAllMapped(RegExp(r'(^|[ ,])se[- ](?=\d{3} ?\d{2}(?:[ ,]|$))'),
+          (match) => match[1]!)
+      .replaceFirstMapped(RegExp(r' (sweden|sverige)$'), (match) => ',${match[1]}')
+      .replaceFirstMapped(
+        RegExp(r',([\p{L}\p{M} .-]+) (\d{3} ?\d{2})(?=,|$)', unicode: true),
+        (match) => ',${match[2]} ${match[1]}',
+      );
+
   /// Matches an explicit locality to the offline city catalogue.
   static CanonicalLocation? resolveEventCity(String address, {String city = ''}) {
-    final parts = eventAddressKey(address).split(',').where((part) => part.isNotEmpty).toList();
+    final parts = _addressLookupText(address).split(',').where((part) => part.isNotEmpty).toList();
     final explicitCity = eventAddressKey(city).split(',').where((part) => part.isNotEmpty).toList();
     const countries = {'sweden', 'sverige', 'se'};
     final postcode = RegExp(r'^\d{3}\s?\d{2}(?:\s+|$)');

@@ -338,8 +338,8 @@ void main() {
         await tester.tap(title);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Soundcheck 0'), embedded ? findsOneWidget : findsNothing);
-        expect(find.text('Soundcheck 1'), embedded ? findsNothing : findsOneWidget);
+        expect(find.text('Soundcheck 0'), findsOneWidget);
+        expect(find.text('Soundcheck 1'), findsNothing);
         expect(service.writeCount, 0);
         expect(tester.takeException(), isNull);
       });

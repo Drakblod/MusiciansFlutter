@@ -369,6 +369,40 @@ void main() {
       expect(isMapEventVisible(item, now: end), isFalse);
     });
 
+    test('manual pins and older calendar rows with only a date expire at midnight', () {
+      final midnight = DateTime(2026, 12, 31);
+      final before = midnight.subtract(const Duration(seconds: 1));
+      for (final fields in [
+        {'NotificationMode': 'map_pin'},
+        {'isEventProjection': true},
+        {'isEventProjection': true, 'schedulePartId': 'part'},
+      ]) {
+        final pin = SubRequest(id: 'dated', date: '2026-12-30', extraFields: fields);
+        expect(isMapEventVisible(pin, now: before), isTrue);
+        expect(findNearestEventBoundary([pin], now: before), midnight);
+        expect(isMapEventVisible(pin, now: midnight), isFalse);
+      }
+    });
+
+    test('the earlier of explicit expiry and actual end removes the pin', () {
+      final end = DateTime(2026, 12, 31, 1);
+      final before = DateTime(2026, 12, 30, 23);
+      for (final delta in [-30, 30]) {
+        final expiry = end.add(Duration(minutes: delta));
+        final cutoff = delta < 0 ? expiry : end;
+        for (final manual in [true, false]) {
+          final pin = SubRequest.fromJson({
+            if (manual) 'NotificationMode': 'map_pin',
+            'Date': '2026-12-30', 'StartTime': '22:30', 'EndTime': '01:00',
+            'ExpiresAt': expiry.millisecondsSinceEpoch,
+          }, 'overnight');
+          expect(findNearestEventBoundary([pin], now: before), cutoff);
+          expect(isMapEventVisible(pin, now: cutoff), isFalse);
+          expect(findNearestEventBoundary([pin], now: cutoff), isNull);
+        }
+      }
+    });
+
     test('an undated request does not expire based on its posting date', () {
       final item = SubRequest.fromJson({
         'RequestType': 'Substitute',

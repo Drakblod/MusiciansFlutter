@@ -26,7 +26,8 @@ describe('Native notification payloads and sound resources', () => {
   const mappings = [
     ['gig_request', 'gig_request_channel', ['sub_request_invite', 'grouped_sub_request']],
     ['gig_response', 'gig_response_channel', ['sub_request_response', 'session_application', 'session_application_status']],
-    ['event_rsvp', 'rsvp_reminder_channel', ['event_invite', 'event_reminder', 'event_threshold', 'event_ready_to_finalize']],
+    ['event_rsvp', 'rsvp_reminder_channel', ['event_invite', 'event_reminder', 'event_threshold',
+      'event_ready_to_finalize', 'event_published', 'event_reminder_sent']],
     ['gig_confirmed', 'finalized_gig_channel', ['gig_finalized']],
   ];
   it('uses fixed activity titles and includes only opaque routing data', () => {
@@ -34,6 +35,8 @@ describe('Native notification payloads and sound resources', () => {
       ['sub_request_invite', 'Substitute Request'],
       ['grouped_sub_request', 'Substitute Request'],
       ['sub_request_response', 'Substitute Request Response'],
+      ['event_published', 'Event Published'],
+      ['event_reminder_sent', 'RSVP Reminder Sent'],
       ['event_invite', 'Event Request'],
       ['event_finalized', 'Event Finalized'],
       ['event_reminder', 'Event Request'],
@@ -319,6 +322,66 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       }
     });
 
+    it('separates admin publication from leader receipts and skips empty or revoked deliveries', async () => {
+      const [owner, creator, bandmate] = await Promise.all([client(), client(), client()]);
+      const bandId = 'receipts_' + suffix;
+      const eventId = 'admin_show';
+      const band = db.ref('Bands/' + bandId);
+      const eventRef = band.child('Events/' + eventId);
+      const role = Role => ({Role, Status:'active'});
+      await band.child('Members_band').set({
+        [owner.uid]:role('Leader'), [creator.uid]:role('Admin'), [bandmate.uid]:role('Member'),
+      });
+      const scheduled = require('../event_rsvp_reminders');
+      const isPublication = row => row.eventId === eventId && row.type === 'event_published';
+      const publication = await waitForRoute(db, creator.uid, isPublication, () =>
+        creator.call('mutateBandEvent', {action:'save', bandId, eventId, event:{
+          title:'Admin show', requireResponse:true, rsvpTimeline:'48h-72h-84h-v1',
+          startDateTime:new Date(Date.now() + 10 * 86400000).toISOString(),
+        }}));
+      const event = (await eventRef.get()).val();
+      const members = (await band.child('Members_band').get()).val();
+      const answer = {status:'Yes', timestamp:new Date().toISOString()};
+      await eventRef.child('Responses/' + owner.uid).set(answer);
+      await eventRef.child('Responses/' + bandmate.uid).set(answer);
+      const run = (hours, send) => scheduled.sendReminders(db,
+        (uid, type, key, route, options) => route.bandId === bandId
+          ? send(uid, type, key, route, options) : null, () => event.createdAt + hours * 3600000);
+      await run(48, () => assert.fail('No one owes an RSVP'));
+      await eventRef.child('Responses/' + bandmate.uid).remove();
+      await run(48, (uid, type) => {
+        assert.equal(type, 'event_reminder');
+        assert.equal(uid, bandmate.uid);
+        return null;
+      });
+      const payloads = [];
+      const messaging = {send: async message => { payloads.push(message); return 'mock'; }};
+      const send = (...args) => delivery.publish(db, messaging, ...args);
+      await owner.call('registerNotificationInstallation', {
+        installation:randomBytes(16).toString('hex'), proof:'b'.repeat(64), sequence:1,
+        token:'mock-owner-' + suffix, soundProfile:'ios-v2',
+      });
+      await run(48, send);
+      await run(49, send);
+      assert.equal(payloads.length, 1);
+      assert.equal(payloads[0].data.type, 'event_reminder_sent');
+      const id = payloads[0].data.notificationId;
+      const access = require('../notification_access');
+      const open = (actor, notification) => access.resolve(db, actor.uid, notification, null, {});
+      assert.equal((await open(owner, id)).title, 'First RSVP Reminder Sent');
+      assert.equal((await open(creator, publication)).title, 'Event Published');
+      await assert.rejects(open(creator, id), {code:'not-found'});
+      await assert.rejects(open(owner, publication), {code:'not-found'});
+      await band.child('Members_band/' + owner.uid).set(role('Member'));
+      await band.child('Members_band/' + creator.uid).set(role('Member'));
+      await assert.rejects(open(owner, id), {code:'not-found'});
+      await assert.rejects(open(creator, publication), {code:'not-found'});
+      await scheduled.publishReceipt(band, bandId, eventId, event, members, send,
+        {stage:'72h', reminded:[bandmate.uid]});
+      assert.equal(payloads.length, 1);
+      await band.remove();
+    });
+
     it('skips automatic catch-up for open-ended legacy events but respects a saved future deadline', async () => {
       const { sendReminders } = require('../event_rsvp_reminders');
       const bandId = 'legacy_clock_' + suffix;
@@ -379,6 +442,12 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         });
         const isInvite = row => row.bandId === bandId && row.eventId === eventId && row.type === 'event_invite';
         const guestInvite = await waitForRoute(db, guest.uid, isInvite, save);
+        const isPublished = row => row.bandId === bandId && row.eventId === eventId && row.type === 'event_published';
+        const publicationId = await waitForRoute(db, leader.uid, isPublished, async () => {});
+        const publication = await leader.call('resolveNotification', {notificationId: publicationId});
+        assert.equal(publication.title, 'Event Published');
+        assert.equal(publication.eventNotice, 'Your event has been published.');
+        assert.equal(publication.eventId, eventId);
         await waitForRoute(db, member.uid, isInvite, async () => {});
         const saved = await get(db, path);
         const at = min => saved.createdAt + min * 60000;
@@ -390,6 +459,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         for (const actor of [leader, member, guest, excluded]) {
           const routes = Object.values(await get(db, 'notificationRoutesV2/' + actor.uid) || {});
           assert.equal(routes.filter(isInvite).length, [member, guest].includes(actor) ? 1 : 0);
+          assert.equal(routes.filter(isPublished).length, actor === leader ? 1 : 0);
         }
         const jobs = async () => Object.entries(await get(db, 'shortRsvpJobs') || {})
           .filter(([, job]) => job.bandId === bandId);
@@ -413,7 +483,12 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         const publish = async (uid, type, key, route, options) => {
           assert.equal(await options.canPublish(), true);
           const result = await delivery.publish(db, messaging, uid, type, key, route, options);
-          if (result && !result.duplicate) published.push([uid, route.reminderStage, options.deadlineMs]);
+          if (type === 'event_reminder_sent') {
+            assert.equal(uid, leader.uid);
+          } else if (result && !result.duplicate) {
+            assert.equal(type, 'event_reminder');
+            published.push([uid, route.reminderStage, options.deadlineMs]);
+          }
           return result;
         };
         const run = ms => sendShortReminders(db, publish, () => ms);
@@ -425,6 +500,20 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         await run(at(final)-1);
         await run(at(final));
         await run(at(minutes));
+        const receipts = async id => Object.values(await get(db, 'notificationRoutesV2/' + leader.uid) || {})
+          .filter(row => row.eventId === id && row.type === 'event_reminder_sent')
+          .map(row => row.reminderStage).sort();
+        assert.deepEqual(await receipts(eventId), [first+'m', final+'m']);
+        const feed = await leader.call('listNotificationFeed');
+        const sent = feed.filter(row => row.type === 'event_reminder_sent');
+        assert.deepEqual(sent.map(row => row.title).sort(), ['Final RSVP Reminder Sent', 'First RSVP Reminder Sent']);
+        for (const row of sent) {
+          assert.ok(row.body.includes('Reminder sent to members without an RSVP.'));
+          const opened = await leader.call('resolveNotification', {notificationId: row.id});
+          assert.equal(opened.bandId, bandId);
+          assert.equal(opened.eventId, eventId);
+          assert.equal(opened.eventNotice, 'Reminder sent to members without an RSVP.');
+        }
         assert.equal(published.length, 3);
         assert.deepEqual(published[2], [guest.uid, final+'m', at(minutes)]);
         assert.equal((await jobs()).length, 0);
@@ -467,6 +556,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         }});
         const delayed = await get(db, `Bands/${bandId}/Events/${missed}`);
         await run(delayed.createdAt + final * 60000);
+        assert.deepEqual(await receipts(missed), [final+'m']);
         assert.equal(published.length, 4);
         assert.deepEqual(published.pop(), [member.uid, final+'m', delayed.rsvpDeadline]);
         // A late worker discards both expired jobs without creating any routes.
@@ -474,6 +564,7 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
         await leader.call('mutateBandEvent', {action:'save', bandId, eventId:late, event: {...event, externalInvitees:{}}});
         const latePath = `Bands/${bandId}/Events/${late}`;
         await run((await get(db, latePath)).rsvpDeadline);
+        assert.deepEqual(await receipts(late), []);
         assert.equal(published.length, 3);
         assert.equal((await jobs()).length, 0);
         await db.ref(path).update({createdAt:Date.now()-minutes*60000-1000, rsvpDeadline:Date.now()-1000});
@@ -588,6 +679,12 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.deepEqual(await reminders(member), ['48h']);
       assert.deepEqual(await reminders(guest), ['48h','72h']);
       assert.deepEqual(await reminders(guest, missedId), ['72h']);
+
+      const confirmations = Object.values(await get(db, 'notificationRoutesV2/' + leader.uid))
+        .filter(row => row.type === 'event_reminder_sent');
+      assert.deepEqual(confirmations.filter(row => row.eventId === eventId).map(row => row.reminderStage).sort(),
+        ['48h', '72h']);
+      assert.deepEqual(confirmations.filter(row => row.eventId === missedId).map(row => row.reminderStage), ['72h']);
 
       // Resolve the same stored routes at read time, both in the feed and on tap.
       const access = require('../notification_access');

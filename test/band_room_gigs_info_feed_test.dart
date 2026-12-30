@@ -296,6 +296,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Main Event Name'), 'Creator RSVP',
     );
     await addBandEventScheduleItem(tester, 'Demo Hall');
+    await openBandEventFinalDetails(tester);
     await _tapBandRoom(tester, find.text('Publish Event'));
 
     expect(service.testEventsList.single.createdBy, service.userId);

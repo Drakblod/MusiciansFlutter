@@ -183,7 +183,14 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       for (let i=0; i<150 && !(await feed.get()).exists(); ++i) await new Promise(r=>setTimeout(r,200));
       assert.equal((await feed.get()).val()?.mapTrackId,id);
       assert.equal((await request(uids[1],'GET',query)).status,403);
+      const info = {...query, action:'metadata', includeReviewStatus:'true'};
+      assert.deepEqual(await (await request(uids[0],'GET',info)).json(), {reviewStatus:'pending'});
+      assert.equal((await request(uids[1],'GET',info)).status,403);
+      assert.equal((await request(uids[0],'GET',query,null,'bytes=0-43')).status,403);
+      assert.equal((await request(uids[0],'GET',{...info,targetId:targetId+'_other'})).status,403);
+      assert.equal((await request(uids[0],'GET',{...query,action:'metadata'})).status,403);
       await media.reviewMedia(db,report,true);
+      assert.equal((await (await request(uids[0],'GET',info)).json()).reviewStatus,'approved');
       assert.equal((await request(null,'GET',query)).status,403);
       assert.equal((await request(uids[1],'GET',{id})).status,403);
       const result = await request(uids[1],'GET',query);
@@ -195,7 +202,14 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal((await request(uids[1],'GET',query)).status,403);
       const rejected = await track(null);
       await owner.update({mapTrackId:rejected.id});
+      for (let i=0; i<150 && (await feed.get()).val()?.mapTrackId !== rejected.id; ++i) {
+        await new Promise(r=>setTimeout(r,200));
+      }
       await media.reviewMedia(db,rejected.report,false);
+      const rejectedInfo = {...info,id:rejected.id};
+      assert.deepEqual(await (await request(uids[0],'GET',rejectedInfo)).json(), {reviewStatus:'rejected'});
+      assert.equal((await request(uids[1],'GET',rejectedInfo)).status,403);
+      assert.equal((await request(uids[0],'GET',{...query,id:rejected.id})).status,403);
       assert.equal((await request(uids[1],'GET',{...query,id:rejected.id})).status,403);
       await owner.remove();
     });
@@ -244,7 +258,17 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.equal(result.status,200,await result.clone().text());
       assert.equal((await db.ref('publicSubRequests/' + targetId).get()).exists(),false);
       assert.equal((await request(uids[1],'GET',query)).status,403);
+      const info = {...query, action:'metadata', includeReviewStatus:'true'};
+      assert.deepEqual(await (await request(uids[0],'GET',info)).json(), {reviewStatus:'pending'});
+      assert.equal((await request(uids[0],'GET',query)).status,403);
+      assert.equal((await request(uids[1],'GET',info)).status,403);
+      assert.equal((await request(null,'GET',info)).status,403);
+      assert.equal((await request(uids[0],'GET',{...info,source:'public_calendar'})).status,403);
       await media.reviewMedia(db,report,true);
+      const approved = await (await request(uids[1],'GET',info)).json();
+      assert.equal(approved.trackTitle,'Solna demo');
+      assert.equal(approved.reviewStatus,undefined);
+      assert.equal((await request(uids[3],'GET',info)).status,403);
       assert.equal((await request(uids[3],'GET',query)).status,403);
       assert.equal((await request(uids[1],'GET',{...query,source:'public_calendar'})).status,403);
       const part = await request(uids[1],'GET',query,null,'bytes=0-43');

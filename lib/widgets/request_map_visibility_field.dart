@@ -5,56 +5,95 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../models/canonical_location.dart';
 import '../services/location_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/sub_request_map_target.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Shared guidance for street-address forms. City-only recruitment stays separate.
+/// Shared wording for pin placement in the request and calendar forms.
 class MapPinLocationInfo extends StatelessWidget {
-  const MapPinLocationInfo({super.key, this.message = addressHelp});
+  const MapPinLocationInfo({super.key, this.hasPin = false, this.memberDetails});
 
-  static const addressHelp = 'If the exact address is unavailable, use “Set Map Pin” as backup.';
+  static const heading = 'Map View Pin Location';
+  static const setLabel = 'Set Map View Pin';
+  static const changeLabel = 'Change Map View Pin';
+  static const addressHelp = 'If the exact address is unavailable use “$setLabel” as backup.';
   static const selected = 'Map View will use the selected pin for this address.';
-  final String message;
+
+  final bool hasPin;
+  final String? memberDetails;
+
+  static String actionLabel(bool hasPin) => hasPin ? changeLabel : setLabel;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text('Map View Pin Location', style: GoogleFonts.inter(
-                fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white,
-              )),
-            ),
+  Widget build(BuildContext context) {
+    final helpStyle = GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(heading, style: GoogleFonts.inter(
+                  fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white,
+                )),
+              ),
+              const SizedBox(height: 4),
+              if (!hasPin)
+                Text(addressHelp, style: helpStyle)
+              else if (memberDetails == null)
+                Text(selected, style: helpStyle),
+              if (memberDetails != null) Text(memberDetails!, style: helpStyle),
+            ],
           ),
-          if (message == addressHelp || message == selected)
-            IconButton(
-              tooltip: 'About map pins',
-              icon: const Icon(Icons.info_outline, size: 20),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text('Map View Pin Location'),
-                  content: const SingleChildScrollView(child: Text(
-                    'Include the street number and city for an exact match. '
-                    'If only the city is recognized, the pin shows an approximate location. '
-                    'Use Set Map Pin to choose the exact spot.\n\n'
-                    'When available, Upload Audio lets you attach music in Find Musician – Substitute or Event Calendar.',
-                  )),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-                  ],
-                ),
+        ),
+        if (memberDetails == null)
+          IconButton(
+            alignment: Alignment.topCenter,
+            padding: EdgeInsets.zero,
+            tooltip: 'About map pins',
+            icon: const Icon(Icons.info_outline, size: 20),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text(heading),
+                content: const SingleChildScrollView(child: Text(
+                  'Include the street number and city for an exact match. '
+                  'If only the city is recognized, the pin shows an approximate location. '
+                  '$addressHelp\n\n'
+                  'Use Upload Audio in Find Musician – Substitute or Event Calendar. '
+                  'After approval, open the pin and tap Play Audio.',
+                )),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                ],
               ),
             ),
-        ],
-      ),
-      const SizedBox(height: 4),
-      Text(message, style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),
-    ],
-  );
+          ),
+      ],
+    );
+  }
+}
+
+class MapViewPreviewButton extends StatelessWidget {
+  const MapViewPreviewButton({super.key, required this.location, this.enabled = true});
+
+  final CanonicalLocation? location;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = SubRequestMapTarget.forPreview(location);
+    if (target == null) return const SizedBox.shrink();
+    return TextButton.icon(
+      icon: const Icon(Icons.map_outlined),
+      label: const Text('Open in Map View'),
+      onPressed: enabled
+          ? () => Navigator.of(context).pushNamed('/gig-map', arguments: target)
+          : null,
+    );
+  }
 }
 
 class RequestMapVisibilityField extends StatelessWidget {
@@ -64,6 +103,7 @@ class RequestMapVisibilityField extends StatelessWidget {
     required this.location,
     required this.onChanged,
     this.resolvesOnPublish = false,
+    this.showCityStatus = true,
     this.cityOnly = false,
     this.scopeLabel,
   });
@@ -72,6 +112,7 @@ class RequestMapVisibilityField extends StatelessWidget {
   final CanonicalLocation? location;
   final ValueChanged<bool>? onChanged;
   final bool resolvesOnPublish;
+  final bool showCityStatus;
   final bool cityOnly;
   final String? scopeLabel;
 
@@ -79,7 +120,7 @@ class RequestMapVisibilityField extends StatelessWidget {
   Widget build(BuildContext context) {
     final message = switch (location?.precision) {
       LocationPrecision.exact => 'Exact pin available.',
-      LocationPrecision.city => 'Approximate city pin available.',
+      LocationPrecision.city => showCityStatus ? 'Approximate city pin available.' : null,
       null when cityOnly || resolvesOnPublish => null,
       null => 'No map position yet. An exact pin needs saved coordinates for '
           'this address. A recognized city can show an approximate pin. '
@@ -127,6 +168,7 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
           LocationService.eventAddressKey(address)) {
     point = LatLng(initialPin.latitude!, initialPin.longitude!);
   }
+  final actionLabel = MapPinLocationInfo.actionLabel(point != null);
   final camera = point != null
       ? CameraPosition(target: point, zoom: 17)
       : city == null
@@ -141,7 +183,7 @@ Future<CanonicalLocation?> showRequestMapPinPicker(
         Colors.black54,
     builder: (context) => StatefulBuilder(
       builder: (context, update) => AlertDialog(
-        title: const Text('Set map pin'),
+        title: Text(actionLabel),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

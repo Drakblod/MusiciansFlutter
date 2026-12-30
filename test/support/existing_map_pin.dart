@@ -13,6 +13,7 @@ void openExistingMapPin(WidgetTester tester, {bool withAudio = true}) {
         id: 'existing_pin',
         subRequestId: 'existing_pin',
         requestType: 'Music Promotion',
+        date: DateTime.now().add(const Duration(days: 1)).toIso8601String(),
         latitude: 59.33,
         longitude: 18.06,
         extraFields: {

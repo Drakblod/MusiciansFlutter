@@ -23,7 +23,7 @@ import '../models/canonical_location.dart';
 import '../services/location_service.dart';
 import '../widgets/location_picker_field.dart';
 import '../utils/event_address_map.dart';
-import '../widgets/open_event_address_button.dart';
+import '../utils/member_band_location.dart';
 import '../models/user_profile.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
@@ -112,7 +112,7 @@ class EventStaffingSection {
   String get draftPrefix => part == null ? 'draft_${event.id ?? 'event'}_' : 'draft_s${sequence}_';
   final List<SubstituteSlotDraft> slots;
   bool showOnMapView;
-  final track = MapTrackDraft();
+  final MapTrackDraft track;
   int get draftCount => slots.where((slot) => slot.status == 'draft').length;
   final TextEditingController titleController;
   String? selectedEventType;
@@ -142,6 +142,7 @@ class EventStaffingSection {
     this.existingOnly = false,
     required this.slots,
     this.showOnMapView = false,
+    MapTrackDraft? initialTrack,
     required this.titleController,
     this.selectedEventType,
     required this.descriptionController,
@@ -151,7 +152,7 @@ class EventStaffingSection {
     required this.selectedDate,
     required this.startTime,
     required this.endTime,
-  }) {
+  }) : track = initialTrack ?? MapTrackDraft() {
     locationController.addListener(_invalidatePin);
   }
 
@@ -168,12 +169,26 @@ class FindSubScreen extends StatelessWidget {
   final String? eventId;
   final String? bandId;
   final SubRequest? initialRequest;
+  final ({String uid, MapTrackDraft track})? _bandAudio;
   final bool _ownEventPlace;
   final String? _scheduleItemId;
 
   const FindSubScreen({super.key, this.eventId, this.bandId, this.initialRequest})
       : _ownEventPlace = false,
+        _bandAudio = null,
         _scheduleItemId = null;
+
+  FindSubScreen.withBandAudio({
+    super.key,
+    required String bandId,
+    required String uid,
+    required MapTrackDraft track,
+  }) : bandId = bandId,
+       eventId = null,
+       initialRequest = null,
+       _ownEventPlace = false,
+       _bandAudio = (uid: uid, track: track),
+       _scheduleItemId = null;
 
   const FindSubScreen.forOwnEvent({
     super.key,
@@ -184,6 +199,7 @@ class FindSubScreen extends StatelessWidget {
         eventId = eventId,
         initialRequest = null,
         _scheduleItemId = scheduleItemId,
+        _bandAudio = null,
         _ownEventPlace = true;
 
   @override
@@ -192,6 +208,10 @@ class FindSubScreen extends StatelessWidget {
       return _OwnEventSubstituteForm(
         bandId: bandId!, eventId: eventId!, scheduleItemId: _scheduleItemId,
       );
+    }
+    final audio = _bandAudio;
+    if (audio != null && context.select<AppState, String?>((state) => state.currentUserId) != audio.uid) {
+      return const GradientScaffold(body: NoBandState(staffing: true, managerRequired: true));
     }
     if (bandId != null && initialRequest?.bandId != null && bandId != initialRequest!.bandId) {
       return const GradientScaffold(body: NoBandState(staffing: true, managerRequired: true));
@@ -202,8 +222,9 @@ class FindSubScreen extends StatelessWidget {
         eventId: eventId,
         bandId: band.id,
         bandName: band.name,
-        bandAddress: band.address,
+        bandLocation: MemberBandLocation.fromBand(band),
         hasMapPermission: band.hasMapPermission,
+        initialTrack: band.hasMapPermission ? audio?.track : null,
         initialRequest: initialRequest,
       ),
     );
@@ -422,13 +443,15 @@ class _FindSubForm extends StatefulWidget {
   final SubRequest? initialRequest;
 
   final bool hasMapPermission;
-  final String? bandAddress;
+  final MapTrackDraft? initialTrack;
+  final MemberBandLocation? bandLocation;
   final String? bandName;
 
   const _FindSubForm({
     required this.bandName,
-    required this.bandAddress,
+    required this.bandLocation,
     required this.hasMapPermission,
+    this.initialTrack,
     this.eventId,
     this.bandId,
     this.initialRequest,
@@ -449,8 +472,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
   final _newMemberLocationController = TextEditingController();
   CanonicalLocation? _newMemberCanonicalLocation;
   CanonicalLocation? _memberPin;
-  late String? _memberBandAddress = widget.bandAddress;
-  CanonicalLocation? _officialBandCity;
+  MemberBandLocation? _memberBandLocation;
+  bool get _followsBandLocation {
+    final initial = widget.initialRequest;
+    return initial == null || !initial.isNewMember || initial.usesBandMapAddress ||
+        ((initial.city ?? '').trim().isEmpty && (initial.location ?? '').trim().isEmpty);
+  }
   bool get _hasMemberCity => _newMemberCanonicalLocation?.precision == LocationPrecision.city &&
       _newMemberCanonicalLocation!.hasValidCoordinates;
   String? _existingRequestGroupId;
@@ -487,6 +514,22 @@ class _FindSubScreenState extends State<_FindSubForm> {
 
   bool _openingBandSettings = false;
 
+  bool _refreshMemberLocation(Band band) {
+    if (!_followsBandLocation) return false;
+    final next = MemberBandLocation.fromBand(band);
+    if (_memberBandLocation?.streetAddress == next?.streetAddress &&
+        _memberBandLocation?.city.locationLabel == next?.city.locationLabel) {
+      return false;
+    }
+    setState(() {
+      _memberBandLocation = next;
+      _newMemberCanonicalLocation = next?.city;
+      _memberPin = null;
+      _newMemberLocationController.text = next == null ? '' : '${next.city.locationLabel}, Sweden';
+    });
+    return true;
+  }
+
   Future<void> _openBandSettings() async {
     if (_openingBandSettings || _isSubmitting) return;
     final state = context.read<AppState>();
@@ -495,26 +538,12 @@ class _FindSubScreenState extends State<_FindSubForm> {
     try {
       final band = await state.resolveAuthorizedBand(widget.bandId, requireManager: true);
       if (!mounted || band == null || uid != state.currentUserId || _isSubmitting) return;
-      if (band.hasMapPermission) {
-        setState(() => _hasMapPermission = true);
-        return;
-      }
       await Navigator.of(context).pushNamed('/edit-band', arguments: band);
       if (!mounted || uid != state.currentUserId) return;
       final refreshed = await state.resolveAuthorizedBand(widget.bandId, requireManager: true);
       if (!mounted || refreshed == null || uid != state.currentUserId) return;
-      setState(() {
-        _hasMapPermission = refreshed.hasMapPermission;
-        if (_memberBandAddress != refreshed.address &&
-            (widget.initialRequest == null || widget.initialRequest!.usesBandMapAddress)) {
-          _memberBandAddress = refreshed.address;
-          _officialBandCity = LocationService.resolveEventCity(refreshed.address ?? '');
-          _newMemberCanonicalLocation = _officialBandCity;
-          _memberPin = null;
-          _newMemberLocationController.text = _officialBandCity == null
-              ? '' : '${_officialBandCity!.locationLabel}, Sweden';
-        }
-      });
+      setState(() => _hasMapPermission = refreshed.hasMapPermission);
+      _refreshMemberLocation(refreshed);
     } catch (_) {
       if (mounted && uid == state.currentUserId) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -536,9 +565,15 @@ class _FindSubScreenState extends State<_FindSubForm> {
     ));
   }
 
-  Future<bool> _canPublish(AppState state, bool onMap) async {
+  Future<bool> _canPublish(AppState state, bool onMap, {bool newMember = false}) async {
     final band = await state.resolveAuthorizedBand(widget.bandId, requireManager: true);
     if (!mounted || band == null) return false;
+    if (newMember && _refreshMemberLocation(band)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('The band location changed. Review the location and publish again.'),
+      ));
+      return false;
+    }
     if (onMap && !band.hasMapPermission) {
       _permissionMissing();
       return false;
@@ -631,11 +666,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
     final initial = widget.initialRequest;
     final savedMember = initial != null && initial.isNewMember ? initial : null;
     // Keep an explicitly chosen city when reopening a city-only request.
-    _officialBandCity = savedMember == null || savedMember.usesBandMapAddress
-        ? LocationService.resolveEventCity(_memberBandAddress ?? '')
-        : null;
+    _memberBandLocation = _followsBandLocation ? widget.bandLocation : null;
     final city = savedMember?.city ?? savedMember?.location ?? '';
-    _newMemberCanonicalLocation = _officialBandCity ?? LocationService.resolveEventCity(city);
+    _newMemberCanonicalLocation = _memberBandLocation?.city ?? LocationService.resolveEventCity(city);
     if (_newMemberCanonicalLocation == null && savedMember != null &&
         savedMember.locationPrecision == LocationPrecision.city &&
         LocationService.isValidCoordinate(savedMember.latitude, savedMember.longitude) &&
@@ -643,6 +676,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
       _newMemberCanonicalLocation = CanonicalLocation.city(
         cityName: city, latitude: savedMember.latitude!, longitude: savedMember.longitude!,
       );
+    }
+    final savedPin = savedMember?.savedMemberPin;
+    if (savedMember?.showOnMapView == true && savedPin != null &&
+        savedPin.locationLabel == _newMemberCanonicalLocation?.locationLabel) {
+      _memberPin = savedPin;
     }
     final label = _newMemberCanonicalLocation?.locationLabel ?? city;
     _newMemberLocationController.text = LocationService.resolveRecruitmentCity(label) != null
@@ -1034,8 +1072,10 @@ class _FindSubScreenState extends State<_FindSubForm> {
           event: dummyEvent,
           sequence: 1,
           slots: [initialSlot],
+          initialTrack: widget.initialTrack,
           showOnMapView: _selectedRequestType == 'Substitute' &&
-              initialSlot.status == 'draft' && gigRequest?.showOnMapView == true,
+              initialSlot.status == 'draft' &&
+              (widget.initialTrack?.attached == true || gigRequest?.showOnMapView == true),
           titleController: TextEditingController(text: dummyEvent.title),
           selectedEventType: isStandalone ? null : (dummyEvent.eventType.isNotEmpty ? dummyEvent.eventType : null),
           descriptionController: TextEditingController(text: isStandalone ? '' : _messageController.text),
@@ -1426,8 +1466,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
     ),
   );
 
-  bool get _useBandStreet => _officialBandCity != null &&
-      eventLocationMapUri(_memberBandAddress) != null;
+  bool get _useBandStreet => _memberBandLocation?.streetAddress != null;
 
   Future<void> _pickMemberPin() async {
     final city = _newMemberCanonicalLocation;
@@ -1437,7 +1476,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
       context, label, initialPin: _memberPin, recruitment: true,
       preview: _memberPin == null && _useBandStreet && widget.bandId != null
           ? context.read<AppState>().firebaseService.previewRequestAddress(
-              widget.bandId!, _memberBandAddress!.trim())
+              widget.bandId!, _memberBandLocation!.streetAddress!)
           : null,
     );
     if (!mounted || pin == null || !_showNewMemberOnMap ||
@@ -1450,41 +1489,63 @@ class _FindSubScreenState extends State<_FindSubForm> {
       return 'Map View will show the exact spot you selected for this request. '
           'The listing will still show only the city.';
     }
-    final city = _officialBandCity;
+    final city = _memberBandLocation?.city;
     if (city == null) {
       return !_hasMemberCity
           ? 'Confirm your city to show an approximate pin in Map View. No street address is shown.'
-          : 'Map View will show an approximate city location. Use Set Map Pin to adjust it.';
+          : 'Map View will show an approximate city location.';
     }
     if (!_useBandStreet) {
-      return 'Map View will show an approximate pin in ${city.locationLabel}, Sweden, '
-          'based on the Official Band Address. Use Set Map Pin to adjust it.';
+      return 'Map View will show an approximate location in ${city.locationLabel}.';
     }
-    return 'Map View will try to place the pin at the Official Band Address (${_memberBandAddress!.trim()}). '
-        'If it cannot be matched, the pin shows an approximate location in ${city.locationLabel}. '
-        'Use Set Map Pin to adjust it.';
+    return 'Map View may show this address or an approximate location in ${city.locationLabel}. '
+        'The listing will only show the city.';
   }
 
-  Widget _mapVisibilityHeading({bool cityOnly = false}) => Padding(
-    padding: const EdgeInsets.only(top: 12),
-    child: MapPinLocationInfo(
-      message: cityOnly ? _memberMapHelp : MapPinLocationInfo.addressHelp,
-    ),
+  Widget _memberLocationSource(MemberBandLocation location) => Row(
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(location.streetAddress == null ? 'Band city' : 'Official Band Address',
+                style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textSecondary)),
+            const SizedBox(height: 4),
+            Text(location.streetAddress ?? '${location.city.locationLabel}, Sweden',
+                style: GoogleFonts.inter(fontSize: 14, color: Colors.white)),
+          ],
+        ),
+      ),
+      TextButton(
+        onPressed: _isSubmitting ? null : _openBandSettings,
+        child: const Text('Edit Band'),
+      ),
+    ],
   );
 
-  Widget _substituteMapPreview(EventStaffingSection section) =>
+  Widget _mapVisibilityHeading(EventStaffingSection section, {bool cityOnly = false}) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: cityOnly
+        ? MapPinLocationInfo(
+            hasPin: _memberPin != null && _showNewMemberOnMap,
+            memberDetails: _memberMapHelp,
+          )
+        : ValueListenableBuilder<TextEditingValue>(
+            valueListenable: section.locationController,
+            builder: (context, _, _) => MapPinLocationInfo(
+              hasPin: (section.currentPin ?? _savedAddressLocation(section))?.precision ==
+                  LocationPrecision.exact,
+            ),
+          ),
+  );
+
+  Widget _requestMapPreview(EventStaffingSection section) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: section.locationController,
         builder: (context, value, _) {
           final point = section.currentPin ?? _savedAddressLocation(section) ??
               LocationService.resolveEventCity(value.text);
-          final target = SubRequestMapTarget.forPreview(point);
-          if (target == null) return const SizedBox.shrink();
-          return TextButton.icon(
-            icon: const Icon(Icons.map_outlined),
-            label: const Text('Open in Map View'),
-            onPressed: () => Navigator.of(context).pushNamed('/gig-map', arguments: target),
-          );
+          return MapViewPreviewButton(location: point, enabled: !_isSubmitting);
         },
       );
 
@@ -1514,7 +1575,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
                 _mapPublishError = null;
               });
             },
-            child: Text(initial == null ? 'Set Map Pin' : 'Change Map Pin'),
+            child: Text(MapPinLocationInfo.actionLabel(initial != null)),
           );
         },
       );
@@ -1544,10 +1605,11 @@ class _FindSubScreenState extends State<_FindSubForm> {
         ),
         if (enabled && !_hasMapPermission) ...[
           const Text(BandMapDisclaimer.guidance),
-          TextButton(
-            onPressed: _isSubmitting ? null : _openBandSettings,
-            child: const Text('Edit Band'),
-          ),
+          if (!cityOnly || _memberBandLocation == null)
+            TextButton(
+              onPressed: _isSubmitting ? null : _openBandSettings,
+              child: const Text('Edit Band'),
+            ),
         ],
       ],
     ),
@@ -2613,7 +2675,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
                   ],
                   const SizedBox(height: 14),
 
-                  if (_officialBandCity == null)
+                  if (_memberBandLocation case final location?)
+                    _memberLocationSource(location)
+                  else
                     LocationPickerField(
                       wrapCitySuggestion: true,
                       key: ValueKey('location_picker_new_member_'),
@@ -2635,13 +2699,17 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     onChanged: (value) => setState(() => _showNewMemberOnMap = value),
                     cityOnly: true,
                   ),
-                  _mapVisibilityHeading(cityOnly: true),
+                  _mapVisibilityHeading(section, cityOnly: true),
                   if (FeatureToggles.enableMapView && _showNewMemberOnMap &&
                       _hasMapPermission && _hasMemberCity)
                     Wrap(children: [
+                      MapViewPreviewButton(
+                        location: _memberPin ?? _newMemberCanonicalLocation,
+                        enabled: !_isSubmitting,
+                      ),
                       TextButton(
                         onPressed: _isSubmitting ? null : _pickMemberPin,
-                        child: Text(_memberPin == null ? 'Set Map Pin' : 'Change Map Pin'),
+                        child: Text(MapPinLocationInfo.actionLabel(_memberPin != null)),
                       ),
                       if (_memberPin != null)
                         TextButton(
@@ -2830,11 +2898,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     initialLocation: section.canonicalLocation,
                     onLocationChanged: (loc) => setState(() => section.canonicalLocation = loc),
                     label: 'Address',
-                    hint: isSubstitute ? 'Street No. Required' : 'e.g. Torggatan 14, Ljusdal',
-                    floatingLabelBehavior: isSubstitute
-                        ? FloatingLabelBehavior.always
-                        : FloatingLabelBehavior.auto,
-                    helperText: isSubstitute ? null : 'Street No. Required',
+                    hint: mapAddressHint,
+                    hintMaxLines: mapAddressHintMaxLines,
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
                     addressTextOnly: !FeatureToggles.enableMapAuthoringInForms,
                   ),
                   if (isSubstitute && section.draftCount > 0) ...[
@@ -2846,14 +2912,14 @@ class _FindSubScreenState extends State<_FindSubForm> {
                           ? 'Applies to all new positions for this date.'
                           : null,
                     ),
-                    _mapVisibilityHeading(),
+                    _mapVisibilityHeading(section),
                   ],
                   if (!isSubstitute && identical(section, _eventSections.first)) ...[
                     _mapVisibilityField(section,
                       enabled: _showOtherOnMap,
                       onChanged: (value) => setState(() => _showOtherOnMap = value),
                     ),
-                    _mapVisibilityHeading(),
+                    _mapVisibilityHeading(section),
                   ],
                   if (isSubstitute
                       ? section.draftCount > 0 && section.showOnMapView
@@ -2867,10 +2933,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
                       enabled: !_isSubmitting,
                       checkSupport: () => context.read<AppState>().firebaseService.supportsMapTracks(),
                     ),
-                  if (isSubstitute && FeatureToggles.enableMapView)
-                    _substituteMapPreview(section)
-                  else
-                    EventAddressFieldLink(controller: section.locationController),
+                  if (FeatureToggles.enableMapView)
+                    _requestMapPreview(section),
                   if (isOther) ...[
                     const SizedBox(height: 14),
                     _buildRequestDescription(section),
@@ -4011,7 +4075,7 @@ class _FindSubScreenState extends State<_FindSubForm> {
         },
       );
 
-      if (!mounted || !await _canPublish(appState, _showNewMemberOnMap)) return;
+      if (!mounted || !await _canPublish(appState, _showNewMemberOnMap, newMember: true)) return;
       await appState.firebaseService.publishSubRequestGroupAsync(
         bandId: effectiveBandId,
         requestGroupId: groupId,

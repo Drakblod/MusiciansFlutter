@@ -13,7 +13,6 @@ import '../services/location_service.dart';
 import '../widgets/request_map_visibility_field.dart';
 import '../config/feature_toggles.dart';
 import '../utils/description_labels.dart';
-import '../utils/sub_request_map_target.dart';
 import '../providers/app_state.dart';
 import '../repositories/public_event_repository.dart';
 import '../theme/app_theme.dart';
@@ -91,7 +90,10 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     final original = widget.eventToEdit;
     if (_sameAddress && original != null) {
       final saved = CanonicalLocation.fromJson(original.toJson());
-      if (saved.hasValidCoordinates) return saved;
+      if (saved.hasValidCoordinates) {
+        // The picker compares its full input, including a legacy separate city.
+        return saved.copyWith(locationLabel: _addressController.text.trim());
+      }
     }
     if (!FeatureToggles.enableMapView) return null;
     return LocationService.resolveEventCity(_addressController.text);
@@ -405,7 +407,8 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
       if (missingPin && _track.attached) {
         setState(() => _isSaving = false);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Set a map pin or remove the audio before saving.'),
+          content: Text('Audio needs a map pin. Check the city in Address, '
+              'set the pin manually or remove the audio.'),
         ));
         return;
       }
@@ -711,7 +714,8 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                     _buildInputField(
                       controller: _addressController,
                       label: 'Address *',
-                      hint: 'e.g. Ankdammsgatan 32, Solna',
+                      hint: mapAddressHint,
+                      hintMaxLines: mapAddressHintMaxLines,
                       readOnly: _isSaving,
                       onChanged: _addressChanged,
                       validator: (value) => value == null || value.trim().isEmpty
@@ -848,7 +852,6 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
   Widget _buildMapVisibility() {
     final address = _addressController.text.trim();
     final pin = _eventPin;
-    final preview = SubRequestMapTarget.forPreview(pin);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -857,24 +860,20 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
           enabled: _showOnMap,
           location: pin,
           resolvesOnPublish: true,
+          showCityStatus: false,
           onChanged: _isSaving ? null : (value) => setState(() => _showOnMap = value),
         ),
-        MapPinLocationInfo(
-          message: pin?.precision == LocationPrecision.exact
-              ? MapPinLocationInfo.selected
-              : MapPinLocationInfo.addressHelp,
-        ),
+        const SizedBox(height: 8),
+        MapPinLocationInfo(hasPin: pin?.precision == LocationPrecision.exact),
         if (_showOnMap && pin == null && _lastAddressKey.isNotEmpty)
           Text(
-            'No position found. Check the city or publish without a pin.',
+            'Check the city in Address or set a pin manually. Audio needs a map pin.',
             style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
           ),
-        if (preview != null)
-          TextButton.icon(
-            icon: const Icon(Icons.map_outlined),
-            label: const Text('Open in Map View'),
-            onPressed: _isSaving ? null : () =>
-                Navigator.of(context).pushNamed('/gig-map', arguments: preview),
+        if (_showOnMap && address.isNotEmpty)
+          TextButton(
+            onPressed: _isSaving ? null : () => _selectAddressPin(address),
+            child: Text(MapPinLocationInfo.actionLabel(pin?.precision == LocationPrecision.exact)),
           ),
         if (_showOnMap)
           MapTrackField(
@@ -885,12 +884,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
         else if (_track.attached)
           const Text('Saving without a map pin will also detach the audio.',
             style: TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
-        if (_showOnMap && address.isNotEmpty)
-          TextButton(
-            onPressed: _isSaving ? null : () => _selectAddressPin(address),
-            child: Text(pin?.precision == LocationPrecision.exact
-                ? 'Change Map Pin' : 'Set Map Pin'),
-          ),
+        MapViewPreviewButton(location: pin, enabled: !_isSaving),
       ],
     );
   }
@@ -910,6 +904,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     required TextEditingController controller,
     required String label,
     required String hint,
+    int? hintMaxLines,
     int maxLines = 1,
     String? Function(String?)? validator,
     List<TextInputFormatter>? inputFormatters,
@@ -939,6 +934,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
             style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
             decoration: InputDecoration(
               hintText: hint,
+              hintMaxLines: hintMaxLines,
               hintStyle: GoogleFonts.inter(color: AppTheme.textMuted, fontSize: 13),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               border: InputBorder.none,

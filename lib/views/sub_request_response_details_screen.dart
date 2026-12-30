@@ -450,11 +450,13 @@ class __AuthorizedSubRequestResponseDetailsScreenState
             (location == null && request.locationPrecision != LocationPrecision.city)) &&
         eventLocationMapUri(address) != null;
     CanonicalLocation? pin;
+    bool hasMemberPin() => pin != null || (!reset &&
+        (existingPin != null || (!_memberPinCleared && request.hasMemberMapPin)));
     final update = await showDialog<(bool, CanonicalLocation?)>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, updateSwitch) => AlertDialog(
-          title: const Text('Map View pin'),
+          title: const Text('Map View Pin'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -468,6 +470,8 @@ class __AuthorizedSubRequestResponseDetailsScreenState
                   cityOnly: member,
                   onChanged: (value) => updateSwitch(() => selected = value),
                 ),
+                if ((canSetPin && pin == null) || (canPickMember && selected && !hasMemberPin()))
+                  const Text(MapPinLocationInfo.addressHelp),
                 if (canPickMember && selected) ...[
                   TextButton(
                     onPressed: () async {
@@ -494,12 +498,9 @@ class __AuthorizedSubRequestResponseDetailsScreenState
                         reset = false;
                       });
                     },
-                    child: Text(pin != null || (!reset && (existingPin != null ||
-                            (!_memberPinCleared && request.hasMemberMapPin)))
-                        ? 'Change Map Pin' : 'Set Map Pin'),
+                    child: Text(MapPinLocationInfo.actionLabel(hasMemberPin())),
                   ),
-                  if (!reset && (pin != null || existingPin != null ||
-                      (!_memberPinCleared && request.hasMemberMapPin)))
+                  if (hasMemberPin())
                     TextButton(
                       onPressed: () => updateSwitch(() {
                         reset = true;
@@ -511,9 +512,9 @@ class __AuthorizedSubRequestResponseDetailsScreenState
                 if (canSetPin)
                   TextButton.icon(
                     icon: const Icon(Icons.place_outlined),
-                    label: const Text('Set map pin'),
+                    label: Text(MapPinLocationInfo.actionLabel(pin != null)),
                     onPressed: () async {
-                      final point = await showRequestMapPinPicker(context, address);
+                      final point = await showRequestMapPinPicker(context, address, initialPin: pin);
                       if (point == null || !context.mounted) return;
                       updateSwitch(() {
                         pin = point;

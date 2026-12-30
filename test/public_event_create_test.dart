@@ -1,12 +1,15 @@
 import 'support/map_track_fixture.dart';
+import 'support/map_preview_fixture.dart';
 import 'support/bounded_ui_pump.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:musicians_flutter/utils/description_labels.dart';
 import 'package:musicians_flutter/main.dart' show MyApp;
 import 'package:musicians_flutter/models/public_calendar_event.dart';
 import 'package:musicians_flutter/models/canonical_location.dart';
@@ -21,7 +24,7 @@ import 'package:musicians_flutter/views/public_event_calendar_screen.dart';
 import 'package:musicians_flutter/widgets/location_picker_field.dart';
 import 'package:musicians_flutter/widgets/map_track.dart';
 
-class SpyingFirebaseService extends FirebaseService with TrackUploadFixture {
+class SpyingFirebaseService extends FirebaseService with TrackUploadFixture, MapPreviewFixture {
   final List<PublicCalendarEvent> savedEvents = [];
 
   @override
@@ -92,6 +95,61 @@ void main() {
     expect(find.text('Upload Audio'), findsNothing);
     await open(() async => true);
     expect(find.text('Upload Audio'), findsOneWidget);
+  });
+
+  testWidgets('Only a successful replacement resets the selected track and its edits', (tester) async {
+    final picker = installTrackPicker()..name = 'Snö.03.mp3';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 260,
+          child: MapTrackField(
+            draft: MapTrackDraft(),
+            enabled: true,
+            checkSupport: () async => true,
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    Future<void> tap(String action) async {
+      await tester.tap(find.text(action));
+      await tester.pump();
+    }
+
+    await tap('Upload Audio');
+    final title = find.widgetWithText(TextFormField, 'Track Title (Optional)');
+    final info = find.widgetWithText(TextFormField, 'Track Info (Optional)');
+    expect(find.descendant(of: title, matching: find.text('Snö.03')), findsOneWidget);
+    expect(find.text('Audio selected · MP3'), findsOneWidget);
+    await tester.enterText(title, 'My title');
+    await tester.enterText(info, 'First recording');
+    picker.cancel = true;
+    await tap('Replace Audio');
+    expect(find.text('My title'), findsOneWidget);
+    expect(find.text('First recording'), findsOneWidget);
+
+    picker.cancel = false;
+    picker.name = 'notes.txt';
+    await tap('Replace Audio');
+    expect(find.text('Choose a valid audio file up to 10 MB.'), findsOneWidget);
+    expect(find.text('My title'), findsOneWidget);
+    expect(find.text('First recording'), findsOneWidget);
+
+    // Keep multi-code-unit characters whole near the title length limit.
+    final prefix = 'a' * 119;
+    picker.name = '${prefix}🎵.M4A';
+    await tap('Replace Audio');
+    expect(find.descendant(of: title, matching: find.text(prefix)), findsOneWidget);
+    expect(find.text('Audio selected · M4A'), findsOneWidget);
+    expect(find.text('First recording'), findsNothing);
+    expect(find.text('Choose a valid audio file up to 10 MB.'), findsNothing);
+    await tap('Remove Audio');
+    expect(find.text('Upload Audio'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.text('Replace Audio'), findsNothing);
+    expect(find.text('Remove Audio'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   group('PublicCalendarEvent Model Tests', () {
@@ -315,7 +373,8 @@ void main() {
         expect(find.text('City (Optional)'), findsNothing);
         expect(find.text('Open in Map View'), findsNothing);
         expect(find.text('Map View Pin Location'), findsOneWidget);
-        final address = find.widgetWithText(TextFormField, 'e.g. Ankdammsgatan 32, Solna');
+        final address = find.widgetWithText(TextFormField, mapAddressHint);
+        expect(tester.renderObject<RenderParagraph>(find.text(mapAddressHint)).didExceedMaxLines, isFalse);
         await tester.ensureVisible(address);
         await tester.enterText(
           address,
@@ -331,21 +390,38 @@ void main() {
         expect(find.byTooltip('About map pins'), findsOneWidget);
         expect(tester.getRect(toggle).right, lessThanOrEqualTo(width));
         expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
-        expect(find.text('Approximate city pin available.'), findsOneWidget);
+        expect(find.text('Approximate city pin available.'), findsNothing);
+        final help = find.text('If the exact address is unavailable use “Set Map View Pin” as backup.');
+        expect(help, findsOneWidget);
+        final bottom = tester.getBottomLeft(find.text('Map View Pin Location')).dy;
+        expect(tester.getTopLeft(help).dy - bottom, closeTo(4, 0.1));
         expect(find.text('City (Optional)'), findsNothing);
         expect(find.text('Open in Map View'), findsOneWidget);
         await tester.tap(toggle);
         await pumpUiTransitions(tester);
         expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
-        expect(find.text('Set Map Pin'), findsNothing);
+        expect(find.text('Set Map View Pin'), findsNothing);
         expect(find.text('Open in Map View'), findsNothing);
         await tester.enterText(address, 'Strandvägen 12, Stockholm');
         await pumpUiTransitions(tester);
         expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
         await tester.tap(toggle);
         await pumpUiTransitions(tester);
-        expect(find.text('Set Map Pin'), findsOneWidget);
+        expect(find.text('Set Map View Pin'), findsOneWidget);
         expect(find.byType(GoogleMap), findsNothing);
+        final info = find.byTooltip('About map pins');
+        await tester.ensureVisible(info);
+        await pumpUiTransitions(tester);
+        await tester.tap(info);
+        await pumpUiTransitions(tester);
+        expect(find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('If the exact address is unavailable use “Set Map View Pin” as backup.'),
+        ), findsOneWidget);
+        expect(find.textContaining('Use Upload Audio'), findsOneWidget);
+        await tester.tap(find.text('Close'));
+        await pumpUiTransitions(tester);
+        expect(tester.takeException(), isNull);
       });
     }
 
@@ -354,7 +430,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      const address = 'Strandvägen 12, Stockholm';
+      const address = 'Strandvägen 12, SE-114 56 Stockholm Sverige';
       final repo = MockPublicEventRepository();
       final service = SpyingFirebaseService();
       await tester.pumpWidget(ChangeNotifierProvider<AppState>(
@@ -369,16 +445,24 @@ void main() {
       await tester.enterText(find.widgetWithText(TextFormField,
           'e.g. Stockholm Live Showcase, Jazz Jam'), 'Address-only event');
       await tester.enterText(find.widgetWithText(TextFormField,
-          'e.g. Ankdammsgatan 32, Solna'), 'Strandvägen 12, Stockholm');
+          mapAddressHint), address);
       await pumpUiTransitions(tester);
       expect(find.text('Open in Google Maps'), findsNothing);
       final preview = find.text('Open in Map View');
+      final upload = find.text('Upload Audio');
+      installTrackPicker();
+      await tester.ensureVisible(upload);
+      await pumpUiTransitions(tester);
+      expect(tester.getTopLeft(find.text('Set Map View Pin')).dy, lessThan(tester.getTopLeft(upload).dy));
+      expect(tester.getTopLeft(upload).dy, lessThan(tester.getTopLeft(preview).dy));
+      await tester.tap(upload);
+      await pumpUiTransitions(tester);
+      expect(service.audioUploads, 0);
       await tester.ensureVisible(preview);
+      await pumpUiTransitions(tester);
       await tester.tap(preview);
       await pumpUiTransitions(tester);
-      expect(find.text('Approximate Location'), findsOneWidget);
-      final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
-      expect(map.markers.single.position, const LatLng(59.3293, 18.0686));
+      expectMapPreview(tester, const LatLng(59.3293, 18.0686), approximate: true);
       expect((await repo.getUpcomingEvents()).where((e) => !e.isMock), isEmpty);
       await tester.pageBack();
       await pumpUiTransitions(tester);
@@ -397,6 +481,8 @@ void main() {
 
       final saved = (await repo.getUpcomingEvents()).singleWhere((e) => e.title == 'Address-only event');
       expect(saved.address, address);
+      expect(service.audioUploads, 1);
+      expect(saved.mapTrackId, isNotNull);
       expect(saved.venueName, isEmpty);
       expect(saved.city, 'Stockholm');
       expect(saved.addressWithCity, address);
@@ -429,7 +515,7 @@ void main() {
         ));
         await pumpUiTransitions(tester);
       }
-      final address = find.widgetWithText(TextFormField, 'e.g. Ankdammsgatan 32, Solna');
+      final address = find.widgetWithText(TextFormField, mapAddressHint);
       Future<void> tapVisible(Finder finder) async {
         // A new address can change the height of the map section.
         await pumpUiTransitions(tester);
@@ -444,19 +530,24 @@ void main() {
           'e.g. Stockholm Live Showcase, Jazz Jam'), 'Public pin test');
       await tester.enterText(address, 'Strandvägen 12, Stockholm');
       await pumpUiTransitions(tester);
-      await tapVisible(find.text('Set Map Pin'));
+      await tapVisible(find.text('Set Map View Pin'));
+      expect(find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Set Map View Pin'),
+      ), findsOneWidget);
       final usePin = find.widgetWithText(FilledButton, 'Use this pin');
       expect(tester.widget<FilledButton>(usePin).onPressed, isNull);
       const position = LatLng(59.333, 18.082);
       tester.widget<GoogleMap>(find.byType(GoogleMap)).onTap!(position);
       await pumpUiTransitions(tester);
       await tapVisible(usePin);
-      installTrackPicker();
+      expect(find.text('Change Map View Pin'), findsOneWidget);
+      expect(find.text('Map View will use the selected pin for this address.'), findsOneWidget);
+      final picker = installTrackPicker();
       await tapVisible(find.text('Upload Audio'));
       expect(service.audioUploads, 0);
       await tapVisible(find.text('Open in Map View'));
-      expect(find.text('Approximate Location'), findsNothing);
-      expect(tester.widget<GoogleMap>(find.byType(GoogleMap)).markers.single.position, position);
+      expectMapPreview(tester, position, approximate: false);
       await tester.pageBack();
       await pumpUiTransitions(tester);
       final description = find.widgetWithText(TextFormField,
@@ -466,7 +557,9 @@ void main() {
       service.audioFails = true;
       await tapVisible(find.text('Publish Event'));
       expect(find.textContaining('Audio upload failed.'),findsOneWidget);
-      expect(find.text('demo.wav'),findsOneWidget);
+      final title = find.widgetWithText(TextFormField, 'Track Title (Optional)');
+      expect(find.descendant(of: title, matching: find.text('demo')), findsOneWidget);
+      expect(find.text('demo.wav'), findsNothing);
       expect((await repo.getUpcomingEvents()).where((e) => !e.isMock),isEmpty);
       service.audioFails = false;
       await tapVisible(find.text('Publish Event'));
@@ -475,11 +568,12 @@ void main() {
       final saved = await readSaved();
       expect(saved.mapTrackId, '2'.padLeft(32,'0'));
       expect(service.audioBand, isNull);
+      expect(service.audioTitle, 'demo');
       expect(PublicCalendarEvent.fromJson(saved.toJson()).mapTrackId, saved.mapTrackId);
       expect(saved.latitude, position.latitude);
       expect(saved.longitude, position.longitude);
       await open(saved);
-      expect(find.text('Change Map Pin'), findsOneWidget);
+      expect(find.text('Change Map View Pin'), findsOneWidget);
       await tester.enterText(address, '  Strandvägen 12, Stockholm  ');
       await tapVisible(find.text('Save Changes'));
       final sameAddress = await readSaved();
@@ -496,6 +590,10 @@ void main() {
       await open(legacy);
       expect(find.text('Strandvägen 12, Stockholm'), findsOneWidget);
       expect(find.text('City (Optional)'), findsNothing);
+      await tapVisible(find.text('Change Map View Pin'));
+      expect(tester.widget<GoogleMap>(find.byType(GoogleMap)).initialCameraPosition.target, position);
+      expect(tester.widget<FilledButton>(usePin).onPressed, isNotNull);
+      await tapVisible(find.text('Cancel'));
       await tapVisible(find.text('Save Changes'));
       final unchanged = await readSaved();
       expect(unchanged.address, legacy.address);
@@ -505,15 +603,19 @@ void main() {
       expect(unchanged.placeId, legacy.placeId);
 
       await open(unchanged);
+      picker.name = 'Final take.WAV';
       await tapVisible(find.text('Replace Audio'));
+      expect(find.descendant(of: title, matching: find.text('Final take')), findsOneWidget);
+      await tester.enterText(title, 'Final mix');
       await tapVisible(find.text('Save Changes'));
+      expect(service.audioTitle, 'Final mix');
       expect((await readSaved()).mapTrackId, '3'.padLeft(32,'0'));
       await open(await readSaved());
       await tester.enterText(address, 'Stockholmsvägen 14');
       await pumpUiTransitions(tester);
-      expect(find.text('Change Map Pin'), findsNothing);
+      expect(find.text('Change Map View Pin'), findsNothing);
       await tapVisible(find.text('Save Changes'));
-      expect(find.textContaining('Set a map pin or remove'), findsOneWidget);
+      expect(find.textContaining('Audio needs a map pin. Check the city'), findsOneWidget);
       await tapVisible(find.text('Remove Audio'));
       expect(find.text('Open in Map View'), findsNothing);
       await tapVisible(find.text('Save Changes'));
@@ -527,10 +629,14 @@ void main() {
       expect(find.textContaining('No map pin was added.'), findsOneWidget);
 
       await open(updated);
-      await tester.enterText(address, 'Askrikevägen 2, Lidingö');
+      const pasted = 'Askrikevägen 2 A, SE-181 28 Lidingö, Sverige';
+      await tester.enterText(address, pasted);
+      await tapVisible(find.text('Upload Audio'));
       await tapVisible(find.text('Save Changes'));
       final relocated = await readSaved();
-      expect(relocated.address, 'Askrikevägen 2, Lidingö');
+      expect(relocated.mapTrackId, isNotNull);
+      expect(relocated.address, pasted);
+      expect(relocated.addressWithCity, pasted);
       expect(relocated.city, 'Lidingö');
       expect(relocated.latitude, 59.3642);
       expect(relocated.longitude, 18.1310);
@@ -590,7 +696,7 @@ void main() {
       await tester.enterText(venueField, 'Kulturhuset Studio 3');
 
       // A city alone remains valid in the combined address field.
-      final addressField = find.widgetWithText(TextFormField, 'e.g. Ankdammsgatan 32, Solna');
+      final addressField = find.widgetWithText(TextFormField, mapAddressHint);
       expect(addressField, findsOneWidget);
       await tester.enterText(addressField, 'Stockholm');
 
@@ -661,7 +767,7 @@ void main() {
       final venueField = find.widgetWithText(TextFormField, 'e.g. Jazzbaren, Fasching');
       await tester.enterText(venueField, 'Grand Hall');
 
-      final address = find.widgetWithText(TextFormField, 'e.g. Ankdammsgatan 32, Solna');
+      final address = find.widgetWithText(TextFormField, mapAddressHint);
       await tester.enterText(address, 'Malmö');
 
       final descField = find.widgetWithText(TextFormField, 'Detailed program, schedule, line-up, participant details...');

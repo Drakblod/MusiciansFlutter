@@ -12,11 +12,14 @@ COMPUTE = '674065132924-compute@developer.gserviceaccount.com'
 APPENGINE = PROJECT + '@appspot.gserviceaccount.com'
 SHORT = 'checkShortRsvpReminders'
 HOURLY = 'checkEventReminders'
-# Make the permission editor and the private pin resolver available before
-# enforcing consent on writes. Verify existing RSVP jobs without deploying them.
-MAP_SETUP = ('mutateBandMembership', 'resolveMapAddress')
-MAP_WRITERS = ('publishSubRequestGroup', 'createMapPin', 'updateMapPin', 'storageMedia')
-TARGETS = ('database', MAP_SETUP, MAP_WRITERS)
+FIRST_GEN = {HOURLY, 'onBandEventCreated'}
+# Install readers before any job or callable can publish a new receipt.
+# The audio and map changes use existing rules. No rules release is needed.
+READERS = ('listNotificationFeed', 'resolveNotification', 'markFeatureNotificationsRead',
+           'resolveMapAddress')
+PUBLISHERS = ('publishSubRequestGroup', 'storageMedia', 'onBandEventCreated',
+              'triggerEventReminder', HOURLY, SHORT)
+TARGETS = (READERS, PUBLISHERS)
 
 
 def require(ok, message):
@@ -35,7 +38,7 @@ def commands(mode, sha, confirm):
     require(json.loads((ROOT / '.firebaserc').read_text())['projects']['default'] == PROJECT,
             'Unexpected Firebase project')
     json.loads((ROOT / 'database.rules.json').read_text())
-    return [group if group == 'database' else ','.join('functions:' + name for name in group)
+    return [','.join('functions:' + name for name in group)
             for group in TARGETS]
 
 
@@ -44,11 +47,11 @@ def check_targets(functions, databases):
                 and db['type'].lower() == 'default_database' and db['state'].lower() == 'active'
                 for db in databases), 'Wrong or unavailable default database')
     short = None
-    for name in (*MAP_SETUP, *MAP_WRITERS, HOURLY, SHORT):
+    for name in (*READERS, *PUBLISHERS):
         rows = [f for f in functions if f['id'] == name]
         require(len(rows) == 1, 'Expected one function: ' + name)
         row = rows[0]
-        v1 = name == HOURLY
+        v1 = name in FIRST_GEN
         region = 'us-central1' if name == HOURLY else REGION
         require(row.get('region') == region and row.get('project') == PROJECT
                 and row.get('platform') == ('gcfv1' if v1 else 'gcfv2')
@@ -114,7 +117,7 @@ def main():
                         '--only', target], check=True)
     current_main(sha)
     check_scheduler(check_targets(inventory('functions:list'), inventory('database:instances:list')))
-    print('Verified Map View backend and existing RSVP schedule at', sha, flush=True)
+    print('Verified Map View, audio, event notifications and RSVP schedule at', sha, flush=True)
 
 
 if __name__ == '__main__':

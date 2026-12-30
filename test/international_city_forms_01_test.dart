@@ -8,6 +8,7 @@ import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:firebase_database_platform_interface/src/pigeon/messages.pigeon.dart';
 import 'package:provider/provider.dart';
+import 'package:musicians_flutter/utils/description_labels.dart';
 import 'package:musicians_flutter/models/band.dart';
 import 'package:musicians_flutter/models/city_location.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
@@ -265,7 +266,7 @@ void main(){
   final state=FormState(null);await mountForm(tester,const CreateBandScreen(),state,picker.FakeCities());
   expect(find.text('Official Band Address'), findsOneWidget);
   expect(find.widgetWithText(TextFormField, 'City / Country'), findsOneWidget);
-  final street = find.widgetWithText(TextFormField, 'Street No. required for Map View Pin Location');
+  final street = find.widgetWithText(TextFormField, mapAddressHint);
   expect(tester.getTopLeft(street).dy, greaterThan(tester.getTopLeft(find.text('Band Name')).dy));
   expect(tester.getTopLeft(street).dy, lessThan(tester.getTopLeft(find.text('About')).dy));
   await tester.enterText(street,'Teststrasse 12, Berlin');
@@ -298,7 +299,7 @@ void main(){
     membersBand:{'test_uid_123':BandMember(userId:'test_uid_123',role:'Leader',status:'active')})),
     state,picker.FakeCities());
   expect(find.text('Confirmed: Oslo, Norway'),findsOneWidget);
-  final street = find.widgetWithText(TextFormField, 'Street No. required for Map View Pin Location');
+  final street = find.widgetWithText(TextFormField, mapAddressHint);
   expect(tester.widget<TextFormField>(street).controller!.text,'Gate 2, Oslo');
   await tester.enterText(street,'Teststrasse 7, Berlin');
   await selectBlues(tester, find.text('GENRES/BAND TYPES'));

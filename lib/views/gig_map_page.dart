@@ -31,6 +31,7 @@ import '../widgets/what_is_map_view_dialog.dart';
 import '../widgets/searchable_category_multi_select_sheet.dart';
 import '../utils/description_labels.dart';
 import '../utils/map_crosshair_targeting.dart';
+import '../utils/geo_distance.dart' show calculateHaversineDistanceKm;
 import '../utils/map_event_activity_helper.dart';
 import '../utils/map_view_unified_feed_helper.dart';
 import '../utils/sub_request_map_target.dart';
@@ -493,9 +494,11 @@ class GigMapPage extends StatefulWidget {
     GigMapPageState._sessionDismissedGuideBanner = false;
   }
 
+  // Only the separate “Show on Map” action for a published request uses
+  // the single-pin viewer. Form previews belong on the regular discovery map.
   @override
   State<GigMapPage> createState() =>
-      requestTarget == null ? GigMapPageState() : _RequestMapState();
+      requestTarget?.request == null ? GigMapPageState() : _RequestMapState();
 }
 
 class _RequestMapState extends State<GigMapPage> {
@@ -504,8 +507,7 @@ class _RequestMapState extends State<GigMapPage> {
   @override
   void initState() {
     super.initState();
-    final request = widget.requestTarget!.request;
-    if (request != null) _addresses.update([request], () => setState(() {}));
+    _addresses.update([widget.requestTarget!.request!], () => setState(() {}));
   }
 
   @override
@@ -517,8 +519,7 @@ class _RequestMapState extends State<GigMapPage> {
   @override
   Widget build(BuildContext context) {
     final request = widget.requestTarget!;
-    final published = request.request;
-    final street = published == null ? null : _addresses.pointFor(published);
+    final street = _addresses.pointFor(request.request!);
     final approximate = request.approximate && street == null;
     final position = street ?? LatLng(request.latitude, request.longitude);
     return Scaffold(
@@ -542,8 +543,7 @@ class _RequestMapState extends State<GigMapPage> {
                   markerId: MarkerId(request.id),
                   position: position,
                   infoWindow: InfoWindow(
-                    title: approximate ? 'Approximate location'
-                        : published == null ? 'Selected location' : 'Request location',
+                    title: approximate ? 'Approximate location' : 'Request location',
                   ),
                 ),
               },
@@ -686,11 +686,35 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   Timer? get visibilityBoundaryTimerForTesting => _visibilityBoundaryTimer;
 
   // MAP-02 Automatic Crosshair Targeting State
-  double _pinLayoutZoom = 12.5;
-  CameraPosition _currentCameraPosition = const CameraPosition(
-    target: LatLng(59.3293, 18.0686),
-    zoom: 12.5,
-  );
+  late final CameraPosition _initialCameraPosition;
+  late CameraPosition _currentCameraPosition;
+  late double _pinLayoutZoom;
+
+  LatLng? get _previewPoint {
+    final preview = widget.requestTarget;
+    return preview == null ? null : LatLng(preview.latitude, preview.longitude);
+  }
+
+  CameraPosition _startCamera() {
+    final point = _previewPoint;
+    if (point == null) {
+      return const CameraPosition(target: LatLng(59.3293, 18.0686), zoom: 12.5);
+    }
+    final zoom = widget.requestTarget!.approximate ? 11.0 : 16.0;
+    return CameraPosition(target: _getCameraCenterForCrosshair(point, zoom), zoom: zoom);
+  }
+
+  void _recenterPreview() {
+    setState(() {
+      _selectedGig = null;
+      _selectedGroupMembers = null;
+      _selectedRehearsal = null;
+      _focusedTargetId = null;
+      _isAutoSelected = false;
+    });
+    _mapController?.animateCamera(CameraUpdate.newCameraPosition(_initialCameraPosition));
+  }
+
   bool _isAutoSelected = false;
   String? _manuallyClosedTargetId;
   String? _focusedTargetId;
@@ -1131,7 +1155,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   void _scheduleNextVisibilityBoundaryCheck() {
     _visibilityBoundaryTimer?.cancel();
     if (!mounted) return;
-    final allCandidates = <SubRequest>[..._allGigs, ..._eventGigs];
+    _visibilityBoundaryTimer = null;
+    final allCandidates = <SubRequest>[..._allGigs, ..._eventGigs, ..._mapPinGigs];
     final nextBoundary = findNearestEventBoundary(allCandidates, now: DateTime.now());
     if (nextBoundary != null) {
       final delay = nextBoundary.difference(DateTime.now());
@@ -1345,7 +1370,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
   void _startLiveBlinkTimer() {
     _liveBlinkTimer?.cancel();
-    _visibilityBoundaryTimer?.cancel();
     _liveBlinkTimer = Timer.periodic(const Duration(milliseconds: 750), (timer) {
       if (!mounted) {
         timer.cancel();
@@ -1369,6 +1393,9 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   @override
   void initState() {
     super.initState();
+    _initialCameraPosition = _startCamera();
+    _currentCameraPosition = _initialCameraPosition;
+    _pinLayoutZoom = _initialCameraPosition.zoom;
     _loadMapStylePref();
     _loadGuideBannerPref();
     _initNotePins();
@@ -2133,6 +2160,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
+        _scheduleNextVisibilityBoundaryCheck();
         final appState = Provider.of<AppState>(context, listen: false);
         _locateStreets();
         _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
@@ -2144,7 +2172,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     final now = DateTime.now();
     final candidates = <SubRequest>[];
     final seen = <String>{};
-    for (final g in [..._allGigs, ..._eventGigs]) {
+    for (final g in [..._allGigs, ..._eventGigs, ..._mapPinGigs]) {
       final id = g.canonicalTargetId ?? g.id;
       if (id != null && seen.add(id)) {
         candidates.add(g);
@@ -2256,7 +2284,14 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     }
 
     final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
-    final bestTarget = MapCrosshairTargeting.findNearestTarget(
+    // A public pin at the same city center must not autoplay over a draft.
+    final preview = _previewPoint;
+    final onPreview = preview != null &&
+        calculateHaversineDistanceKm(crosshairPos, preview) * 1000 <=
+            MapCrosshairTargeting.hitRadiusMeters(
+              latitude: preview.latitude, zoom: _currentCameraPosition.zoom, hitRadiusPixels: 24,
+            );
+    final bestTarget = onPreview ? null : MapCrosshairTargeting.findNearestTarget(
       cameraLat: crosshairPos.latitude,
       cameraLng: crosshairPos.longitude,
       zoom: _currentCameraPosition.zoom,
@@ -2810,6 +2845,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                 if (ok && mounted) {
                   setState(() {
                     _allGigs.removeWhere((g) => g.canonicalTargetId == pinId || g.id == pinId);
+                    _mapPinGigs.removeWhere((g) => g.canonicalTargetId == pinId || g.id == pinId);
                     if (_selectedGig?.canonicalTargetId == pinId || _selectedGig?.id == pinId) {
                       _selectedGig = null;
                       _focusedTargetId = null;
@@ -3103,7 +3139,9 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                     style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
                     decoration: InputDecoration(
                       labelText: 'Map View Note / Pin Location (Street, City)',
-                      hintText: 'e.g. 123 Main Street, Stockholm (or leave blank)',
+                      hintText: mapAddressHint,
+                      hintMaxLines: mapAddressHintMaxLines,
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
                       helperText: 'Leave blank to place pin at crosshair: $previewLocation',
                       helperStyle: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF00E5FF)),
                       hintStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white38),
@@ -3494,7 +3532,9 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
                               setState(() {
                                 _allGigs.removeWhere((g) => g.canonicalTargetId == effectiveTargetId);
-                                _allGigs.insert(0, publishedGig);
+                                // A new map feed snapshot must supersede this optimistic edit.
+                                _mapPinGigs.removeWhere((g) => g.canonicalTargetId == effectiveTargetId);
+                                _mapPinGigs.insert(0, publishedGig);
                                 _selectedGig = publishedGig;
                                 _focusedTargetId = effectiveTargetId;
                                 _selectedRehearsal = null;
@@ -3541,6 +3581,10 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     );
     if (mounted) {
       _startLiveBlinkTimer();
+      // The boundary may have passed while the sheet was open, even on Cancel.
+      setState(() {});
+      _reconcileSelectedGigSafety();
+      _scheduleNextVisibilityBoundaryCheck();
     }
   }
 
@@ -3562,9 +3606,37 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     }
     final markerItems = _unifiedMapItems(filteredGigs);
     final markers = _buildMarkers(markerItems);
+    final preview = widget.requestTarget;
+    // Keep unsaved locations local to this route, outside feeds, counts and clusters.
+    if (preview != null) {
+      markers.add(Marker(
+        markerId: MarkerId(preview.id),
+        position: _previewPoint!,
+        zIndexInt: 1,
+        consumeTapEvents: true,
+        onTap: _recenterPreview,
+      ));
+    }
 
     return Scaffold(
       appBar: const CustomTopBar(showBack: true),
+      bottomNavigationBar: preview == null ? null : Material(
+        color: AppTheme.cardBackground,
+        child: SafeArea(
+          top: false,
+          child: ListTile(
+            leading: const Icon(Icons.location_on, color: AppTheme.secondaryAccent),
+            title: const Text('Pin preview', style: TextStyle(color: Colors.white)),
+            subtitle: Text(preview.approximate ? 'Approximate Location' : 'Selected location',
+                style: const TextStyle(color: Colors.white70)),
+            trailing: IconButton(
+              tooltip: 'Recenter preview',
+              icon: const Icon(Icons.center_focus_strong, color: Colors.white),
+              onPressed: _recenterPreview,
+            ),
+          ),
+        ),
+      ),
       body: SafeArea(
         top: false,
         child: Container(
@@ -3576,10 +3648,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             // On a direct link the Firebase feeds may still be connecting.
             // Keep the map mounted while pins load, including during refresh.
             GoogleMap(
-              initialCameraPosition: const CameraPosition(
-                target: LatLng(59.3293, 18.0686),
-                zoom: 12.5,
-              ),
+              initialCameraPosition: _initialCameraPosition,
               onMapCreated: (controller) {
                 _mapController = controller;
                 _openCalendarPin();

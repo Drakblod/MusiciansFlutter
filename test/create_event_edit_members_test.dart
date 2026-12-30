@@ -190,7 +190,9 @@ void main() {
       await pumpUiTransitions(tester);
 
       expect(find.text('Test Ensemble'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Rehearsal');
       await addBandEventScheduleItem(tester, 'Hall');
+      await openBandEventFinalDetails(tester);
       await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       // Check for expandable Edit Band Members card
       expect(find.text('EDIT BAND MEMBERS (& SUBS)'), findsOneWidget);
@@ -228,7 +230,9 @@ void main() {
 
       await pumpUiTransitions(tester);
 
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Gothic Night');
       await addBandEventScheduleItem(tester, 'Stockholm');
+      await openBandEventFinalDetails(tester);
       await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       // Expand card
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
@@ -249,10 +253,11 @@ void main() {
       expect(find.text('2/3 Included'), findsOneWidget);
       expect(find.text('Excluded'), findsOneWidget);
 
-      // Fill in required fields to save
-      await tester.scrollUntilVisible(find.text('Main Event Name'), -200,
-          scrollable: find.byType(Scrollable).first);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Gothic Night');
+      await tester.ensureVisible(find.text('Edit schedule'));
+      await tester.tap(find.text('Edit schedule'));
+      await pumpUiTransitions(tester);
+      await openBandEventFinalDetails(tester);
+      expect(find.text('2/3 Included'), findsOneWidget);
 
       await tester.scrollUntilVisible(find.text('Publish Event'), 200,
           scrollable: find.byType(Scrollable).first);
@@ -289,7 +294,9 @@ void main() {
 
       await pumpUiTransitions(tester);
 
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Special Show');
       await addBandEventScheduleItem(tester, 'Uppsala');
+      await openBandEventFinalDetails(tester);
       await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       // Expand card
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
@@ -321,8 +328,13 @@ void main() {
       expect(find.text('BANDLEADER'), findsNothing);
       expect(appState.mockFirebase.lastSavedEvent, isNull);
 
-      // Save event
-      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Special Show');
+      // A trip back to the schedule must neither lose nor publish the guest.
+      await tester.ensureVisible(find.text('Edit schedule'));
+      await tester.tap(find.text('Edit schedule'));
+      await pumpUiTransitions(tester);
+      await openBandEventFinalDetails(tester);
+      expect(find.text('+1 Sub'), findsOneWidget);
+      expect(appState.mockFirebase.lastSavedEvent, isNull);
 
       // Scroll to bottom
       await tester.drag(find.byType(ListView), const Offset(0, -600));
@@ -359,7 +371,9 @@ void main() {
         child: const MaterialApp(home: CreateEventPage(bandId: 'band_1')),
       ));
       await pumpUiTransitions(tester);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Band rehearsal');
       await addBandEventScheduleItem(tester, 'Hall');
+      await openBandEventFinalDetails(tester);
       await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await pumpUiTransitions(tester);

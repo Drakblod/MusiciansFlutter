@@ -1,4 +1,6 @@
 import '../widgets/band_map_disclaimer.dart';
+import '../widgets/map_track.dart';
+import 'find_sub_screen.dart';
 import '../config/feature_toggles.dart';
 import 'dart:async';
 import '../utils/catalogue_loading.dart';
@@ -51,6 +53,7 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
   
   late List<String> _selectedStyles;
   late bool _hasRegularRehearsal;
+  final _requestAudio = MapTrackDraft();
   bool _isMapDisclaimerAccepted = false;
   bool _isSaving = false;
 
@@ -1249,6 +1252,24 @@ class _EditBandInfoScreenState extends State<EditBandInfoScreen> {
                   onChanged: _isSaving ? null : (value) =>
                       setState(() => _isMapDisclaimerAccepted = value),
                 ),
+                if (canManage && widget.band.hasMapPermission && _isMapDisclaimerAccepted)
+                  MapTrackField(
+                    draft: _requestAudio,
+                    enabled: !_isSaving && !_accessLost,
+                    checkSupport: () => appState.firebaseService.supportsMapTracks(),
+                    startSubstitute: (track) {
+                      final uid = appState.currentUserId;
+                      final id = widget.band.id;
+                      if (!mounted || _accessLost || _isSaving || uid == null || uid != _observedUid ||
+                          id == null || id != appState.activeBandId ||
+                          ModalRoute.of(context)?.isCurrent != true) return;
+                      Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => FindSubScreen.withBandAudio(
+                          bandId: id, uid: uid, track: track,
+                        ),
+                      ));
+                    },
+                  ),
                 const SizedBox(height: 12),
               ],
               CityLocationPickerField(label: 'City / Country', initialLocation: _cityLocation,

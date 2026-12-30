@@ -1,4 +1,4 @@
-const { resolveKnownCityCentroid } = require('./swedish_cities');
+const { addressLookupText, resolveKnownCityCentroid } = require('./swedish_cities');
 const { HttpsError } = require('firebase-functions/v2/https');
 const { isDeepStrictEqual } = require('node:util');
 
@@ -19,7 +19,7 @@ function parseLocality(label) {
 }
 
 function addressLocality(address) {
-  const [first, ...parts] = address.split(',').map(part => part.trim()).filter(Boolean);
+  const [first, ...parts] = addressLookupText(address).split(',').map(part => part.trim()).filter(Boolean);
   if (!first) return null;
   // Keep the same house suffix and postal code handling as resolveEventCity.
   const street = first.match(/\s+\d{1,5}(?:\s?\p{L}(?=\s|$))?(?:\s+((?:\d{3}\s?\d{2}\s+)?\p{L}.*))?$/u);

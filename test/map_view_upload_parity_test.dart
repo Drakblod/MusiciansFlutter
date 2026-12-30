@@ -21,11 +21,20 @@ import 'support/existing_map_pin.dart';
 
 class _TrackService extends StorageMediaService {
   bool approved = false;
+  String? reviewStatus;
+  bool offline = false;
+  bool revokeOnPlay = false;
+  int checks = 0;
   final reads = <(String, String?, String?)>[];
 
   @override
   Future<Map<String, dynamic>> trackMetadata(String id, String source, String targetId) async {
-    if (!approved) throw StateError('Not approved');
+    checks++;
+    if (offline) throw StateError('Offline');
+    if (!approved) {
+      if (reviewStatus != null) return {'reviewStatus': reviewStatus};
+      throw const MapTrackAccessDenied();
+    }
     return {'trackTitle': 'Snö', 'trackInfo': 'Live in Solna', 'contentType': 'audio/wav'};
   }
 
@@ -33,7 +42,8 @@ class _TrackService extends StorageMediaService {
   Future<Uint8List> download(String id, {bool moderationReview = false,
       String? source, String? targetId}) async {
     reads.add((id, source, targetId));
-    throw StateError('Access changed');
+    if (revokeOnPlay) throw const MapTrackAccessDenied();
+    throw StateError('Download failed');
   }
 }
 
@@ -244,6 +254,61 @@ void main() {
         await showCard(other);
         expect(find.byType(MapTrackPlayer), findsNothing);
       }
+    });
+
+    Future<void> showAudio(WidgetTester tester, _TrackService service, {bool autoPlay = false}) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(
+        width: 280,
+        child: MapTrackPlayer(
+          id: 'myTrack', targetId: 'mySlot', source: 'substitute',
+          autoPlay: autoPlay, service: service,
+        ),
+      ))));
+      await tester.pump();
+    }
+
+    testWidgets('Owner can recheck pending music without reopening the pin', (tester) async {
+      final media = _TrackService()..reviewStatus = 'pending';
+      await showAudio(tester, media);
+      expect(find.text('Audio uploaded · Awaiting approval'), findsOneWidget);
+      expect(find.text('Play Audio'), findsNothing);
+      expect(media.reads, isEmpty);
+      media.approved = true;
+      await tester.tap(find.text('Check status'));
+      await tester.pump();
+      expect(media.checks, 2);
+      expect(find.text('Play Audio'), findsOneWidget);
+      expect(find.text('Snö'), findsOneWidget);
+      expect(find.text('Check status'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('No autoplay on a pending or rejected pin', (tester) async {
+      final media = _TrackService()..reviewStatus = 'pending';
+      await showAudio(tester, media, autoPlay: true);
+      media.reviewStatus = 'rejected';
+      await tester.tap(find.text('Check status'));
+      await tester.pump();
+      expect(find.text('Audio not approved'), findsOneWidget);
+      expect(find.text('Play Audio'), findsNothing);
+      expect(find.text('Check status'), findsNothing);
+      expect(media.reads, isEmpty);
+    });
+
+    testWidgets('Retry a failed metadata lookup, hide the track on loss of access', (tester) async {
+      final media = _TrackService()..offline = true;
+      await showAudio(tester, media);
+      expect(find.text('Could not load audio.'), findsOneWidget);
+      media..offline = false..approved = true..revokeOnPlay = true;
+      await tester.tap(find.text('Retry Audio'));
+      await tester.pump();
+      expect(find.text('Snö'), findsOneWidget);
+      await tester.tap(find.text('Play Audio'));
+      await tester.pump();
+      expect(media.reads, [('myTrack', 'substitute', 'mySlot')]);
+      expect(find.text('Snö'), findsNothing);
+      expect(find.text('Retry Audio'), findsNothing);
+      expect(find.byType(AudioSnippetPlayer), findsNothing);
     });
 
     testWidgets('Unapproved audio stays hidden, playback rechecks the exact slot',

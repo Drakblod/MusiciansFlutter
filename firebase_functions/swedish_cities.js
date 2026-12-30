@@ -12,6 +12,15 @@ for (const city of cities) {
   for (const alias of city.addressAliases ?? []) addressAliases.set(key(alias), key(city.name));
 }
 
+// Lookup only. Mirror LocationService._addressLookupText. The saved label
+// and address used to authorize the lookup must remain unchanged.
+function addressLookupText(value) {
+  return value.trim().replace(/\s+/gu, ' ').replace(/\s*,\s*/gu, ',')
+    .replace(/(^|[ ,])se[- ](?=\d{3} ?\d{2}(?:[ ,]|$))/giu, '$1')
+    .replace(/ (sweden|sverige)$/iu, ',$1')
+    .replace(/,([\p{L}\p{M} .-]+) (\d{3} ?\d{2})(?=,|$)/u, ',$2 $1');
+}
+
 function addressCityKey(value) {
   const name = key(value);
   const city = byName.get(name);
@@ -23,4 +32,4 @@ function resolveKnownCityCentroid(label) {
   return byName.get(addressCityKey(label)) ?? null;
 }
 
-module.exports = { byName, addressAliases, addressCityKey, resolveKnownCityCentroid };
+module.exports = { byName, addressAliases, addressCityKey, addressLookupText, resolveKnownCityCentroid };

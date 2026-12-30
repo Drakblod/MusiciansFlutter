@@ -340,6 +340,70 @@ void main() {
     });
   }
 
+  testWidgets('Admin switches between one result card per part and My RSVP at 320 px', (tester) async {
+    tester.view.physicalSize = const Size(320, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.utc(2030, 1, 1);
+    final event = BandEvent.fromJson({
+      'title': 'Winter concert',
+      'createdBy': 'other',
+      'startDateTime': '2030-01-08T10:00:00Z',
+      'endDateTime': '2030-01-08T22:00:00Z',
+      'createdAt': now.millisecondsSinceEpoch,
+      'requireResponse': true,
+      'rehearsals': [
+        {'id': 'show', 'date': '2030-01-08', 'type': 'Concert', 'startTime': '19:00', 'endTime': '22:00'},
+        {'id': 'practice', 'title': 'Rehearsal 1', 'type': 'Rehearsal',
+         'date': '2030-01-08', 'startTime': '10:00', 'endTime': '12:00',
+         'venue': 'West Hall', 'location': 'West Street 7', 'description': 'Bring scores.'},
+      ],
+      'ScheduleResponses': {
+        'practice': {'user_1': {'status': 'YES', 'timestamp': now.toIso8601String()}},
+      },
+    }, 'evt_1');
+    await tester.pumpWidget(createTestWidget(
+      event: event, mockFirebase: MockEventDetailsFirebaseService(), role: 'Admin', clock: () => now,
+    ));
+    await pumpUiTransitions(tester);
+
+    Future<void> tap(String label) async {
+      final target = find.text(label);
+      // The header can be outside the ListView cache after expanding a group.
+      if (target.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(target, -180, scrollable: find.byType(Scrollable).first);
+      }
+      await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+      await tester.pump();
+      await tester.tap(target);
+      await pumpUiTransitions(tester);
+    }
+
+    expect(find.textContaining(RegExp(r'^EVENT \d+')), findsNothing);
+    expect(find.text('Rehearsal 1'), findsOneWidget);
+    expect(find.text('Rehearsal'), findsOneWidget);
+    expect(find.text('Concert'), findsOneWidget);
+    expect(find.text('West Hall · West Street 7'), findsOneWidget);
+    expect(find.text('Event Description / Details'), findsOneWidget);
+    expect(find.text('Bring scores.'), findsNothing);
+    expect(tester.getTopLeft(find.textContaining('10:00 - 12:00')).dy,
+        lessThan(tester.getTopLeft(find.textContaining('19:00 - 22:00')).dy));
+    await tap('Event Description / Details');
+    await tap('YES (1)');
+    expect(find.text('Bring scores.'), findsOneWidget);
+    expect(find.text('YES Respondents (1)'), findsOneWidget);
+    await tap('My RSVP');
+    expect(find.text('YES Respondents (1)'), findsNothing);
+    expect(find.text('Rehearsal 1'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('show')), matching: find.text('Save RSVP')),
+        findsOneWidget);
+    await tap('Back to RSVP Results');
+    expect(find.text('Save RSVP'), findsNothing);
+    expect(find.text('YES Respondents (1)'), findsOneWidget);
+    expect(find.text('Bring scores.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final scenario in ['member', 'leader', 'answered', 'removed']) {
     testWidgets('Map preview to Band Room keeps the selected date ($scenario)', (tester) async {
       tester.view.physicalSize = const Size(360, 1050);
@@ -820,20 +884,26 @@ void main() {
           expect(service.mockEvent!.rehearsals.map((item) => item.toJson()),
               event.rehearsals.map((item) => item.toJson()));
 
-          void expectDetails({required bool onEventDetails}) {
+          Future<void> expectDetails({required bool onEventDetails}) async {
             expect(find.text('Payment: 1,500 SEK (for all parts of this event)'),
                 isLegacy ? findsNothing : findsOneWidget);
             expect(find.text('Payment Details'), isMultiDate ? findsOneWidget : findsNothing);
-            void expectOccurrence(EventRehearsal item, EventRehearsal other) {
-              final card = find.byKey(ValueKey(item.id));
-              if (onEventDetails) {
-                final sequence = item.id == first.id ? 1 : 2;
-                expect(find.descendant(
-                  of: card, matching: find.text('EVENT $sequence · ${item.title}'),
-                ), findsOneWidget);
-                expect(find.descendant(of: card, matching: find.text('Bandleader')), findsNothing);
-                expect(find.descendant(of: card, matching: find.textContaining(RegExp(r'^EVENT \d+$'))), findsNothing);
-              }
+            Future<void> expectOccurrence(EventRehearsal item, EventRehearsal other) async {
+              final card = onEventDetails
+                  ? find.byKey(ValueKey<(String, Object?)>(('result', item.id)))
+                  : find.byKey(ValueKey(item.id));
+              expect(card, findsOneWidget);
+              expect(find.textContaining(RegExp(r'^EVENT \d+')), findsNothing);
+              expect(find.descendant(of: card, matching: find.text('Bandleader')), findsNothing);
+              expect(find.descendant(of: card, matching: find.text(item.type)), findsOneWidget);
+              if (item.title != event.title) expect(find.text(item.title), findsOneWidget);
+              expect(find.textContaining('${item.startTime} - ${item.endTime}'), findsOneWidget);
+              expect(find.text(item.description), findsNothing);
+              final toggle = find.descendant(of: card, matching: find.text('Event Description / Details'));
+              await tester.ensureVisible(toggle);
+              await tester.pump();
+              await tester.tap(toggle);
+              await pumpRoute();
               for (final value in [
                 '${item.venue} · ${item.location}',
                 item.description,
@@ -854,9 +924,9 @@ void main() {
             if (isMultiDate) {
               expect(find.text('Festival Grounds · Festival Avenue 1'), findsOneWidget);
               expect(find.text('Information for the whole festival'), findsOneWidget);
-              expectOccurrence(second, first);
+              await expectOccurrence(second, first);
             }
-            expectOccurrence(first, second);
+            await expectOccurrence(first, second);
           }
 
           // Dispose the first route and reopen from the saved list, as on reload.
@@ -872,18 +942,21 @@ void main() {
           await tester.tap(find.text('”Festival Series”'));
           await pumpRoute();
           expect(find.byType(EventResultsPage), findsOneWidget);
-          expectDetails(onEventDetails: false);
+          await expectDetails(onEventDetails: false);
           Navigator.of(tester.element(find.byType(EventResultsPage))).pop();
           await pumpRoute();
 
           await tester.tap(find.text('Event Details'));
-          await pumpRoute();
+          // The embedded results mount after the manager check and load their
+          // own authorized event, roster and profiles.
+          await pumpUiTransitions(tester);
+          expect(find.byType(EventResultsPage), findsOneWidget);
           expect(find.text('Event Finalized'), findsOneWidget);
           expect(find.text('Edit Event(s)'), findsNothing);
           expect(find.text('Edit Event Series'), findsNothing);
           expect(find.text('Re-open RSVPs / Unlock'), findsOneWidget);
           expect(find.text('Find Substitute(s)'), findsNothing);
-          expectDetails(onEventDetails: true);
+          await expectDetails(onEventDetails: true);
           if (isMultiDate) {
             expect(find.text('Travel included'), findsNothing);
             await tester.ensureVisible(find.text('Payment Details'));

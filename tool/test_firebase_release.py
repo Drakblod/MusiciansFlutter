@@ -11,8 +11,8 @@ class ReleaseTests(unittest.TestCase):
         self.sha = 'a' * 40
         self.dbs = [dict(name=release.INSTANCE, location='europe-west1', type='DEFAULT_DATABASE', state='ACTIVE')]
         self.functions = []
-        for name in (*release.MAP_SETUP, *release.MAP_WRITERS, release.HOURLY, release.SHORT):
-            v1 = name == 'checkEventReminders'
+        for name in (*release.READERS, *release.PUBLISHERS):
+            v1 = name in ('checkEventReminders', 'onBandEventCreated')
             region = 'us-central1' if name == 'checkEventReminders' else 'europe-west1'
             self.functions.append(dict(id=name, project='musiciansapp-35f70', region=region,
                                        runtime='nodejs22', platform='gcfv1' if v1 else 'gcfv2',
@@ -52,10 +52,11 @@ class ReleaseTests(unittest.TestCase):
                 release.commands(mode, self.sha, value)
         stages = release.commands('deploy', self.sha, self.sha)
         self.assertEqual(stages, [
-            'database',
-            'functions:mutateBandMembership,functions:resolveMapAddress',
-            'functions:publishSubRequestGroup,functions:createMapPin,'
-            'functions:updateMapPin,functions:storageMedia',
+            'functions:listNotificationFeed,functions:resolveNotification,'
+            'functions:markFeatureNotificationsRead,functions:resolveMapAddress',
+            'functions:publishSubRequestGroup,functions:storageMedia,'
+            'functions:onBandEventCreated,functions:triggerEventReminder,'
+            'functions:checkEventReminders,functions:checkShortRsvpReminders',
         ])
 
     def test_wrong_targets_fail_closed(self):

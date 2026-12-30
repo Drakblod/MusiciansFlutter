@@ -677,7 +677,10 @@ void main() {
       // No assertion errors or overflow errors thrown
       expect(tester.takeException(), isNull);
       expect(find.text('”Narrow Screen Gala”'), findsOneWidget);
-      expect(find.textContaining('EVENT 1'), findsOneWidget);
+      expect(find.textContaining('EVENT 1'), findsNothing);
+      expect(find.text('Narrow Item 1'), findsOneWidget);
+      expect(find.text('Prep'), findsOneWidget);
+      expect(find.textContaining('10:00 - 12:00'), findsOneWidget);
     });
 
     test('15. formatMainEventDateRange handles same day, same month, different months, and different years correctly', () {
@@ -794,34 +797,32 @@ void main() {
         Finder summaryText(String text) =>
             find.descendant(of: summary, matching: find.text(text));
         expect(summaryText('Test Band'), findsOneWidget);
-        expect(summaryText(summaryDate), findsOneWidget);
+        expect(summaryText(summaryDate), count > 1 ? findsOneWidget : findsNothing);
         expect(find.textContaining('Winter programme'), findsOneWidget);
-        expect(find.text('Gig'), findsNothing);
+        expect(find.textContaining(RegExp(r'^EVENT \d+')), findsNothing);
         final secondFirst = count > 1 && secondDate == '2026-12-08';
-        final eveningNumber = secondFirst ? 2 : 1;
-        final secondNumber = secondFirst ? 1 : 2;
-        expect(
-          find.text(firstTitle == 'Evening set'
-              ? 'EVENT $eveningNumber · "Evening set"'
-              : 'EVENT $eveningNumber'),
-          findsOneWidget,
-        );
+        expect(find.text('Evening set'), firstTitle == 'Evening set' ? findsOneWidget : findsNothing);
+        expect(find.text('Gig'), findsOneWidget);
         expect(find.text('Tuesday, December 8, 2026 • 19:00 - 21:00'), findsOneWidget);
         expect(summaryText('Event Description / Details'), findsNothing);
         expect(find.textContaining('Venue / Address:'), findsNothing);
-        expect(find.text('Winter venue · Winter address'),
-            count == 1 ? findsNWidgets(2) : findsOneWidget);
+        expect(find.text('Winter venue · Winter address'), findsOneWidget);
         final firstCard = find.byKey(const ValueKey('first'));
         final secondCard = find.byKey(const ValueKey('second'));
         const firstDescription = 'First set description';
-        expect(find.text(firstDescription), findsOneWidget);
+        expect(find.text(firstDescription), findsNothing);
+        expect(find.text('Second set description'), findsNothing);
+        final toggle = find.descendant(of: firstCard, matching: find.text('Event Description / Details'));
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await pumpUiTransitions(tester);
         expect(find.descendant(of: firstCard, matching: find.text(firstDescription)), findsOneWidget);
-        expect(find.textContaining('Second set description'), count > 1 ? findsOneWidget : findsNothing);
+        expect(find.text('Second set description'), findsNothing);
         if (count > 1) {
           expect(find.descendant(of: summary, matching: find.byType(Text)), findsNWidgets(3));
           expect(find.text('Finalized'), findsOneWidget);
-          expect(find.text('EVENT $secondNumber · CONCERT · "Second set"'), findsOneWidget);
-          expect(find.descendant(of: secondCard, matching: find.text('Second set description')), findsOneWidget);
+          expect(find.descendant(of: secondCard, matching: find.text('Second set')), findsOneWidget);
+          expect(find.descendant(of: secondCard, matching: find.text('Concert')), findsOneWidget);
           expect(tester.getTopLeft(firstCard).dy, secondFirst
               ? greaterThan(tester.getTopLeft(secondCard).dy)
               : lessThan(tester.getTopLeft(secondCard).dy));
@@ -831,10 +832,9 @@ void main() {
                 ? 'Tuesday, December 8, 2026 • 17:00 - 18:30'
                 : 'Thursday, December 10, 2026 • 17:00 - 18:30',
           ), findsOneWidget);
-        } else {
-          expect(summaryText('Winter venue · Winter address'), findsOneWidget);
         }
 
+        await tester.ensureVisible(find.text('YES (1)'));
         await tester.tap(find.text('YES (1)'));
         await pumpUiTransitions(tester);
         expect(find.text('YES Respondents (1)'), findsOneWidget);

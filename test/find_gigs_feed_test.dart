@@ -606,7 +606,7 @@ void main() {
       await tester.runAsync(() async {
         final config = jsonDecode(File('.dart_tool/package_config.json').readAsStringSync());
         final sdk = Uri.parse(config['flutterRoot'] as String).toFilePath();
-        final font = await File('$sdk/bin/cache/artifacts/material_fonts/roboto-bold.ttf').readAsBytes();
+        final font = await File('$sdk/bin/cache/artifacts/material_fonts/Roboto-Bold.ttf').readAsBytes();
         await (FontLoader('Inter_700')..addFont(Future.value(ByteData.sublistView(font)))).load();
       });
 

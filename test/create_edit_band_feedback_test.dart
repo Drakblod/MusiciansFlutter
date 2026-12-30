@@ -24,6 +24,9 @@ import 'package:provider/provider.dart';
 
 class MockBandFirebaseService extends FirebaseService {
   @override
+  Future<bool> supportsMapTracks() async => true;
+
+  @override
   Stream<bool> subscribeToBandProfileAccess(String bandId) => Stream.value(true);
 
   List<BandMember> members = [];
@@ -769,19 +772,24 @@ void main() {
       await tap(find.text('Save Band'));
       expect(service.createdBand!.toJson()['MapViewPermission'], {'version':1});
       await edit('Admin');
+      expect(find.text('Upload Audio'), findsNothing);
       expect(tester.widget<BandMapDisclaimer>(toggle).accepted,isFalse);
       await tap(heading);
       await tap(find.text('Save Changes'));
       expect(service.updatedBand!.hasMapPermission,isTrue);
       await edit('Leader',version:1);
+      expect(find.text('Upload Audio'), findsOneWidget);
       expect(tester.widget<BandMapDisclaimer>(toggle).accepted,isTrue);
       await tap(find.text('Save Changes'));
       expect(service.updatedBand!.toJson(),isNot(contains('MapViewPermission')));
       await edit('Admin',version:1);
+      expect(find.text('Upload Audio'), findsOneWidget);
       await tap(heading);
+      expect(find.text('Upload Audio'), findsNothing);
       await tap(find.text('Save Changes'));
       expect(service.updatedBand!.toJson()['MapViewPermission'], {'version':0});
       await edit('Member',version:1);
+      expect(find.text('Upload Audio'), findsNothing);
       expect(heading, findsNothing);
       expect(tester.takeException(), isNull);
     });

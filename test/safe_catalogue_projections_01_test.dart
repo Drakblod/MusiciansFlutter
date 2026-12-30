@@ -24,6 +24,7 @@ import 'package:musicians_flutter/views/create_event_page.dart';
 import 'create_event_edit_members_test.dart' as event_fixtures;
 import 'registration_secondary_skills_01_test.dart' as fixtures;
 import 'membership_authority_hardening_01_test.dart' as authority;
+import 'support/bounded_ui_pump.dart' show addBandEventScheduleItem, openBandEventFinalDetails;
 
 class CatalogueService extends FirebaseService {
   @override
@@ -579,9 +580,9 @@ void main() {
       );
       await authority.pump(tester);
       await authority.pump(tester);
-      await tester.ensureVisible(find.text('Done'));
-      await tester.tap(find.text('Done'));
-      await authority.pump(tester);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Main Event Name'), 'Concert');
+      await addBandEventScheduleItem(tester, 'Hall');
+      await openBandEventFinalDetails(tester);
       await tester.ensureVisible(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await tester.tap(find.text('EDIT BAND MEMBERS (& SUBS)'));
       await authority.pump(tester);

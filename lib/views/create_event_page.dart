@@ -4,9 +4,11 @@ import '../utils/band_member_role_label.dart';
 import '../utils/band_event_schedule.dart';
 import '../utils/description_labels.dart';
 import '../utils/substitute_role.dart';
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
@@ -90,6 +92,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
   int _responseWindowMinutes = 48 * 60;
   bool _isCustomReminderHours = false;
   bool _isSaving = false;
+  bool _showFinalDetails = false;
+  bool get _buildingSchedule => _originalEvent == null && !_showFinalDetails;
   bool _isLoadingRole = true;
   String? _bandName;
   // Attached Rehearsals
@@ -98,9 +102,95 @@ class _CreateEventPageState extends State<CreateEventPage> {
   // Keep the new part's controllers while editing a previous part.
   _ScheduleDraft? _pendingPart;
   final _editorKey = GlobalKey();
+  final _scheduleKey = GlobalKey();
+  late final Record _initialFields;
+  bool _confirmingExit = false;
 
-  bool get _hasSchedule => _originalEvent != null ||
-      _rehearsals.isNotEmpty || _draft?.touched == true;
+  // Event 1 starts inline. Adding a date or editing an existing one opens
+  // a separate step, sometimes on top of a pending new date.
+  bool get _inPartEditor => _editingPart || (_originalEvent != null && _draft != null);
+
+  Record get _fields => (
+    _titleController.text, _descriptionController.text, _locationController.text,
+    _canonicalLocation, _notesController.text, _paymentAmount.text, _paymentDetails.text,
+    _customReminderController.text, _isCustomReminderHours, _responseWindowMinutes,
+    _requireResponse, _createEventRoom, _eventType, _startDate, _endDate, _startTime, _endTime,
+  );
+
+  bool get _hasChanges {
+    final original = _originalEvent;
+    return _fields != _initialFields ||
+        _draft?.hasChanges == true || _pendingPart?.hasChanges == true ||
+        !listEquals(_rehearsals, original?.rehearsals ?? const <EventRehearsal>[]) ||
+        !setEquals(_excludedMemberIds, original?.excludedMemberIds.toSet() ?? const <String>{}) ||
+        !mapEquals(_externalInvitees, original?.externalInvitees ?? const <String, ExternalInvitee>{});
+  }
+
+  Future<bool> _confirmExit() async {
+    if (_isSaving || _confirmingExit || ModalRoute.of(context)?.isCurrent != true) return false;
+    if (!_hasChanges) return true;
+    _confirmingExit = true;
+    try {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Discard changes?'),
+          content: Text(_originalEvent == null
+              ? 'Leaving will discard this event and all its parts.'
+              : 'Leaving will discard your changes to this event.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Keep editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              style: TextButton.styleFrom(foregroundColor: AppTheme.danger),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      return discard == true && mounted && ModalRoute.of(context)?.isCurrent == true;
+    } finally {
+      _confirmingExit = false;
+    }
+  }
+
+  Future<void> _handleBack() async {
+    if (_isSaving || _confirmingExit || ModalRoute.of(context)?.isCurrent != true) return;
+    if (_showFinalDetails) {
+      _returnToSchedule();
+      return;
+    }
+    if (_inPartEditor) {
+      // Only update the local schedule. Never publish or add an untouched date.
+      if (_draft!.hasChanges) {
+        _finishPart();
+      } else {
+        _closePart();
+      }
+      if (_draft == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final schedule = _scheduleKey.currentContext;
+          if (mounted && schedule != null) Scrollable.ensureVisible(schedule, alignment: 0.05);
+        });
+      }
+      return;
+    }
+    if (await _confirmExit() && mounted) Navigator.pop(context);
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.backspace) return KeyEventResult.ignored;
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) _handleBack();
+    return KeyEventResult.handled;
+  }
+
   bool get _editingPart => _draft != null && (_draft!.editIndex != null || _partCount > 1);
 
   int get _partCount => _rehearsals.length +
@@ -145,6 +235,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
     _customReminderController.text = '';
     _initFromExisting();
     if (_originalEvent == null) _draft = _newDraft();
+    _initialFields = _fields;
     _checkPermission();
     _loadBandMembers();
   }
@@ -618,18 +709,16 @@ class _CreateEventPageState extends State<CreateEventPage> {
                 style: GoogleFonts.outfit(color: AppTheme.primaryAccent, fontWeight: FontWeight.bold),
               ),
             ),
-          if (_partCount > 1 || draft.title.text.isNotEmpty || isEditing) ...[
-            TextFormField(
-              controller: draft.title,
-              onChanged: markTouched,
-              style: GoogleFonts.inter(color: Colors.white),
-              decoration: InputDecoration(
-                labelText: 'Name of Event $number (Optional)',
-                hintText: 'e.g. Warmup Rehearsal, Stockholm Gig, Show 1',
-              ),
+          TextFormField(
+            controller: draft.title,
+            onChanged: markTouched,
+            style: GoogleFonts.inter(color: Colors.white),
+            decoration: InputDecoration(
+              labelText: 'Name of Event $number (Optional)',
+              hintText: 'e.g. Warmup Rehearsal, Stockholm Gig, Show 1',
             ),
-            const SizedBox(height: 12),
-          ],
+          ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             isExpanded: true,
             value: availableTypes.contains(draft.type)
@@ -799,7 +888,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
             style: GoogleFonts.inter(color: Colors.white),
             decoration: const InputDecoration(
               labelText: 'Address (optional)',
-              hintText: 'Street number and city',
+              hintText: mapAddressHint,
+              hintMaxLines: mapAddressHintMaxLines,
+              floatingLabelBehavior: FloatingLabelBehavior.always,
               prefixIcon: Icon(Icons.location_on_outlined, color: AppTheme.textSecondary),
             ),
           ),
@@ -811,23 +902,11 @@ class _CreateEventPageState extends State<CreateEventPage> {
               spacing: 8,
               children: [
                 TextButton(onPressed: _closePart, child: const Text('Cancel')),
-                if (isEditing)
-                  OutlinedButton(onPressed: _finishPart, child: const Text('Save Changes'))
-                else if (number > 1)
-                  OutlinedButton.icon(
-                    onPressed: _finishPart,
-                    icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-                    label: const Text('Done'),
-                  ),
+                if (isEditing || _originalEvent != null)
+                  OutlinedButton(onPressed: _finishPart, child: const Text('Save Changes')),
               ],
             ),
           ],
-          const SizedBox(height: 12),
-          if (!isEditing && _originalEvent == null)
-            const Text(
-              'Invitations are sent when you tap Publish Event.',
-              style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
-            ),
         ],
       ),
     );
@@ -1339,7 +1418,8 @@ class _CreateEventPageState extends State<CreateEventPage> {
         minTileHeight: 48,
         childrenPadding: const EdgeInsets.only(bottom: 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
-        initiallyExpanded: _originalEvent?.payment != null,
+        initiallyExpanded: _originalEvent?.payment != null ||
+            _paymentAmount.text.isNotEmpty || _paymentDetails.text.isNotEmpty,
         maintainState: true,
         title: ValueListenableBuilder<TextEditingValue>(
           valueListenable: _paymentAmount,
@@ -1387,27 +1467,56 @@ class _CreateEventPageState extends State<CreateEventPage> {
     );
   }
 
-  void _saveEvent() async {
-    if (_isSaving) return;
-    if (!_formKey.currentState!.validate()) return;
+  bool _validateStep() {
+    final errors = _formKey.currentState!.validateGranularly();
+    if (errors.isEmpty) return true;
+    final first = errors.first;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (first.mounted) Scrollable.ensureVisible(first.context, alignment: 0.25);
+    });
+    return false;
+  }
+
+  // Commit only to the local schedule. An older part can be open on top
+  // of a pending new date, which must also be completed before continuing.
+  bool _finishSchedule() {
     while (_draft != null) {
       if (!_draft!.touched) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Enter event details or confirm the suggested date and times.'),
         ));
-        return;
+        return false;
       }
       _finishPart();
     }
-    final original = _originalEvent;
-    final firstScheduled = firstScheduledBandEvent(_rehearsals);
-    if (original == null && firstScheduled == null) {
+    if (_originalEvent == null && firstScheduledBandEvent(_rehearsals) == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Add at least one event to the schedule.'),
         backgroundColor: AppTheme.danger,
       ));
-      return;
+      return false;
     }
+    return true;
+  }
+
+  void _openFinalDetails() {
+    if (!_buildingSchedule || _isSaving || !_validateStep() || !_finishSchedule()) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _showFinalDetails = true);
+  }
+
+  void _returnToSchedule() {
+    if (!_showFinalDetails || _isSaving) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _showFinalDetails = false);
+  }
+
+  void _saveEvent() async {
+    if (_isSaving || _buildingSchedule || !_validateStep()) return;
+    final original = _originalEvent;
+    // Editing an already published event still uses the single-page editor.
+    if (original != null && !_finishSchedule()) return;
+    final firstScheduled = firstScheduledBandEvent(_rehearsals);
     // Validate the controllers even when the fields have scrolled off screen.
     final amountText = _paymentAmount.text.trim();
     final details = _paymentDetails.text.trim();
@@ -1670,6 +1779,51 @@ class _CreateEventPageState extends State<CreateEventPage> {
     }
   }
 
+  Widget _buildFinalDetailsButton() {
+    return FilledButton.icon(
+      onPressed: _openFinalDetails,
+      icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+      iconAlignment: IconAlignment.end,
+      label: const Text(
+        'Final details before publishing (RSVP, Payment, etc)',
+        textAlign: TextAlign.center,
+      ),
+      style: FilledButton.styleFrom(
+        backgroundColor: AppTheme.primaryAccent,
+        foregroundColor: Colors.white,
+        minimumSize: const Size.fromHeight(52),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        textStyle: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w600),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  Widget _buildScheduleSummary() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.cardBackground,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_titleController.text.trim(),
+              style: GoogleFonts.outfit(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          Text('$_partCount ${_partCount == 1 ? 'event' : 'events'} · $_formattedAutoDateRange',
+              style: GoogleFonts.inter(color: AppTheme.textSecondary, fontSize: 13)),
+          TextButton.icon(
+            onPressed: _returnToSchedule,
+            icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+            label: const Text('Edit schedule'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAddScheduleEventButton() {
     if (_partCount >= 6) {
       return Text(
@@ -1717,11 +1871,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
       return 'RSVP closes on $formatted.';
     }
     if (minutes == 0) return 'No automatic RSVP deadline.';
-    if ((_originalEvent == null || _originalEvent?.shortRsvpMinutes != null) &&
-        BandEvent.shortTimelines.containsKey(minutes)) {
-      return 'Reminders after ${minutes ~/ 2} and ${minutes * 3 ~/ 4} minutes. '
-          'RSVP closes $minutes minutes after publication.';
-    }
     final hours = minutes ~/ 60;
     final duration = minutes % 60 == 0
         ? (hours == 1 ? '1 hour' : '$hours hours')
@@ -1756,10 +1905,67 @@ class _CreateEventPageState extends State<CreateEventPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Keep the system's pop disposition up to date even for title-only edits,
+    // without rebuilding the form on every keystroke.
+    return Focus(
+      autofocus: true,
+      skipTraversal: true,
+      onKeyEvent: _handleKey,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          _titleController, _descriptionController, _locationController, _notesController,
+          _paymentAmount, _paymentDetails, _customReminderController,
+          _draft?.title, _draft?.venue, _draft?.location, _draft?.description,
+        ]),
+        builder: (context, child) => PopScope<Object?>(
+          canPop: !_isSaving && !_showFinalDetails && !_inPartEditor && !_hasChanges,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop) _handleBack();
+          },
+          child: child!,
+        ),
+        child: _buildForm(),
+      ),
+    );
+  }
+
+  // The decoration reserves space for the quote at the far edge. Move only
+  // its paint position, so the editable value, selection and cursor stay intact.
+  Widget _closingQuote(String title, TextStyle style) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final direction = Directionality.of(context);
+      final painter = TextPainter(
+        text: TextSpan(text: '“$title”', style: style),
+        textDirection: direction,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final theme = Theme.of(context);
+      final border = theme.inputDecorationTheme.border;
+      // Material 3 reserves the outline gap at each end of the input.
+      final gap = switch (border) {
+        _ when !theme.useMaterial3 => 0.0,
+        OutlineInputBorder() => border.gapPadding,
+        _ when theme.inputDecorationTheme.filled => 4.0,
+        _ => 0.0,
+      };
+      const cursorWidth = 2.0;
+      final unused = constraints.maxWidth - 2 * gap - painter.width - cursorWidth;
+      painter.dispose();
+      return Transform.translate(
+        offset: Offset(unused <= 0 ? 0 : direction == TextDirection.ltr ? -unused : unused, 0),
+        child: const ExcludeSemantics(child: Text('”')),
+      );
+    });
+  }
+
+  Widget _buildForm() {
     return GradientScaffold(
-      appBar: const CustomTopBar(
+      appBar: CustomTopBar(
         title: 'Create Event',
         showBack: true,
+        onBack: _handleBack,
+        confirmHome: _confirmExit,
       ),
       body: SafeArea(
         child: _isLoadingRole
@@ -1769,6 +1975,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                 : Form(
                 key: _formKey,
                 child: ListView(
+                  key: ValueKey(_showFinalDetails),
                   padding: const EdgeInsets.all(20),
                   children: [
                   // Keep the entire form mounted so off-screen validators run.
@@ -1776,7 +1983,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                     Text(
-                      'CREATE EVENT',
+                      _showFinalDetails ? 'FINAL DETAILS' : 'CREATE EVENT',
                       style: GoogleFonts.outfit(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
@@ -1796,29 +2003,32 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       ),
                     ],
                     const SizedBox(height: 20),
+                    if (_showFinalDetails)
+                      _buildScheduleSummary()
+                    else ...[
                     if (!_editingPart || _partCount == 1 || _titleController.text.trim().isEmpty) ...[
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: _titleController,
                         builder: (context, value, _) {
                           final showQuotes = value.text.trim().isNotEmpty;
-                          const quoteStyle = TextStyle(
+                          final titleStyle = GoogleFonts.inter(
+                            textStyle: Theme.of(context).textTheme.bodyLarge,
                             color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0,
                           );
                           return TextFormField(
                             controller: _titleController,
-                            style: GoogleFonts.inter(color: Colors.white),
+                            style: titleStyle,
                             decoration: InputDecoration(
                               labelText: 'Main Event Name',
                               hintText: 'Single or Multiple Event(s) Main Name',
                               hintMaxLines: 2,
-                              prefixText: showQuotes ? '“' : null,
-                              prefixStyle: quoteStyle,
-                              suffixText: showQuotes ? '”' : null,
-                              suffixStyle: quoteStyle,
-                              helperText: 'Use for a single gig, tour, project or season planning.',
-                              helperMaxLines: 2,
+                              prefix: showQuotes ? const ExcludeSemantics(child: Text('“')) : null,
+                              prefixStyle: titleStyle,
+                              suffix: showQuotes ? _closingQuote(value.text, titleStyle) : null,
+                              suffixStyle: titleStyle,
+                              helperText: 'Use for single or multiple events, tour, season planning, etc.',
+                              helperMaxLines: 3,
                             ),
                             validator: (value) {
                               if (value == null || value.trim().isEmpty) {
@@ -1853,6 +2063,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
                     if (_showsLegacyEventFields) ...[
                       LocationPickerField(
                         controller: _locationController,
+                        hint: mapAddressHint,
+                        hintMaxLines: mapAddressHintMaxLines,
+                        floatingLabelBehavior: FloatingLabelBehavior.always,
                         showMapConfirmation: false,
                         initialLocation: _canonicalLocation,
                         onLocationChanged: (loc) {
@@ -1866,6 +2079,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
                     ],
                     // Event schedule
                     Container(
+                      key: _scheduleKey,
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: AppTheme.cardBackground,
@@ -2033,8 +2247,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         ],
                       ),
                     ),
+                    ],
                     const SizedBox(height: 16),
-                      if (_hasSchedule && !_editingPart) ...[
+                    if (_showFinalDetails || (_originalEvent != null && !_editingPart)) ...[
                         Text('EVENT SETTINGS', style: GoogleFonts.outfit(
                           fontWeight: FontWeight.bold, letterSpacing: 1.1,
                           color: AppTheme.primaryAccent,
@@ -2222,12 +2437,15 @@ class _CreateEventPageState extends State<CreateEventPage> {
                         ],
                       ),
                     ),
-                      ] else if (!_hasSchedule)
-                        const Text('Choose a date or time, or enter event details to see payment, members and RSVP settings.'),
                     const SizedBox(height: 16),
-                    _buildAddScheduleEventButton(),
-                    const SizedBox(height: 16),
-                    // 10. Save Button
+                    ],
+                    if (!_showFinalDetails) ...[
+                      _buildAddScheduleEventButton(),
+                      const SizedBox(height: 16),
+                    ],
+                    if (_buildingSchedule)
+                      _buildFinalDetailsButton()
+                    else
                     AnimatedTapDetector(
                       onTap: _saveEvent,
                       child: Container(
@@ -2272,6 +2490,10 @@ class _ScheduleDraft {
   TimeOfDay end;
   String type;
   bool touched;
+  late final Record _initialValues;
+  Record get _values => (title.text, venue.text, location.text, description.text, date, start, end, type);
+  bool get hasChanges => _values != _initialValues;
+
   _ScheduleDraft({
     required this.date,
     required this.start,
@@ -2284,6 +2506,7 @@ class _ScheduleDraft {
     venue.text = source?.venue ?? '';
     location.text = source?.location ?? '';
     description.text = source?.description ?? '';
+    _initialValues = _values;
   }
 
   void dispose() {

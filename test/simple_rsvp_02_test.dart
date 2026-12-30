@@ -317,9 +317,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
 
-      // The named schedule item is the heading in Event Details.
-      expect(find.text('EVENT 1'), findsNothing);
-      expect(find.text('EVENT 1 · Load-in & Line Check'), findsOneWidget);
+      // The manager sees just one card with the saved name, type, time and venue.
+      expect(find.textContaining('EVENT 1'), findsNothing);
+      expect(find.text('Load-in & Line Check'), findsOneWidget);
+      expect(find.text('Prep'), findsOneWidget);
+      expect(find.textContaining('14:00'), findsOneWidget);
+      expect(find.text('Backstage'), findsOneWidget);
+      expect(find.text('Event Description / Details'), findsOneWidget);
+      expect(find.text('Use the rear door.'), findsNothing);
 
       final results = find.byType(EventResultsPage);
       final description = find.descendant(of: results, matching: find.text('Use the rear door.'));
@@ -340,6 +345,9 @@ void main() {
       await tester.tap(find.text('My RSVP'));
       await tester.pump();
 
+      expect(find.text('Back to RSVP Results'), findsOneWidget);
+      expect(find.text('Load-in & Line Check'), findsOneWidget);
+      expect(find.text('YES (0)'), findsNothing);
       // Check RSVP buttons inside the active accordion item
       expect(find.text('YES'), findsWidgets);
       expect(find.text('NO'), findsWidgets);
@@ -439,7 +447,7 @@ void main() {
       // The approved schedule UI exposes each saved response instead of a global banner.
       expect(find.text('YES'), findsOneWidget);
       expect(find.text('Unanswered'), findsNothing);
-      expect(find.text('EVENT 1 · Warmup'), findsOneWidget);
+      expect(find.text('Warmup'), findsOneWidget);
     });
 
     testWidgets('5. EventResultsPage displays multi-schedule items with filter pills and primary skills', (tester) async {
@@ -520,9 +528,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Check attached schedule item header is EVENT 1
-      expect(find.textContaining('EVENT 1'), findsOneWidget);
-      expect(find.textContaining('Dress Rehearsal'), findsOneWidget);
+      expect(find.textContaining('EVENT 1'), findsNothing);
+      expect(find.text('Dress Rehearsal'), findsOneWidget);
+      expect(find.text('Rehearsal'), findsOneWidget);
+      expect(find.text('Event Description / Details'), findsNothing);
 
       // Event 1 has YES (1), UNCERTAIN (1)
       expect(find.text('YES (1)'), findsOneWidget);

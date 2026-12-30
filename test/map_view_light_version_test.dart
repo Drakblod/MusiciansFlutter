@@ -12,6 +12,9 @@ import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
+import 'package:musicians_flutter/models/canonical_location.dart';
+import 'package:musicians_flutter/utils/sub_request_map_target.dart';
+import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 import 'support/existing_map_pin.dart';
 
 class MockFirebaseServiceForMapTest extends FirebaseService {
@@ -108,6 +111,52 @@ void main() {
       refresh.complete();
       await tester.pump();
       await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('Draft preview stays separate from a real pin at the same point and survives filters', (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = MockAppStateForMapTest();
+      final location = CanonicalLocation.city(
+        cityName: 'Ljusdal', latitude: 61.8286, longitude: 16.0958,
+      );
+      final draft = SubRequestMapTarget.forPreview(location)!;
+      state._service.requests = [
+        SubRequest(
+          id: 'public-staff', requestType: 'Substitute', showOnMapView: true,
+          latitude: draft.latitude, longitude: draft.longitude,
+          date: DateTime.now().add(const Duration(days: 3)).toIso8601String(),
+        ),
+      ];
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: MaterialApp(home: GigMapPage(requestTarget: draft)),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
+      expect(map().markers, hasLength(2));
+      map().onCameraMove!(map().initialCameraPosition);
+      map().onCameraIdle!();
+      await tester.pump();
+      expect(find.byType(MapPinDetailsCard), findsNothing);
+      await tester.tap(find.text('Music'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(map().markers.single.markerId.value, draft.id);
+      await tester.tap(find.text('All'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(map().markers, hasLength(2));
+      map().markers.singleWhere((m) => m.markerId.value != draft.id).onTap!();
+      await tester.pump();
+      expect(find.byType(MapPinDetailsCard), findsOneWidget);
+      await tester.tap(find.byTooltip('Recenter preview'));
+      await tester.pump();
+      expect(find.byType(MapPinDetailsCard), findsNothing);
+      expect(find.text('Pin preview'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
     });
 
     testWidgets('Public Map View shows only real pins, including after refresh',

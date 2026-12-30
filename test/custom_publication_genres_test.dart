@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:musicians_flutter/utils/description_labels.dart';
 import 'package:musicians_flutter/models/collab_session.dart';
 import 'package:musicians_flutter/models/public_calendar_event.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
@@ -160,7 +161,7 @@ void main() {
       'Concert Hall',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'e.g. Ankdammsgatan 32, Solna'),
+      find.widgetWithText(TextFormField, mapAddressHint),
       'Stockholm',
     );
     await tester.enterText(

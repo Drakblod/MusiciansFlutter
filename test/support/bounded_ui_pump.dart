@@ -44,14 +44,23 @@ Future<void> addBandEventScheduleItem(WidgetTester tester, String venueName) asy
   await tester.ensureVisible(venue);
   await tester.enterText(venue, venueName);
   await tester.pump();
-  final confirm = find.widgetWithText(OutlinedButton, 'Done');
-  if (confirm.evaluate().isEmpty) {
-    await pumpUiTransitions(tester);
-    return;
-  }
-  await tester.ensureVisible(confirm);
-  await tester.tap(confirm);
   await pumpUiTransitions(tester);
+}
+
+const finalDetailsLabel = 'Final details before publishing (RSVP, Payment, etc)';
+
+Future<void> openBandEventFinalDetails(WidgetTester tester) async {
+  expect(find.text('Publish Event'), findsNothing);
+  expect(find.text('EVENT SETTINGS'), findsNothing);
+  expect(find.text('Done'), findsNothing);
+  final next = find.text(finalDetailsLabel);
+  await Scrollable.ensureVisible(tester.element(next), alignment: 0.5);
+  await tester.pump();
+  await tester.tap(next);
+  await pumpUiTransitions(tester);
+  expect(find.text('EVENT SETTINGS'), findsOneWidget);
+  expect(find.text('Publish Event'), findsOneWidget);
+  expect(find.text(finalDetailsLabel), findsNothing);
 }
 
 Future<void> selectBlues(WidgetTester tester, Finder field) async {

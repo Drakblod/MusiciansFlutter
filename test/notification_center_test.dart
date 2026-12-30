@@ -177,6 +177,10 @@ void main() {
       expect(AppNotification.resolveCategory('band_section_chat'), 'messages');
       expect(AppNotification.resolveCategory('session_message'), 'messages');
 
+      for (final type in ['event_published', 'event_reminder_sent']) {
+        expect(AppNotification.resolveCategory(type), 'events');
+        expect(AppNotification.resolveFeatureId(type), 'band_room');
+      }
       expect(AppNotification.resolveCategory('event_invite'), 'events');
       expect(AppNotification.resolveCategory('event_reminder'), 'events');
       expect(AppNotification.resolveCategory('event_threshold'), 'events');
@@ -519,6 +523,10 @@ void main() {
             'RSVP closes in 11h 43m.'),
         ('event_reminder', 'EVENT REQUEST REMINDER',
             'Please respond before the final reminder. Final reminder in 23h 55m. RSVP closes in 35h 55m.'),
+        ('event_published', 'Event Published',
+            'Test band • Concert\nYour event has been published.'),
+        ('event_reminder_sent', 'Final RSVP Reminder Sent',
+            'Test band • Concert\nReminder sent to members without an RSVP.'),
         ('event_finalized', 'Event Finalized',
             'Test band • Concert\nYour Band Event has been Finalized (see more details in "Events").'),
         ('sub_request', 'Substitute · Electric Guitar', 'Test band'),

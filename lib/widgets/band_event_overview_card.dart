@@ -15,6 +15,7 @@ class BandEventOverviewCard extends StatelessWidget {
     required this.event,
     this.bandName,
     this.trailing,
+    this.showSinglePartDetails = true,
     this.legacyRoleOrInstrument,
     this.legacyAddressLink,
     this.legacyDescription,
@@ -23,6 +24,8 @@ class BandEventOverviewCard extends StatelessWidget {
   final BandEvent event;
   final String? bandName;
   final Widget? trailing;
+  // Manager results show a single performance's time and venue in its own card.
+  final bool showSinglePartDetails;
   final String? legacyRoleOrInstrument;
   final Widget? legacyAddressLink;
   final Widget? legacyDescription;
@@ -34,8 +37,11 @@ class BandEventOverviewCard extends StatelessWidget {
     final type = hasSchedule
         ? null
         : bandEventSpecificTypeLabel(event.eventType);
-    final date = formatBandEventRsvpDate(event);
-    final venueAddress = !event.isLocked && event.rehearsals.length <= 1
+    final singlePartInResults = !showSinglePartDetails && event.rehearsals.length == 1;
+    final date = singlePartInResults && event.rehearsals.single.date.trim().isNotEmpty
+        ? ''
+        : formatBandEventRsvpDate(event);
+    final venueAddress = !singlePartInResults && !event.isLocked && event.rehearsals.length <= 1
         ? bandEventOverviewVenueAddress(event)
         : null;
 

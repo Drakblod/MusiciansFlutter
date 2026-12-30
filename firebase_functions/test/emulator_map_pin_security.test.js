@@ -513,6 +513,91 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
     ['final', 'database.rules.json'],
     ['transitional', 'database.transitional.rules.json'],
   ]) {
+    it(`${variant}: Lidingö recruitment reaches creator, matching musician and only selected favorites`, async function () {
+      this.timeout(180000);
+      const env = await initializeTestEnvironment({
+        projectId: PROJECT_ID,
+        database: {host: DB_HOST, port: DB_PORT,
+          rules: fs.readFileSync(path.join(__dirname, '../..', rulesFile), 'utf8')},
+      });
+      const bandId = 'lidingo_band_' + variant;
+      const manager = env.authenticatedContext(userAlice).database();
+      const musician = env.authenticatedContext(userBob).database();
+      const outsider = env.authenticatedContext(userCarol).database();
+      const publish = httpsCallable(clientFunctionsAlice, 'publishSubRequestGroup');
+      const read = async (client, path) => (await assertSucceeds(client.ref(path).get())).val();
+      try {
+        await adminDb.ref('Bands/' + bandId).set({
+          Name: 'Lidingö Live', Address: 'Agavägen 29', MapViewPermission: {version: 1},
+          Members_band: {[userAlice]: {Role: 'Leader', Status: 'active'}},
+          PublicLocation: {version: 1, precision: 'city', confirmed: true, city: 'Lidingö', country: 'Sweden'},
+        });
+        await adminDb.ref('users/' + userAlice + '/Favorites/' + userBob).set(true);
+        await adminDb.ref('users/' + userBob + '/info/Instruments').set(['Electric Guitar']);
+        await adminDb.ref('users/' + userCarol + '/info/Instruments').set(['Drums']);
+        const rows = {};
+        for (const [name, onMap, privateOnly] of [
+          ['open', true, false], ['list', false, false], ['favorite', true, true],
+        ]) {
+          const id = 'member_lidingo_' + name + '_' + variant;
+          const slot = {
+            subRequestId: id, slotId: id, Role: 'New Member', RequestType: 'New Member',
+            VoicePart: 'Electric Guitar', voicePart: 'Electric Guitar',
+            Location: 'Lidingö', City: 'Lidingö', Latitude: 59.4, Longitude: 18.1,
+            LocationPrecision: 'city', LocationStatus: 'resolved', showOnMapView: onMap,
+            Description: 'Lidingö ' + name, BandName: 'Lidingö Live', bandId,
+            SearchSource: privateOnly ? 'favorites' : 'search_all',
+            ...(onMap ? {useBandMapAddress: true} : {}),
+            ...(privateOnly ? {targetUserIds: [userBob], TargetUserIds: [userBob]} : {}),
+          };
+          await publish({requestGroupId: 'group_' + id, bandId, bandName: slot.BandName, slots: [slot]});
+          const own = await read(manager, 'creatorSubRequestFeed/' + userAlice + '/' + id);
+          const visible = await read(musician, 'publicSubRequests/' + id);
+          const recipient = await read(musician, 'userSubRequestFeed/' + userBob + '/' + id);
+          assert.equal(!!visible, !privateOnly);
+          assert.equal(await read(outsider, 'userSubRequestFeed/' + userCarol + '/' + id), null);
+          for (const item of [own, recipient, ...(visible ? [visible] : [])]) {
+            assert.equal(item.requestType, 'New Band Member');
+            assert.equal(item.creatorUserId, userAlice);
+            assert.equal(item.status, 'published');
+            assert.equal(item.city, 'Lidingö');
+            assert.equal(item.location, 'Lidingö');
+            assert.equal(item.voicePart, 'Electric Guitar');
+            assert.equal(item.showOnMapView, onMap);
+            assert.equal(item.useBandMapAddress === true, onMap);
+            assert(!JSON.stringify(item).includes('Agavägen'));
+          }
+          if (privateOnly) {
+            await assertFails(outsider.ref('userSubRequestFeed/' + userBob + '/' + id).get());
+            await assertFails(outsider.ref('SubRequests/' + id).get());
+            const lookup = httpsCallable(clientFunctionsCarol, 'resolveMapAddress');
+            assert.equal((await lookup({source: 'request', id, address: 'Lidingö', city: 'Lidingö'})).data, null);
+          }
+          rows[name] = {own, visible, recipient};
+        }
+        // Replay the same records in the Flutter discovery tests.
+        fs.mkdirSync(path.join(__dirname, '../../build'), {recursive: true});
+        fs.writeFileSync(path.join(__dirname, '../../build/lidingo-' + variant + '.json'), JSON.stringify(rows));
+
+        const subRequestId = rows.favorite.recipient.subRequestId;
+        const apply = client => httpsCallable(client, 'respondToSubRequest')({subRequestId});
+        const denied = err => err.code === 'functions/permission-denied';
+        await assert.rejects(apply(clientFunctionsCarol), denied);
+        await assert.rejects(apply(clientFunctionsAlice), denied);
+        assert.equal((await apply(clientFunctionsBob)).data.alreadyApplied, false);
+        assert.equal((await apply(clientFunctionsBob)).data.alreadyApplied, true);
+        assert.equal(await read(musician, 'users/' + userBob + '/AppliedSubRequests/' + subRequestId), true);
+        assert.deepEqual(await read(manager, 'SubRequests/' + subRequestId + '/Responses'), {[userBob]: true});
+
+        await httpsCallable(clientFunctionsAlice, 'deleteSubRequest')({subRequestId, bandId});
+        assert.equal(await read(manager, 'creatorSubRequestFeed/' + userAlice + '/' + subRequestId), null);
+        assert.equal(await read(musician, 'userSubRequestFeed/' + userBob + '/' + subRequestId), null);
+        await assert.rejects(apply(clientFunctionsBob), err => err.code === 'functions/not-found');
+      } finally {
+        await env.cleanup();
+      }
+    });
+
     it(`${variant}: auto-places saved address and approximate city pins in the authorized Map View feeds`, async () => {
       const env = await initializeTestEnvironment({
         projectId: PROJECT_ID,
@@ -635,9 +720,10 @@ describe('MAP-VIEW-FEED-03B: Real Firebase Emulator Security & Projection Test S
         assert.strictEqual(listOnly.showOnMapView, false);
         assert.strictEqual(listOnly.latitude, undefined);
 
-        await call('lidingo_pins', [slot('lidingo_sub', lidingo),
+        const pasted = 'Askrikevägen 2 A, SE-181 28 Lidingö Sverige';
+        await call('lidingo_pins', [slot('lidingo_sub', lidingo), slot('pasted', pasted),
           slot('lidingo_other', lidingoWithPostcode, { RequestType: 'Other' })], { bandId });
-        for (const [id, label] of [['lidingo_sub', lidingo], ['lidingo_other', lidingoWithPostcode]]) {
+        for (const [id, label] of [['lidingo_sub', lidingo], ['lidingo_other', lidingoWithPostcode], ['pasted', pasted]]) {
           const row = await publicRow(id);
           assert.strictEqual(row.location, label);
           assert.strictEqual(row.city, 'Lidingö');

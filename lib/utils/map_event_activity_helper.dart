@@ -119,16 +119,21 @@ bool isMapItemActive({
     );
   }
 
-  if (isStaffing) {
-    final expires = parseDateTime(fields['expiresAt'] ?? fields['ExpiresAt']);
-    // Undated recruitment posts have no cutoff. Dated requests without an
-    // ending time follow Manage Requests and expire at the end of the calendar day.
-    return (
-      start: start,
-      cutoff: expires ?? end ?? subRequestExpirationBoundary(gig) ?? start,
-    );
-  }
-  return (start: start, cutoff: end ?? start);
+  // A dated request lasts through its calendar day if the end time is
+  // missing. For events, retain the start-only cutoff. Legacy date-only
+  // pins must also leave the map, even without an explicit clock time.
+  final dated = isStaffing || kind == MapItemKind.musicPromotion ||
+      kind == MapItemKind.event || kind == MapItemKind.eventSchedulePart;
+  final dayEnd = dated && end == null && (isStaffing || start == null)
+      ? subRequestExpirationBoundary(gig)
+      : null;
+  final scheduled = end ?? dayEnd ?? start;
+  final expires = parseDateTime(fields['expiresAt'] ?? fields['ExpiresAt']);
+  // A separate expiry can shorten visibility but never prolong a finished gig.
+  final cutoff = expires != null && (scheduled == null || expires.isBefore(scheduled))
+      ? expires
+      : scheduled;
+  return (start: start, cutoff: cutoff);
 }
 
 /// An item is visible up to, but excluding, its cutoff if one is known.
@@ -202,6 +207,7 @@ DateTime? findNearestEventBoundary(List<SubRequest> events, {DateTime? now}) {
 
   for (final gig in events) {
     final times = _mapVisibilityTimes(gig);
+    if (times.cutoff != null && !times.cutoff!.isAfter(current)) continue;
     for (final boundary in [times.start, times.cutoff]) {
       if (boundary != null &&
           boundary.isAfter(current) &&

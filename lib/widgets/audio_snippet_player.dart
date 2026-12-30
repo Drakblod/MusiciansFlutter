@@ -74,9 +74,11 @@ class _AudioSnippetPlayerState extends State<AudioSnippetPlayer> {
 
       // Set release mode to keep resource
       await player.setReleaseMode(ReleaseMode.stop);
+      if (!mounted || _audioPlayer != player) return;
       // Set volume with headroom to avoid DAC clipping / distortion on hot audio
       await player.setVolume(_comfortableSnippetVolume);
 
+      if (!mounted || _audioPlayer != player) return;
       // Listen to changes
       _durationSubscription = player.onDurationChanged.listen((d) {
         if (mounted) {
@@ -114,7 +116,7 @@ class _AudioSnippetPlayerState extends State<AudioSnippetPlayer> {
 
       if (widget.autoPlay) {
         try {
-          await player.setVolume(_comfortableSnippetVolume);
+          if (!mounted || _audioPlayer != player || !widget.autoPlay) return;
           await player.play(_getSource(widget.audioUrl));
           if (mounted) {
             setState(() {
@@ -292,6 +294,7 @@ class _AudioSnippetPlayerState extends State<AudioSnippetPlayer> {
                 child: IconButton(
                   padding: EdgeInsets.zero,
                   iconSize: 24,
+                  tooltip: isPlaying ? 'Pause audio' : 'Play audio',
                   icon: Icon(
                     isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
                     color: AppTheme.primaryAccent,

@@ -4,7 +4,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const gate = require('./city_verification');
 const { requireManager } = require('./membership_authority');
 const { isOpenStaffingRequest, validateMemberPin } = require('./sub_request_map_visibility');
-const { addressCityKey } = require('./swedish_cities');
+const { addressCityKey, addressLookupText } = require('./swedish_cities');
 const { knownCentroid } = require('./sub_request_publication_location');
 const bucket = 'mapAddressRateState';
 const norm = v => String(v ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -20,15 +20,21 @@ const locality = v => {
 function addressOf(row) {
   const raw = row.location;
   if (typeof raw !== 'string' || raw.length > 200 || /[\r\n@:/]/.test(raw)) return null;
-  const parts = raw.split(',').map(norm);
+  const parts = addressLookupText(norm(raw)).split(',');
   // Postal code may be a separate field in a pasted Swedish address.
   if (/^\d{3}\s?\d{2}$/.test(parts[1]) && parts[2]) {
     parts.splice(1, 2, parts[1] + ' ' + parts[2]);
   }
-  const [line, town, country, ...rest] = parts;
+  const [line, ...tail] = parts;
   const match = /^([\p{L}\p{M} .'-]+)\s+(\d{1,5}\s?\p{L}?)(?:\s+(.+))?$/u.exec(line);
-  if (!match || rest.length || (town && match[3])) return null;
-  const city = locality(town || match[3] || row.city);
+  if (!match) return null;
+  if (match[3]) {
+    if (tail.length && !/^(sverige|sweden|se)$/.test(tail[0])) return null;
+    tail.unshift(match[3]);
+  }
+  const [town, country, ...rest] = tail;
+  if (rest.length) return null;
+  const city = locality(town || row.city);
   if (!city || !/^[\p{L}\p{M} .'-]+$/u.test(city) ||
       (row.city && locality(row.city) !== city)) return null;
   const street = norm(match[1]), number = match[2].replace(' ', '');
@@ -73,7 +79,7 @@ async function resolveMapAddress(request, db, key, isNewMember, lookup = fetch) 
   const uid = request.auth.uid;
   const {id, source, address, city} = request.data || {};
   // A new draft has no feed row. Allow a manager to preview only an
-  // explicit, numbered street in a supported town on Set Map Pin.
+  // explicit, numbered street in a supported town on Set Map View Pin.
   if (source === 'request_draft') {
     const {bandId} = request.data;
     if (Object.keys(request.data).some(k => !['source','bandId','address'].includes(k))) {

@@ -141,7 +141,7 @@ class SubRequest {
     final explicitStatus = json['Status']?.toString() ?? json['status']?.toString();
     final derivedStatus = explicitStatus ?? (isSelected ? 'assigned' : 'published');
 
-    final explicitSource = json['SearchSource']?.toString();
+    final explicitSource = (json['SearchSource'] ?? json['searchSource'])?.toString();
     final derivedSource = explicitSource ??
         (parsedTargetUserIds != null && parsedTargetUserIds.isNotEmpty
             ? 'favorites'
@@ -201,6 +201,7 @@ class SubRequest {
       'AssignedAt',
       'CreatedAt',
       'SearchSource',
+      'searchSource',
       'RequestGroupId',
       'requestGroupId',
       'EventSequence',
@@ -675,8 +676,13 @@ class SubRequest {
       locationPrecision == LocationPrecision.city &&
       extraFields['mapAddressResolved'] == true;
 
-  /// Whether this request is active and live (published).
-  bool get isLive => status == 'published';
+  /// Recruitment may be undated and can use older open/active status values.
+  /// A filled position is no longer discoverable even on a stale published row.
+  bool get isLive {
+    if (!isNewMember) return status == 'published';
+    return const {'published', 'open', 'active'}.contains(status.trim().toLowerCase()) &&
+        !isSelected && (assignedUserId?.trim().isEmpty ?? true);
+  }
 
   bool get hasValidCoordinates =>
       latitude != null &&

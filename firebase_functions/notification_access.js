@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { validMember } = require('./band_membership_index');
 const { authorizeRequest, normalize } = require('./membership_authority');
 const { canFinalizeReadyEvent, substituteReadiness } = require('./event_readiness');
-const { finalizationTarget, owesRsvp } = require('./event_rsvp_reminders');
+const { canReadReceipt, finalizationTarget, owesRsvp } = require('./event_rsvp_reminders');
 const { effectiveRsvpDeadlineMs, timelineFor } = require('./rsvp_deadline');
 const {
   safeKey, feedPath, routesPath, signalPath, isAccountRevoked, withNotificationWriter,
@@ -167,6 +167,18 @@ async function resolveRoute(db, uid, route, options, { preview = false, slotId }
     return { kind: 'event', title: 'Event Ready to Finalize',
       body: 'All RSVPs received. ' + summary(ready.event, ready.bandName, options.format, true),
       bandId, eventId, memberAccess: true };
+  }
+  if (type === 'event_published' || type === 'event_reminder_sent') {
+    const { event, bandName, member } = await authorizedEvent(db, uid, bandId, eventId);
+    if (!canReadReceipt(type, uid, event, member, route.eventCreatedAt)) throw unavailable();
+    const published = type === 'event_published';
+    const plan = timelineFor(event);
+    const title = published ? 'Event Published' :
+      plan && route.reminderStage === plan.finalStage ? 'Final RSVP Reminder Sent' :
+      plan && route.reminderStage === plan.firstStage ? 'First RSVP Reminder Sent' : 'RSVP Reminder Sent';
+    const eventNotice = published ? 'Your event has been published.' : 'Reminder sent to members without an RSVP.';
+    return { kind: 'event', title, body: eventMessage(bandName, event, eventNotice),
+      eventNotice, bandId, eventId, memberAccess: true };
   }
   if (type === 'event_finalized') {
     if (!safeKey(bandId) || !safeKey(eventId)) throw unavailable();

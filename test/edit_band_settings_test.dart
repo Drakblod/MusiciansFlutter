@@ -1,3 +1,4 @@
+import 'package:musicians_flutter/utils/description_labels.dart';
 import 'package:musicians_flutter/config/feature_toggles.dart';
 import 'support/bounded_ui_pump.dart';
 import 'band_musical_role_test.dart' show chooseMusicalRole, inMusicalRolePicker;
@@ -494,7 +495,7 @@ void main() {
 
       final labelFinder = find.text('Official Band Address');
       final helperFinder = find.textContaining(expectedHelperText);
-      final inputFinder = find.widgetWithText(TextFormField, 'Street No. required for Map View Pin Location');
+      final inputFinder = find.widgetWithText(TextFormField, mapAddressHint);
 
       expect(labelFinder, findsOneWidget);
       expect(find.textContaining('Use a public address'), findsOneWidget);
@@ -536,7 +537,7 @@ void main() {
 
       final labelFinder = find.text('Official Band Address');
       final helperFinder = find.textContaining(expectedHelperText);
-      final inputFinder = find.widgetWithText(TextFormField, 'Street No. required for Map View Pin Location');
+      final inputFinder = find.widgetWithText(TextFormField, mapAddressHint);
 
       expect(labelFinder, findsOneWidget);
       expect(find.textContaining('Use a public address'), findsOneWidget);

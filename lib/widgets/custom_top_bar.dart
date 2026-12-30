@@ -21,6 +21,7 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
   final bool showBack;
   final bool transparent;
   final VoidCallback? onBack;
+  final Future<bool> Function()? confirmHome;
 
   const CustomTopBar({
     super.key,
@@ -28,6 +29,7 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.showBack = false,
     this.transparent = false,
     this.onBack,
+    this.confirmHome,
   });
 
   @override
@@ -118,11 +120,14 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
     if (showBack || canPop) {
       return AnimatedTapDetector(
         onTap: onBack ?? () => Navigator.pop(context),
-        child: const Center(
-          child: Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: Colors.white,
-            size: 20,
+        child: Tooltip(
+          message: MaterialLocalizations.of(context).backButtonTooltip,
+          child: const Center(
+            child: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
           ),
         ),
       );
@@ -162,7 +167,9 @@ class CustomTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   Widget _buildHomeLogo(BuildContext context, AppState appState) {
     return AnimatedTapDetector(
-      onTap: () {
+      onTap: () async {
+        if (confirmHome != null && !await confirmHome!()) return;
+        if (!context.mounted) return;
         Navigator.of(context).popUntil((route) => route.isFirst);
         appState.setTab(0); // Switch root screen to Home tab
       },

@@ -60,6 +60,8 @@ class SubRequestMapTarget {
   }
 
   static SubRequest? forDiscovery(SubRequest request) {
+    // Both the initial snapshot and realtime updates must exclude filled roles.
+    if (request.isNewMember && !request.isLive) return null;
     // Older requests keep their existing map behavior.
     if (request.showOnMapView == null) {
       return request.hasValidCoordinates ? request : null;

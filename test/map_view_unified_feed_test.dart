@@ -1423,6 +1423,8 @@ void main() {
       final pin1 = SubRequest(
         id: 'pin_promo_1',
         bandName: 'Album Promo 1',
+        date: DateTime.now().add(const Duration(days: 2)).toIso8601String(),
+        endTime: '20:00',
         latitude: 59.33,
         longitude: 18.06,
         role: 'map_pin',
@@ -1430,6 +1432,15 @@ void main() {
       );
       mockService.mapPinController.add([pin1]);
       await tester.pump();
+      final state = tester.state<GigMapPageState>(find.byType(GigMapPage));
+      expect(state.visibilityBoundaryTimerForTesting?.isActive, isTrue);
+      unawaited(state.editMapPin(pin1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      Navigator.of(tester.element(find.byType(GigMapPage))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(state.visibilityBoundaryTimerForTesting?.isActive, isTrue);
 
       // 2. Newly created map_pin appears without app restart
       final pin2 = SubRequest(
@@ -1454,6 +1465,8 @@ void main() {
       );
       mockService.mapPinController.add([pin1Updated, pin2]);
       await tester.pump();
+      // Neither remaining pin has an end date.
+      expect(state.visibilityBoundaryTimerForTesting, isNull);
 
       // 4. Deleted map_pin disappears
       mockService.mapPinController.add([pin2]);

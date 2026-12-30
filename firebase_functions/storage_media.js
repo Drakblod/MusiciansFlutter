@@ -267,10 +267,17 @@ async function reviewMedia(db, row, approve) {
   await db.ref().update(updates);
 }
 
-async function readable(db, uid, id, moderator = false, target = null) {
+async function readable(db, uid, id, moderator = false, target = null, ownerStatus = false) {
   if (!objectId(id)) denied();
   const record = (await db.ref(`storageMediaObjects/${id}`).get()).val();
   if (moderator && record?.state === 'pending') return record;
+  // A metadata-only owner request may see a decision for this exact
+  // publication, never a path, title, size or content of an unapproved file.
+  if (ownerStatus && uid && record?.kind === 'mapTrack' && uid === record.ownerId &&
+      ['pending', 'hidden'].includes(record.state)) {
+    await authorizeTrack(db, uid, id, record, target);
+    return {reviewStatus: record.state === 'pending' ? 'pending' : 'rejected'};
+  }
   if (!record || record.state !== 'ready') denied();
   if (record.kind === 'mapTrack') {
     await authorizeTrack(db, uid, id, record, target);
@@ -303,9 +310,17 @@ function handler(admin) {
       if (request.method === 'GET' || request.method === 'HEAD') {
         const isReview = request.query.review === 'true';
         if (isReview && identity?.ugcModerator !== true) denied();
-        const record = await readable(db, uid, id, isReview, request.query);
+        const ownerStatus = action === 'metadata' && request.method === 'GET' &&
+          !isReview && request.query.includeReviewStatus === 'true';
+        const record = await readable(db, uid, id, isReview, request.query, ownerStatus);
         if (action === 'metadata') {
+          if (ownerStatus && record.reviewStatus) {
+            response.json({reviewStatus: record.reviewStatus});
+            return;
+          }
           response.json({byteLength:record.byteLength, contentType:record.contentType,
+            ...(ownerStatus && record.kind === 'mapTrack' && uid === record.ownerId
+              ? {reviewStatus: 'approved'} : {}),
             ...(record.kind === 'mapTrack' ? {trackTitle:record.trackTitle, trackInfo:record.trackInfo} : {})});
           return;
         }

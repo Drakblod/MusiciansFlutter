@@ -124,7 +124,8 @@ class MyApp extends StatelessWidget {
         (name?.startsWith('/live-broadcast/') ?? false);
     if (!isMap && !isLive) return null;
     final target = settings.arguments;
-    if (isMap && target is SubRequestMapTarget) {
+    if (isMap && target is SubRequestMapTarget &&
+        (target.request != null || FeatureToggles.enableMapView)) {
       return MaterialPageRoute<void>(
         settings: settings,
         builder: (_) => GigMapPage(requestTarget: target),

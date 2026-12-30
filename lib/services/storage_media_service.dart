@@ -4,6 +4,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 
+/// A denied track must stay invisible to viewers outside its audience.
+class MapTrackAccessDenied implements Exception {
+  const MapTrackAccessDenied();
+}
+
 /// Private media requests carry a fresh Auth token. The server checks current
 /// canonical membership on each operation and never returns a download token.
 class StorageMediaService {
@@ -41,6 +46,9 @@ class StorageMediaService {
       final result = await http.Response.fromStream(await client.send(request));
       if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
         throw StateError('Your session changed.');
+      }
+      if (result.statusCode == 403 && query.containsKey('targetId')) {
+        throw const MapTrackAccessDenied();
       }
       if (result.statusCode != 200 && result.statusCode != 206) {
         throw StateError('Media operation unavailable for your current access.');
@@ -86,7 +94,8 @@ class StorageMediaService {
   Future<Map<String, dynamic>> trackMetadata(String id, String source, String targetId) async {
     final response = await _request('GET', {
       'action': 'metadata', 'id': id, 'source': source, 'targetId': targetId,
-    });
+      'includeReviewStatus': 'true',
+    }).timeout(const Duration(seconds: 15));
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
