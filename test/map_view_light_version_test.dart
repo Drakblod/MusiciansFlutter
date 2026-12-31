@@ -23,6 +23,7 @@ class MockFirebaseServiceForMapTest extends FirebaseService {
   String? get currentUserId => 'u1';
 
   Completer<void>? readGate;
+  Stream<List<SubRequest>>? liveRequests;
   List<SubRequest> requests = [];
   List<SubRequest> pins = [];
 
@@ -37,7 +38,7 @@ class MockFirebaseServiceForMapTest extends FirebaseService {
 
   @override
   Stream<List<SubRequest>> getSubRequestFeedStream({String? targetUserId}) =>
-      readGate == null ? Stream.value(requests) : const Stream.empty();
+      liveRequests ?? (readGate == null ? Stream.value(requests) : const Stream.empty());
 
   @override
   Stream<List<MapEventItem>> getMapEventFeedStream({String? targetUserId}) =>
@@ -130,6 +131,61 @@ void main() {
       expect(map.initialCameraPosition.target, map.markers.single.position);
       expect(map.initialCameraPosition.zoom, greaterThan(13));
       expect(find.text('Approximate Location'), findsOneWidget);
+    });
+
+    testWidgets('Stockholm pins survive a late initial read and a late refresh cannot undo a removal',
+        (tester) async {
+      final state = MockAppStateForMapTest();
+      final live = StreamController<List<SubRequest>>();
+      addTearDown(live.close);
+      final service = state._service..liveRequests = live.stream;
+      final date = DateTime.now().add(const Duration(days: 3)).toIso8601String();
+      SubRequest slot(String id, String address, double lat) => SubRequest(
+        id: id, subRequestId: id, requestGroupId: 'group-$id',
+        requestType: 'Substitute', creatorUserId: 'u1', status: 'published',
+        date: date, location: address, latitude: lat, longitude: 18.09,
+        showOnMapView: true, locationPrecision: LocationPrecision.exact,
+      );
+      final first = slot('baner', 'Banérgatan 2, Stockholm', 59.33);
+      final next = slot('narva', 'Narvavägen 22, Stockholm', 59.34);
+      final initial = service.readGate = Completer<void>();
+      service.requests = [first];
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: state, child: const MaterialApp(home: GigMapPage()),
+      ));
+      await tester.pump();
+      Iterable<double> pins() => tester.widget<GoogleMap>(find.byType(GoogleMap))
+          .markers.map((m) => m.position.latitude);
+      live.add([first]);
+      await tester.pump();
+      await tester.pump();
+      expect(pins(), [59.33]);
+      live.add([next, first]);
+      await tester.pump();
+      await tester.pump();
+      expect(pins(), unorderedEquals([59.33, 59.34]));
+      initial.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(pins(), unorderedEquals([59.33, 59.34]));
+
+      final refresh = service.readGate = Completer<void>();
+      service.requests = [first, next];
+      await tester.tap(find.byTooltip('Refresh Map'));
+      await tester.pump();
+      live.add([next]);
+      await tester.pump();
+      await tester.pump();
+      refresh.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(pins(), [59.34]);
+      live.add([]);
+      await tester.pump();
+      await tester.pump();
+      expect(pins(), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.dispose();
     });
 
     testWidgets('Direct Map View renders before Firebase and keeps the map on refresh',

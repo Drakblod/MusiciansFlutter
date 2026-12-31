@@ -957,8 +957,9 @@ class FirebaseService {
 
     void update(String path, Object? raw) {
       feeds[path] = _feedRequests(raw).toList();
-      // The first gig list must include targeted as well as public requests.
-      if (!mapOnlyLive && feeds.length < paths.length) return;
+      // Do not replace a loaded map with a partial (often empty) snapshot
+      // while the creator's or recipient's first batch is still in flight.
+      if (feeds.length < paths.length) return;
       final seen = <String>{};
       final result = <SubRequest>[];
       for (final source in paths) {

@@ -631,6 +631,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   Timer? _calendarPinWait;
   bool _openingCalendarPin = false;
   List<SubRequest> _allGigs = [];
+  // A full live snapshot or a newer refresh supersedes a pending one-off read.
+  int _requestRevision = 0;
   final Set<String> _appliedGigIds = {};
   bool _isLoading = true;
   int? _publicationWhenCovered;
@@ -1402,8 +1404,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     if (widget.initialPublicEventId != null) {
       _calendarPinWait = Timer(const Duration(seconds: 12), _calendarPinUnavailable);
     }
-    _fetchGigs();
     _subscribeFeedStream();
+    _fetchGigs();
     WidgetsBinding.instance.addObserver(this);
     _startLiveBlinkTimer();
     if (widget.showDemoData) {
@@ -1635,6 +1637,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     _mapPinFeedSubscription?.cancel();
     _mapPinFeedSubscription = null;
     if (_subscribedUserId != currentUid) {
+      _requestRevision++;
       _viewportGeneration++;
       _addresses.dispose();
       _addresses = MapAddressSession();
@@ -1648,6 +1651,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
     _feedSubscription = appState.firebaseService.getSubRequestFeedStream().listen((gigs) {
       if (!mounted || _subscribedUserId != currentUid) return;
+      _requestRevision++;
       final dbGigsWithCoords = gigs.where(_includeMapItem)
           .map(SubRequestMapTarget.forDiscovery)
           .whereType<SubRequest>().toList();
@@ -1782,17 +1786,20 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           request.canonicalTargetId?.startsWith('demo_sthlm_') != true);
 
   Future<void> _fetchGigs() async {
+    final revision = ++_requestRevision;
     setState(() => _isLoading = true);
     try {
       final appState = Provider.of<AppState>(context, listen: false);
       final currentUserId = appState.currentUserId;
       if (currentUserId != null) {
         final applied = await appState.firebaseService.getUserAppliedSubRequestIdsAsync(currentUserId);
+        if (!mounted || currentUserId != appState.currentUserId) return;
         _appliedGigIds.addAll(applied);
         appState.markSubRequestsApplied(applied, notify: false);
       }
+      if (revision != _requestRevision) return;
       final rawGigs = await appState.firebaseService.getAllSubRequestsAsync();
-      if (!mounted || currentUserId != appState.currentUserId) return;
+      if (!mounted || currentUserId != appState.currentUserId || revision != _requestRevision) return;
       
       final dbGigsWithCoords = rawGigs.where(_includeMapItem)
           .map(SubRequestMapTarget.forDiscovery)
@@ -2164,7 +2171,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     } catch (e) {
       debugPrint("Error fetching subrequests for map: $e");
     } finally {
-      if (mounted) {
+      if (mounted && revision == _requestRevision) {
         setState(() => _isLoading = false);
         _scheduleNextVisibilityBoundaryCheck();
         final appState = Provider.of<AppState>(context, listen: false);

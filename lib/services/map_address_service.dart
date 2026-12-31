@@ -142,9 +142,11 @@ class MapAddressSession {
         } on FirebaseFunctionsException catch (error) {
           if (generation != _refresh) continue;
           _pending.remove(key);
-          // A stale or inaccessible row must not block other addresses.
+          // A transient failure for one address must not strand the rest of
+          // the queue. Still stop on throttling or a lost session.
           if (error.code == 'permission-denied' ||
               error.code == 'not-found' ||
+              error.code == 'unavailable' ||
               error.code == 'deadline-exceeded' ||
               error.code == 'invalid-argument') {
             continue;

@@ -180,6 +180,48 @@ void main() {
     )), isFalse);
   });
 
+  test('Stockholm pins resolve independently after a temporary network error', () async {
+    const city = LatLng(59.33, 18.06);
+    const pointA = LatLng(59.33, 18.09);
+    const pointB = LatLng(59.34, 18.09);
+    final baner = row.copyWith(
+      id: 'a', subRequestId: 'a', requestGroupId: 'group-a',
+      city: 'Stockholm', location: 'Banérgatan 2, Stockholm',
+      latitude: city.latitude, longitude: city.longitude,
+    );
+    final narva = baner.copyWith(
+      id: 'b', subRequestId: 'b', requestGroupId: 'group-b',
+      location: 'Narvavägen 22, Stockholm',
+    );
+    var failFirst = true;
+    final session = MapAddressSession(lookup: (item) async {
+      if (item == baner && failFirst) {
+        failFirst = false;
+        throw FirebaseFunctionsException(code: 'unavailable', message: 'Temporary outage');
+      }
+      return MapAddressMatch(item == baner ? pointA : pointB);
+    });
+    final rows = [baner, narva];
+    Iterable<LatLng> pins() => processUnifiedMapItems(
+      staffingAndPromoItems: rows, eventItems: [], addressPoint: session.pointFor,
+    ).map((pin) => pin.position);
+    await session.update(rows, () {});
+    expect(pins(), unorderedEquals([city, pointB]));
+    await session.update(rows, () {});
+    expect(pins(), unorderedEquals([pointA, pointB]));
+  });
+
+  test('address lookup still stops when the server rate limit is reached', () async {
+    var calls = 0;
+    final session = MapAddressSession(lookup: (_) async {
+      calls++;
+      throw FirebaseFunctionsException(code: 'resource-exhausted', message: 'Rate limited');
+    });
+    final other = row.copyWith(id: 'b', location: 'Stockholmsvägen 50, Lidingö');
+    await session.update([row, other], () {});
+    expect(calls, 1);
+  });
+
   test('an unavailable row does not prevent resolving another address', () async {
     final other = row.copyWith(id: 'b', location: 'Stockholmsvägen 50, Lidingö');
     final session = MapAddressSession(lookup: (r) async {

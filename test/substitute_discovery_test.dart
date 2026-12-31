@@ -96,6 +96,34 @@ void main() {
     'endTime': '22:00',
   };
 
+  test('Stockholm pins wait for the full initial feed before replacing visible requests', () async {
+    final feeds = _Feeds();
+    final service = _Service('creator', feeds);
+    final batches = <List<String?>>[];
+    final subscription = service.getSubRequestFeedStream().listen(
+      (items) => batches.add(items.map((item) => item.id).toList()),
+    );
+    addTearDown(subscription.cancel);
+    feeds.write(pub, {});
+    feeds.write('userSubRequestFeed/creator', {});
+    await Future<void>.delayed(Duration.zero);
+    expect(batches, isEmpty);
+    final active = {...row, 'date': '2099-12-30'};
+    final second = {...active, 'location': 'Narvavägen 22, Stockholm'};
+    feeds.write(own, {'first': active, 'second': second});
+    await Future<void>.delayed(Duration.zero);
+    expect(batches.single, ['first', 'second']);
+    feeds.write(pub, {'second': second});
+    await Future<void>.delayed(Duration.zero);
+    expect(batches.last, unorderedEquals(['first', 'second']));
+    feeds.write(own, {});
+    await Future<void>.delayed(Duration.zero);
+    expect(batches.last, ['second']);
+    feeds.write(pub, {});
+    await Future<void>.delayed(Duration.zero);
+    expect(batches.last, isEmpty);
+  });
+
   testWidgets(
     'Find Gigs updates without reopening, respects skills, feed removals and session loss',
     (tester) async {
