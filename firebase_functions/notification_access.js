@@ -1,6 +1,7 @@
 'use strict';
 
 const { HttpsError } = require('firebase-functions/v2/https');
+const {openAudioReport} = require('./moderation_alerts');
 const { randomUUID } = require('node:crypto');
 const { validMember } = require('./band_membership_index');
 const { authorizeRequest, normalize } = require('./membership_authority');
@@ -151,6 +152,12 @@ function requestItem(id, request, options) {
 async function resolveRoute(db, uid, route, options, { preview = false, slotId } = {}) {
   const { type, subRequestId, responderId, bandId, eventId, publicationId, conversationId,
     sessionId, fileId, messageId, assignedAt, applicantId, decision } = route;
+  if (type === 'audio_report') {
+    if (!safeKey(route.reportId) || !await options.canModerate?.(uid) ||
+        !openAudioReport(await at(db, 'moderationReports/' + route.reportId), uid)) throw unavailable();
+    return {kind: 'moderation', title: 'Audio report',
+      body: 'A Map View track needs review.', ...(!preview ? {reportId: route.reportId} : {})};
+  }
   if (type === 'event_ready_to_finalize' && route.reason === 'substitutes') {
     const current = await substituteReadiness(db, uid, bandId, eventId);
     if (!current) throw unavailable();

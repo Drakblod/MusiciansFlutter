@@ -19,6 +19,7 @@ const eventReadModels = require('./event_read_models');
 const eventMutations = require('./event_mutations');
 const selfEventSubstitute = require('./self_event_substitute');
 const userSafety = require('./user_safety');
+const moderationAlerts = require('./moderation_alerts');
 const accountDeletion = require('./account_deletion');
 const {cleanupSharedContent} = require('./account_shared_cleanup');
 exports.userSafety = onCall({
@@ -258,6 +259,11 @@ const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true' ||
 // shell has FIREBASE_DATABASE_EMULATOR_HOST or FIREBASE_EMULATOR_HUB set.
 const databaseTriggerRegion = require('./deployment_region').databaseRegion();
 
+exports.onAudioReportCreated = onValueCreated({
+  ref: '/moderationReports/{reportId}',
+  region: databaseTriggerRegion,
+}, event => moderationAlerts.notifyAudioReport(admin, event.params.reportId, event.data.val()));
+
 // In emulator environment, stub outbound FCM messaging to avoid external network timeouts on fake tokens
 if (isEmulator) {
   // Admin exposes messaging through an inherited getter; assignment is ignored.
@@ -391,7 +397,8 @@ exports.listNotificationFeed = onCall({
   ingressSettings: 'ALLOW_ALL',
   timeoutSeconds: 60,
 }, request =>
-  notificationAccess.list(admin.database(), notificationUid(request), notificationOptions));
+  notificationAccess.list(admin.database(), notificationUid(request),
+    moderationAlerts.notificationOptions(admin, request, notificationOptions)));
 exports.resolveNotification = onCall({
   region: 'europe-west1',
   serviceAccount: '674065132924-compute@developer.gserviceaccount.com',
@@ -399,7 +406,7 @@ exports.resolveNotification = onCall({
   timeoutSeconds: 60,
 }, request =>
   notificationAccess.resolve(admin.database(), notificationUid(request), request.data?.notificationId,
-    request.data?.slotId, notificationOptions, request.data?.preview === true));
+    request.data?.slotId, moderationAlerts.notificationOptions(admin, request, notificationOptions), request.data?.preview === true));
 
 function publishNotification(uid, type, key, route, deliveryOptions) {
   return notificationDelivery.publish(admin.database(), admin.messaging(), uid, type, key, route,

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../providers/app_state.dart';
 import '../services/storage_media_service.dart';
 import '../utils/private_file_download.dart';
+import 'audio_snippet_player.dart';
 import 'privacy_policy_link.dart';
 
 class ReportAction extends StatelessWidget {
@@ -16,6 +17,7 @@ class ReportAction extends StatelessWidget {
     this.containerId,
     this.eventId,
     this.scheduleItemId,
+    this.audioSource,
     this.tooltip = 'Report message',
     this.compact = false,
   });
@@ -25,6 +27,7 @@ class ReportAction extends StatelessWidget {
   final String? containerId;
   final String? eventId;
   final String? scheduleItemId;
+  final String? audioSource;
   final String tooltip;
   final bool compact;
 
@@ -36,8 +39,15 @@ class ReportAction extends StatelessWidget {
     if (uid == null) return const SizedBox.shrink();
     void onPressed() => showDialog<void>(
       context: context,
-      builder: (_) =>
-          _ReportDialog(kind, id, containerId, uid, eventId, scheduleItemId),
+      builder: (_) => _ReportDialog(
+        kind,
+        id,
+        containerId,
+        uid,
+        eventId,
+        scheduleItemId,
+        audioSource,
+      ),
     );
     if (compact) {
       return IconButton(
@@ -49,7 +59,7 @@ class ReportAction extends StatelessWidget {
     return TextButton.icon(
       onPressed: onPressed,
       icon: const Icon(Icons.flag_outlined),
-      label: const Text('Report'),
+      label: Text(kind == 'map_audio' ? 'Report Audio' : 'Report'),
     );
   }
 }
@@ -62,12 +72,14 @@ class _ReportDialog extends StatefulWidget {
     this.reporter,
     this.eventId,
     this.scheduleItemId,
+    this.audioSource,
   );
 
   final String kind;
   final String itemId;
   final String? containerId;
   final String reporter;
+  final String? audioSource;
   final String? eventId;
   final String? scheduleItemId;
 
@@ -112,6 +124,7 @@ class _ReportDialogState extends State<_ReportDialog> {
     try {
       await service.userSafetyAsync('report', {
         'kind': widget.kind,
+        if (widget.kind == 'map_audio') 'source': widget.audioSource,
         'id': widget.itemId,
         if (widget.containerId != null) 'containerId': widget.containerId,
         if (widget.eventId != null) 'eventId': widget.eventId,
@@ -144,7 +157,7 @@ class _ReportDialogState extends State<_ReportDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Report content'),
+    title: Text(widget.kind == 'map_audio' ? 'Report Audio' : 'Report content'),
     scrollable: true,
     content: Column(
       mainAxisSize: MainAxisSize.min,
@@ -155,6 +168,11 @@ class _ReportDialogState extends State<_ReportDialog> {
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Reason'),
           items: [
+            if (widget.kind == 'map_audio')
+              const DropdownMenuItem(
+                value: 'copyright',
+                child: Text('Copyright infringement'),
+              ),
             for (final entry in _reasons.entries)
               DropdownMenuItem(value: entry.key, child: Text(entry.value)),
           ],
@@ -318,7 +336,10 @@ class _SafetySettingsPageState extends State<SafetySettingsPage> {
                 }
               },
             ),
-          const Align(alignment: Alignment.centerLeft, child: PrivacyPolicyLink()),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: PrivacyPolicyLink(),
+          ),
           const Divider(),
           const ListTile(title: Text('Blocked users')),
           FutureBuilder<Map<String, dynamic>>(
@@ -370,7 +391,7 @@ class _SafetySettingsPageState extends State<SafetySettingsPage> {
                         : null,
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const _ModerationPage(),
+                        builder: (_) => const ModerationPage(),
                       ),
                     ),
                   )
@@ -382,20 +403,23 @@ class _SafetySettingsPageState extends State<SafetySettingsPage> {
   }
 }
 
-class _ModerationPage extends StatefulWidget {
-  const _ModerationPage();
+class ModerationPage extends StatefulWidget {
+  const ModerationPage({super.key, this.reportId});
+  final String? reportId;
 
   @override
-  State<_ModerationPage> createState() => _ModerationPageState();
+  State<ModerationPage> createState() => _ModerationPageState();
 }
 
-class _ModerationPageState extends State<_ModerationPage> {
+class _ModerationPageState extends State<ModerationPage> {
   Future<Map<String, dynamic>>? _queue;
   String? _uid;
   bool _working = false;
 
   Future<Map<String, dynamic>> _load() =>
-      context.read<AppState>().firebaseService.userSafetyAsync('queue');
+      context.read<AppState>().firebaseService.userSafetyAsync('queue', {
+        if (widget.reportId != null) 'reportId': widget.reportId,
+      });
 
   @override
   void didChangeDependencies() {
@@ -408,10 +432,16 @@ class _ModerationPageState extends State<_ModerationPage> {
 
   Future<void> _process(Map item, String decision) async {
     final uid = _uid;
+    final removeAudio = item['kind'] == 'map_audio' && decision == 'hide';
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Confirm $decision'),
+        title: Text(removeAudio ? 'Remove Audio?' : 'Confirm $decision'),
+        content: removeAudio
+            ? const Text(
+                'This recording will stop playing on every pin that uses it. Events and requests will stay published.',
+              )
+            : null,
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -440,6 +470,50 @@ class _ModerationPageState extends State<_ModerationPage> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _listen(Map item) async {
+    final uid = _uid;
+    setState(() => _working = true);
+    try {
+      final id = item['itemId'] as String;
+      final bytes = await StorageMediaService().reportedAudio(
+        id,
+        item['id'] as String,
+      );
+      if (!mounted || uid != _uid) return;
+      final evidence = item['evidence'] as Map;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(evidence['trackTitle'] as String? ?? 'Reported audio'),
+          content: SizedBox(
+            width: 340,
+            child: AudioSnippetPlayer(
+              audioUrl: id,
+              bytes: bytes,
+              mimeType: evidence['contentType'] as String?,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      if (!mounted || uid != _uid) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Recording unavailable. Refresh the queue.'),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -498,8 +572,15 @@ class _ModerationPageState extends State<_ModerationPage> {
         if (state.hasError)
           return const Center(child: Text('Queue unavailable.'));
         final items = state.data?['items'] as List? ?? const [];
-        if (items.isEmpty)
-          return const Center(child: Text('No pending reports or uploads.'));
+        if (items.isEmpty) {
+          return Center(
+            child: Text(
+              widget.reportId == null
+                  ? 'No pending reports or uploads.'
+                  : 'This report is no longer pending.',
+            ),
+          );
+        }
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -511,6 +592,7 @@ class _ModerationPageState extends State<_ModerationPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(switch (item['kind']) {
+                        'map_audio' => 'Reported Map View audio',
                         'event_rsvp_note' => 'Event RSVP note',
                         'schedule_rsvp_note' => 'Performance RSVP note',
                         'guest_rsvp_note' => 'Guest RSVP note',
@@ -525,11 +607,30 @@ class _ModerationPageState extends State<_ModerationPage> {
                           ].whereType<String>().join(' · '),
                         ),
                       if (item['reason'] != null)
-                        Text(item['reason'].toString()),
-                      if (item['note'] != null) Text(item['note'].toString()),
-                      for (final entry
-                          in (item['evidence'] as Map? ?? const {}).entries)
-                        Text('${entry.key}: ${entry.value}'),
+                        Text(
+                          item['reason'] == 'copyright'
+                              ? 'Copyright infringement'
+                              : item['reason'].toString(),
+                        ),
+                      if (item['note'] != null)
+                        Text(
+                          item['kind'] == 'map_audio'
+                              ? 'Report note: ${item['note']}'
+                              : item['note'].toString(),
+                        ),
+                      if (item['kind'] == 'map_audio') ...[
+                        Text(
+                          item['evidence']['trackTitle'] as String? ??
+                              'Audio Track',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        if (item['evidence']['trackInfo'] case final String info
+                            when info.isNotEmpty)
+                          Text(info),
+                      ] else
+                        for (final entry
+                            in (item['evidence'] as Map? ?? const {}).entries)
+                          Text('${entry.key}: ${entry.value}'),
                       Wrap(
                         children: [
                           if (item['type'] == 'media') ...[
@@ -553,6 +654,13 @@ class _ModerationPageState extends State<_ModerationPage> {
                               child: const Text('Reject'),
                             ),
                           ] else ...[
+                            if (item['kind'] == 'map_audio')
+                              TextButton(
+                                onPressed: _working
+                                    ? null
+                                    : () => _listen(item),
+                                child: const Text('Listen to audio'),
+                              ),
                             TextButton(
                               onPressed: _working
                                   ? null
@@ -564,7 +672,11 @@ class _ModerationPageState extends State<_ModerationPage> {
                                 onPressed: _working
                                     ? null
                                     : () => _process(item, 'hide'),
-                                child: const Text('Hide content'),
+                                child: Text(
+                                  item['kind'] == 'map_audio'
+                                      ? 'Remove Audio'
+                                      : 'Hide content',
+                                ),
                               ),
                           ],
                           if (item['canSuspend'] == true)

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
@@ -18,6 +19,9 @@ import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 import 'support/existing_map_pin.dart';
 
 class MockFirebaseServiceForMapTest extends FirebaseService {
+  @override
+  String? get currentUserId => 'u1';
+
   Completer<void>? readGate;
   List<SubRequest> requests = [];
   List<SubRequest> pins = [];
@@ -66,6 +70,68 @@ void main() {
   });
 
   group('Map View Light Version Comprehensive Tests', () {
+    testWidgets('only read-only previews request estimates, using the right draft scope', (tester) async {
+      const channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.cloud_functions_platform_interface.CloudFunctionsHostApi.call',
+        StandardMessageCodec(),
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <Map>[];
+      messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
+        calls.add((message as List).single as Map);
+        return [{'latitude': 59.34, 'longitude': 18.09, 'approximate': true}];
+      });
+      addTearDown(() => messenger.setMockDecodedMessageHandler<Object?>(channel, null));
+      final service = MockFirebaseServiceForMapTest();
+      const address = 'Narvavägen 14, Stockholm';
+      final band = await service.previewMapAddress(address, bandId: 'north');
+      expect(band?.point, const LatLng(59.34, 18.09));
+      expect(band?.approximate, isTrue);
+      final calendar = await service.previewMapAddress(address, bandId: null);
+      expect(calendar?.approximate, isTrue);
+      expect(await service.previewRequestAddress('north', address), isNull);
+      expect(calls.map((c) => c['functionName']), everyElement('resolveMapAddress'));
+      expect(calls.map((c) => c['parameters']), [
+        {'source': 'request_draft', 'bandId': 'north', 'address': address, 'allowApproximate': true},
+        {'source': 'calendar_draft', 'address': address, 'allowApproximate': true},
+        {'source': 'request_draft', 'bandId': 'north', 'address': address},
+      ]);
+    });
+
+    testWidgets('a published street estimate opens at the address with an approximate label',
+        (tester) async {
+      const channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.cloud_functions_platform_interface.CloudFunctionsHostApi.call',
+        StandardMessageCodec(),
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Map? call;
+      messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
+        call = (message as List).single as Map;
+        return [{'latitude': 59.34, 'longitude': 18.09, 'approximate': true}];
+      });
+      addTearDown(() => messenger.setMockDecodedMessageHandler<Object?>(channel, null));
+      final request = SubRequest.fromJson({
+        'location': 'Narvavägen 14, Stockholm', 'city': 'Stockholm',
+        'latitude': 59.3293, 'longitude': 18.0686, 'locationPrecision': 'city',
+        'requestType': 'Substitute', 'showOnMapView': true, 'mapAddressResolved': true,
+      }, 'slot');
+      await tester.pumpWidget(MaterialApp(
+        home: GigMapPage(requestTarget: SubRequestMapTarget.fromRequest(request)!),
+      ));
+      await tester.pumpAndSettle();
+      expect(call?['functionName'], 'resolveMapAddress');
+      expect(call?['parameters'], {
+        'source': 'request', 'id': 'slot', 'address': request.location,
+        'city': 'Stockholm', 'allowApproximate': true,
+      });
+      final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
+      expect(map.markers.single.position, const LatLng(59.34, 18.09));
+      expect(map.initialCameraPosition.target, map.markers.single.position);
+      expect(map.initialCameraPosition.zoom, greaterThan(13));
+      expect(find.text('Approximate Location'), findsOneWidget);
+    });
+
     testWidgets('Direct Map View renders before Firebase and keeps the map on refresh',
         (tester) async {
       tester.view.physicalSize = const Size(430, 900);

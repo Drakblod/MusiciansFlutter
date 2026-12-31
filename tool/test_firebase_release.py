@@ -18,8 +18,24 @@ class ReleaseTests(unittest.TestCase):
                                        runtime='nodejs22', platform='gcfv1' if v1 else 'gcfv2',
                                        serviceAccount=release.APPENGINE if v1 else release.COMPUTE))
 
+            if name == release.AUDIO_ALERT:
+                self.functions[-1]['eventTrigger'] = {'eventType': 'google.firebase.database.ref.v1.created'}
             if name in ('checkEventReminders', 'checkShortRsvpReminders'):
                 self.functions[-1].update(scheduleTrigger={}, uri='https://example.invalid/' + name)
+
+    def test_only_the_new_audio_trigger_can_be_missing_before_deploy(self):
+        before = [row for row in self.functions if row['id'] != release.AUDIO_ALERT]
+        release.check_targets(before, self.dbs, allow_new_audio_trigger=True)
+        with self.assertRaises(SystemExit):
+            release.check_targets(before, self.dbs)
+        with self.assertRaises(SystemExit):
+            release.check_targets([r for r in before if r['id'] != 'userSafety'], self.dbs,
+                                  allow_new_audio_trigger=True)
+        for row in self.functions:
+            if row['id'] == release.AUDIO_ALERT:
+                row['eventTrigger'] = {'eventType': 'other'}
+        with self.assertRaises(SystemExit):
+            release.check_targets(self.functions, self.dbs, allow_new_audio_trigger=True)
 
     def test_existing_schedulers_required(self):
         self.assertEqual(release.check_targets(self.functions, self.dbs), self.functions[-1])
@@ -53,8 +69,8 @@ class ReleaseTests(unittest.TestCase):
         stages = release.commands('deploy', self.sha, self.sha)
         self.assertEqual(stages, [
             'functions:listNotificationFeed,functions:resolveNotification,'
-            'functions:markFeatureNotificationsRead,functions:resolveMapAddress',
-            'functions:publishSubRequestGroup,functions:storageMedia,'
+            'functions:markFeatureNotificationsRead,functions:resolveMapAddress,functions:onAudioReportCreated',
+            'functions:publishSubRequestGroup,functions:storageMedia,functions:userSafety,'
             'functions:onBandEventCreated,functions:triggerEventReminder,'
             'functions:checkEventReminders,functions:checkShortRsvpReminders',
         ])

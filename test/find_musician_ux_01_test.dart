@@ -3,7 +3,7 @@ import 'support/map_preview_fixture.dart';
 import 'dart:async';
 import 'package:musicians_flutter/utils/description_labels.dart';
 import 'package:musicians_flutter/config/feature_toggles.dart';
-import 'package:musicians_flutter/services/location_service.dart';
+import 'package:musicians_flutter/services/map_address_service.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap, LatLng;
 
 import 'package:flutter/material.dart';
@@ -24,6 +24,7 @@ import 'package:musicians_flutter/utils/member_band_location.dart';
 import 'package:musicians_flutter/models/band_event.dart';
 import 'package:musicians_flutter/models/app_notification.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
+import 'package:musicians_flutter/services/route_observer.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
 import 'package:musicians_flutter/views/find_sub_screen.dart';
 import 'package:musicians_flutter/views/edit_band_info_screen.dart';
@@ -662,6 +663,30 @@ void main() {
       membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')},
     );
 
+    test('A linked date supplies its own city only for its saved street', () {
+      final section = EventStaffingSection(
+        event: BandEvent.fromJson({'city': 'Stockholm'}, 'tour'),
+        part: EventRehearsal(id: 'day2', date: '2027-01-02', startTime: '10:00',
+          endTime: '11:00', location: 'Agavägen 29', city: 'Lidingö'),
+        sequence: 2,
+        slots: [],
+        selectedDate: DateTime(2027, 1, 2),
+        startTime: const TimeOfDay(hour: 10, minute: 0),
+        endTime: const TimeOfDay(hour: 11, minute: 0),
+        titleController: TextEditingController(),
+        descriptionController: TextEditingController(),
+        venueController: TextEditingController(),
+        locationController: TextEditingController(text: 'Agavägen 29'),
+      );
+      addTearDown(section.dispose);
+      expect(section.previewAddress, 'Agavägen 29, Lidingö');
+      expect(section.locationController.text, 'Agavägen 29');
+      section.locationController.text = 'Agavägen 30';
+      expect(section.previewAddress, 'Agavägen 30');
+      section.locationController.text = 'Agavägen 29, Unknown';
+      expect(section.previewAddress, 'Agavägen 29, Unknown');
+    });
+
     test('New Member only supplements a bare street with a confirmed Swedish city', () {
       MemberBandLocation? source(String? street) => MemberBandLocation.fromBand(bandWithCity(street));
       expect(source(' Agavägen 29 ')!.streetAddress, 'Agavägen 29, Lidingö');
@@ -696,6 +721,14 @@ void main() {
       expect(find.text('Agavägen 29, Lidingö'), findsOneWidget);
       expect(appState.mockService.bandReads, 1);
       await tapMember(tester, find.byType(RequestMapVisibilityField));
+      const street = LatLng(59.35, 18.15);
+      appState.mockService.draftResponse = () async => const MapAddressMatch(street, approximate: true);
+      await tapMember(tester, find.text('Open in Map View'));
+      expect(appState.mockService.draftLookups.single.address, 'Agavägen 29, Lidingö');
+      expectMapPreview(tester, street, approximate: true, street: true);
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       await tapMember(tester, find.text('Set Map View Pin'));
       expect(appState.mockService.previewAddresses, ['Agavägen 29, Lidingö']);
       await tapMember(tester, find.text('Cancel'));
@@ -751,6 +784,7 @@ void main() {
     });
 
     testWidgets('New Member opts into the official pin without copying a street to the request', (tester) async {
+      final beforePublish = appRouteObserver.publicationRevision;
       appState.mockService.bandInfo = Band(id: 'band_1', name: 'Test Band', mapViewPermissionVersion: 1,
         address: 'Torget 7, Solna', rehearsalLocation: 'Private street 9',
         membersBand: {'organizer_1': BandMember(userId: 'organizer_1', role: 'Leader')});
@@ -781,6 +815,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(appState.mockService.publishCalls, 1);
       final saved = appState.mockService.savedBatchRequests.single;
+      expect(appRouteObserver.publicationRevision, beforePublish + 1);
       expect(saved.extraFields['useBandMapAddress'], isTrue);
       expect(saved.city, 'Solna');
       expect(saved.locationPrecision, LocationPrecision.city);
@@ -807,9 +842,11 @@ void main() {
       await tap(find.byType(RequestMapVisibilityField));
       final map = find.byType(GoogleMap);
       expect(map, findsNothing);
+      const street = LatLng(59.362, 18.009);
+      appState.mockService.draftResponse = () async => const MapAddressMatch(street);
       await tap(find.text('Open in Map View'));
-      final city = LocationService.resolveEventCity('Solna')!;
-      expectMapPreview(tester, LatLng(city.latitude!, city.longitude!), approximate: true);
+      expect(appState.mockService.draftLookups, [(address: 'Torget 7, Solna', bandId: 'band_1')]);
+      expectMapPreview(tester, street, approximate: false, street: true);
       expect(find.textContaining('Torget 7'), findsNothing);
       expect(appState.mockService.previewAddresses, isEmpty);
       await tester.pageBack();
@@ -838,6 +875,7 @@ void main() {
       expect(find.text('Upload Audio'), findsNothing);
       await tap(find.text('Open in Map View'));
       expectMapPreview(tester, moved, approximate: false);
+      expect(appState.mockService.draftLookups, hasLength(1));
       expect(find.textContaining('Torget 7'), findsNothing);
       await tester.pageBack();
       await tester.pump();
@@ -1184,11 +1222,14 @@ void main() {
       expect(find.text('Open in Google Maps'), findsNothing);
       final preview = find.text('Open in Map View');
       await tester.ensureVisible(preview);
+      expect(appState.mockService.draftLookups, isEmpty);
+      const street = LatLng(61.83, 16.096);
+      appState.mockService.draftResponse = () async => const MapAddressMatch(street, approximate: true);
       await tester.tap(preview);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      final city = LocationService.resolveEventCity('Ljusdal')!;
-      expectMapPreview(tester, LatLng(city.latitude!, city.longitude!), approximate: true);
+      expect(appState.mockService.draftLookups, [(address: 'Torggatan 14, Ljusdal', bandId: 'band_1')]);
+      expectMapPreview(tester, street, approximate: true, street: true);
       await tester.pageBack();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -1312,6 +1353,8 @@ void main() {
         final stored = SubRequest.fromJson(appState.mockService.savedBatchRequests.single.toJson(), 'saved');
         expect(stored.showOnMapView, isTrue);
         expect(stored.location, location);
+        expect(stored.eventId, 'freelance_event');
+        expect(find.widgetWithText(SnackBarAction, 'Manage Requests'), findsOneWidget);
         expect(stored.isLive, isTrue);
         expect(stored.hasValidCoordinates, isFalse);
         expect(stored.extraFields['resolveMapLocationOnPublish'], isTrue);
@@ -1368,6 +1411,7 @@ void main() {
     });
 
     testWidgets('New substitutes share one switch beside the address at 320 px', (tester) async {
+      final beforePublish = appRouteObserver.publicationRevision;
       installTrackPicker().name = 'Lidingö Live.02.wav';
       await _pumpFindSubScreen(tester, appState, size: const Size(320, 740));
       final type = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
@@ -1391,7 +1435,7 @@ void main() {
       await tester.ensureVisible(upload);
       await tester.tap(upload);
       await tester.pump();
-      final title = find.widgetWithText(TextFormField, 'Track Title (Optional)');
+      final title = find.widgetWithText(TextFormField, 'Track Name (Optional)');
       final info = find.widgetWithText(TextFormField, 'Track Info (Optional)');
       expect(find.text('Audio selected · WAV'), findsOneWidget);
       expect(find.text('Lidingö Live.02.wav'), findsNothing);
@@ -1433,6 +1477,7 @@ void main() {
       expect(appState.mockService.audioTitle, 'Demo');
       expect(appState.mockService.audioInfo, 'Live in Lidingö');
       final published = appState.mockService.savedBatchRequests;
+      expect(appRouteObserver.publicationRevision, beforePublish + 1);
       expect(published, hasLength(2));
       for (final request in published) {
         expect(request.toJson()['mapTrackId'], '1'.padLeft(32,'0'));
@@ -1452,6 +1497,7 @@ void main() {
     });
 
     testWidgets('An unresolved address keeps the edited draft and permits a list-only retry', (tester) async {
+      final beforePublish = appRouteObserver.publicationRevision;
       await _pumpFindSubScreen(tester, appState);
       final type = find.widgetWithText(DropdownButtonFormField<String>, 'Select Event Type');
       await tester.tap(type);
@@ -1499,6 +1545,7 @@ void main() {
       final stored = appState.mockService.savedBatchRequests.single;
       expect(appState.mockService.publishCalls, 2);
       expect(stored.location, 'Turistvägen 3, Järvsö');
+      expect(appRouteObserver.publicationRevision, beforePublish);
       expect(stored.showOnMapView, isFalse);
       expect(stored.hasValidCoordinates, isFalse);
     });
@@ -1704,6 +1751,7 @@ void main() {
     });
 
     testWidgets('25. Other requests can opt in and publish without a map dialog', (tester) async {
+      final beforePublish = appRouteObserver.publicationRevision;
       await _pumpFindSubScreen(tester, appState);
 
       // Switch to Other
@@ -1755,9 +1803,11 @@ void main() {
       expect(find.text('Open in Google Maps'), findsNothing);
       final preview = find.text('Open in Map View');
       await tester.ensureVisible(preview);
+      appState.mockService.draftResponse = () async => throw TimeoutException('offline');
       await tester.tap(preview);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      expect(appState.mockService.draftLookups, [(address: 'Kungsgatan 63, Stockholm', bandId: 'band_1')]);
       expectMapPreview(tester, const LatLng(59.3293, 18.0686), approximate: true);
       await tester.pageBack();
       await tester.pump();
@@ -1786,6 +1836,7 @@ void main() {
       expect(find.text('Upload Audio'), findsNothing);
       expect(appState.mockService.publishCalls, equals(1));
       final published = appState.mockService.savedBatchRequests.first;
+      expect(appRouteObserver.publicationRevision, beforePublish + 1);
       expect(published.requestType, equals('Other'));
       expect(published.isPaid, isFalse);
       expect(published.payAmount, isNull);

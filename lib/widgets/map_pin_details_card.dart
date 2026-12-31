@@ -852,6 +852,14 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
                 id: trackId,
                 source: calendar ? 'public_calendar' : 'substitute',
                 targetId: trackTarget,
+                reportAction: currentUserId == null || _isCreatorOf(slot, currentUserId)
+                    ? null
+                    : ReportAction(
+                        kind: 'map_audio',
+                        itemId: trackId,
+                        containerId: trackTarget,
+                        audioSource: calendar ? 'public_calendar' : 'substitute',
+                      ),
                 autoPlay: details.id.isNotEmpty && widget.focusedTargetId == details.id,
               ),
             if (showRequest && slot.isNewMember && details.postedDateDisplay != null) ...[
@@ -1041,7 +1049,7 @@ class _MapPinDetailsCardState extends State<MapPinDetailsCard> {
             ],
 
             // 5. Audio Track info (title + info) (visible label: "Audio Track info (title + info)", cleanly omitted if not present)
-            if (details.audioTrackTitle != null || details.audioTrackInfo != null) ...[
+            if (!hasTrack && (details.audioTrackTitle != null || details.audioTrackInfo != null)) ...[
               const SizedBox(height: 8),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

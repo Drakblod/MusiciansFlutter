@@ -25,6 +25,10 @@ class MockLifecycleFirebaseService extends FirebaseService {
   String? get currentUserId => 'user_musician_1';
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async {
     if (delayedFeedCompleter != null) {
       return delayedFeedCompleter!.future;
@@ -518,6 +522,8 @@ void main() {
   });
 
   group('FindGigsScreen Applied Tab Widget & Pipeline Tests', () {
+    // Keep the July/October and December fixtures on either side of today.
+    final gigs = FindGigsScreen(clock: () => DateTime(2026, 11, 2, 14));
     late MockLifecycleFirebaseService mockService;
     late MockLifecycleAppState appState;
 
@@ -545,7 +551,7 @@ void main() {
       mockService.feedRequests = [futureReq];
       mockService.appliedIds = {'sub_future_1'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -601,7 +607,7 @@ void main() {
       mockService.feedRequests = [julyReq, octReq, activeReq];
       mockService.appliedIds = {'sub_july_1', 'sub_oct_1', 'sub_future_ok'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -647,7 +653,7 @@ void main() {
       mockService.feedRequests = [cancelledReq, closedReq, filledReq];
       mockService.appliedIds = {'sub_cancelled', 'sub_closed', 'sub_filled'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -692,7 +698,7 @@ void main() {
       mockService.feedRequests = [slotA, slotB];
       mockService.appliedIds = {'slot_guitar'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -745,7 +751,7 @@ void main() {
       mockService.feedRequests = [reqPub, reqFeed];
       mockService.appliedIds = {'dup_req_1'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -773,7 +779,7 @@ void main() {
       mockService.feedRequests = [req1];
       mockService.appliedIds = {'revokable_req'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -816,7 +822,7 @@ void main() {
       mockService.appliedIds = {'req_user_a'};
       appState.switchUser('user_A');
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -874,7 +880,7 @@ void main() {
       final completer1 = Completer<List<SubRequest>>();
       mockService.delayedFeedCompleter = completer1;
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump(); // starts load 1
 
       // 2. Switch to User B
@@ -924,7 +930,7 @@ void main() {
       mockService.appliedIds = {'narrow_req'};
 
       await tester.pumpWidget(createTestApp(
-        child: const FindGigsScreen(),
+        child: gigs,
         appState: appState,
         size: const Size(320, 800),
       ));
@@ -956,7 +962,7 @@ void main() {
       mockService.feedRequests = [expiredReq];
       mockService.appliedIds = {'old_req'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -986,7 +992,7 @@ void main() {
       mockService.feedRequests = [req];
       mockService.appliedIds = {'safe_req'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -1024,7 +1030,7 @@ void main() {
       mockService.feedRequests = [req];
       mockService.appliedIds = {'full_field_req'};
 
-      await tester.pumpWidget(createTestApp(child: const FindGigsScreen(), appState: appState));
+      await tester.pumpWidget(createTestApp(child: gigs, appState: appState));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

@@ -13,6 +13,7 @@ import 'package:musicians_flutter/models/sub_request.dart';
 import 'package:musicians_flutter/utils/map_pin_details_helper.dart';
 import 'package:musicians_flutter/widgets/map_pin_details_card.dart';
 import 'package:musicians_flutter/widgets/audio_snippet_player.dart';
+import 'package:musicians_flutter/widgets/user_safety_actions.dart';
 
 import 'package:musicians_flutter/models/map_event_item.dart';
 import 'package:musicians_flutter/widgets/map_track.dart';
@@ -20,6 +21,8 @@ import 'package:musicians_flutter/services/storage_media_service.dart';
 import 'support/existing_map_pin.dart';
 
 class _TrackService extends StorageMediaService {
+  String title = 'Snö';
+  String info = 'Live in Solna';
   bool approved = false;
   String? reviewStatus;
   bool offline = false;
@@ -35,7 +38,8 @@ class _TrackService extends StorageMediaService {
       if (reviewStatus != null) return {'reviewStatus': reviewStatus};
       throw const MapTrackAccessDenied();
     }
-    return {'trackTitle': 'Snö', 'trackInfo': 'Live in Solna', 'contentType': 'audio/wav'};
+    return {'trackTitle': title, 'trackInfo': info, 'contentType': 'audio/wav',
+      if (reviewStatus == 'approved') 'reviewStatus': 'approved'};
   }
 
   @override
@@ -96,6 +100,10 @@ class MockFirebaseServiceForUploadParityTest extends FirebaseService {
   }
 
   List<SubRequest> storedFeed = [];
+
+  @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
 
   @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async => storedFeed;
@@ -232,6 +240,7 @@ void main() {
       SubRequest request(String type, bool visible) => SubRequest.fromJson({
         'RequestType': type, 'SubRequestId': 'slot', 'mapTrackId': id,
         'showOnMapView': visible, 'BandName': 'Ensemble', 'Status': 'published',
+        'audioSnippetTitle': 'Old track title', 'infoAudioTrack': 'Old description',
       }, 'slot');
       Future<void> showCard(SubRequest gig) async {
         await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
@@ -246,9 +255,17 @@ void main() {
       await showCard(event('public_calendar'));
       final calendar = tester.widget<MapTrackPlayer>(find.byType(MapTrackPlayer));
       expect((calendar.source, calendar.targetId, calendar.id), ('public_calendar', 'gig', id));
+      final eventReport = calendar.reportAction! as ReportAction;
+      expect((eventReport.audioSource, eventReport.itemId, eventReport.containerId),
+          ('public_calendar', id, 'gig'));
       await showCard(request('Substitute', true));
+      expect(find.text('Old track title'), findsNothing);
+      expect(find.text('Old description'), findsNothing);
       final slot = tester.widget<MapTrackPlayer>(find.byType(MapTrackPlayer));
       expect((slot.source, slot.targetId, slot.id), ('substitute', 'slot', id));
+      final slotReport = slot.reportAction! as ReportAction;
+      expect((slotReport.audioSource, slotReport.itemId, slotReport.containerId),
+          ('substitute', id, 'slot'));
       for (final other in [event('private_band'), request('Substitute', false),
           request('New Member', true), request('Other', true)]) {
         await showCard(other);
@@ -266,6 +283,52 @@ void main() {
       ))));
       await tester.pump();
     }
+
+    testWidgets('Long track notes expand without starting playback on a narrow pin', (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final media = _TrackService()
+        ..approved = true
+        ..reviewStatus = 'approved'
+        ..title = 'Vinter på Lidingö – Concert recording with the full band'
+        ..info = 'Recorded at the final concert in Stockholm. ' * 10;
+      // The real pin is scrollable, including the expanded notes.
+      await tester.pumpWidget(MaterialApp(home: Scaffold(
+        body: SingleChildScrollView(child: MapTrackPlayer(
+          id: 'myTrack', targetId: 'mySlot', source: 'substitute',
+          autoPlay: false, service: media,
+        )),
+      )));
+      await tester.pump();
+      final info = find.text(media.info.trim());
+      expect(find.text(media.title), findsOneWidget);
+      expect(find.text('Audio approved'), findsOneWidget);
+      expect(tester.widget<Text>(info).maxLines, 2);
+      expect(find.text('Play Audio'), findsOneWidget);
+      await tester.tap(find.text('Show more'));
+      await tester.pump();
+      expect(tester.widget<Text>(info).maxLines, isNull);
+      await tester.ensureVisible(find.text('Show less'));
+      await tester.pump();
+      await tester.tap(find.text('Show less'));
+      await tester.pump();
+      expect(tester.widget<Text>(info).maxLines, 2);
+      expect(media.reads, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Blank metadata gets a title fallback and no description or expand control', (tester) async {
+      final media = _TrackService()
+        ..approved = true
+        ..title = '  '
+        ..info = ' ';
+      await showAudio(tester, media);
+      expect(find.text('Audio Track'), findsOneWidget);
+      expect(find.text('Show more'), findsNothing);
+      expect(find.text('Audio approved'), findsNothing);
+      expect(find.text('Play Audio'), findsOneWidget);
+    });
 
     testWidgets('Owner can recheck pending music without reopening the pin', (tester) async {
       final media = _TrackService()..reviewStatus = 'pending';

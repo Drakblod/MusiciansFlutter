@@ -20,13 +20,43 @@ void main() {
   }, 'first');
   const first = LatLng(59.36, 18.14);
   const second = LatLng(59.37, 18.12);
+  const exactFirst = MapAddressMatch(first);
+  const exactSecond = MapAddressMatch(second);
+
+  test('an estimated street moves the marker but stays approximate and display-only', () async {
+    final session = MapAddressSession(lookup: (_) async => MapAddressMatch.fromResponse({
+      'latitude': first.latitude, 'longitude': first.longitude, 'approximate': true,
+    }));
+    final original = row.toJson();
+    await session.update([row], () {});
+    final marker = processUnifiedMapItems(
+      staffingAndPromoItems: [row], eventItems: [], addressPoint: session.pointFor,
+    ).single;
+    expect(marker.position, first);
+    expect(session.hasExactPoint(row), isFalse);
+    expect(row.toJson(), original);
+    expect(session.pointFor(row.copyWith(location: 'Agavägen 29, Lidingö')), isNull);
+    expect(session.hasExactPoint(row.copyWith(location: 'Agavägen 29, Lidingö')), isFalse);
+  });
+
+  test('legacy exact points stay exact and malformed provider results are ignored', () async {
+    final point = {'latitude': 59.36, 'longitude': 18.14};
+    final session = MapAddressSession(lookup: (_) async => MapAddressMatch.fromResponse(point));
+    await session.update([row], () {});
+    expect(session.pointFor(row), first);
+    expect(session.hasExactPoint(row), isTrue);
+    for (final data in [null, {}, {...point, 'approximate': 'true'},
+        {...point, 'latitude': 91}, {...point, 'longitude': 'bad'}]) {
+      expect(MapAddressMatch.fromResponse(data), isNull);
+    }
+  });
 
   test('two streets in one city resolve separately, shared roles only once', () async {
     final calls = <String>[];
     final other = row.copyWith(id: 'second', location: 'Gatan 3, Lidingö', requestType: 'Other');
     final session = MapAddressSession(lookup: (r) async {
       calls.add(r.location!);
-      return r.location == row.location ? first : second;
+      return r.location == row.location ? exactFirst : exactSecond;
     });
     final rows = [row, other, row.copyWith(id: 'drums', role: 'Drums')];
     await session.update(rows, () {});
@@ -49,7 +79,7 @@ void main() {
       extraFields: {'useBandMapAddress': true});
     final updated = member.copyWith(extraFields: {'memberPinRevision': 1});
     final session = MapAddressSession(lookup: (r) async =>
-        r.usesBandMapAddress ? null : r == member ? first : second);
+        r.usesBandMapAddress ? null : r == member ? exactFirst : exactSecond);
     await session.update([member, other, automatic], () {});
     expect(session.pointFor(member), first);
     expect(session.pointFor(other), second);
@@ -67,7 +97,7 @@ void main() {
     expect(session.pointFor(updated), second);
   });
 
-  test('two eligible New Member pins share a band lookup and stay selectable at different zooms', () async {
+  test('same-band roles keep the official point and separate cards regardless of feed order', () async {
     final member = row.copyWith(
       id: 'sax', subRequestId: 'sax', bandId: 'north', location: 'Lidingö', requestType: 'New Member',
       requestGroupId: 'same', extraFields: {'useBandMapAddress': true},
@@ -76,7 +106,7 @@ void main() {
     var calls = 0;
     final session = MapAddressSession(lookup: (item) async {
       calls++;
-      return item.bandId == 'north' ? first : null;
+      return item.bandId == 'north' ? exactFirst : null;
     });
     final other = member.copyWith(id: 'other', subRequestId: 'other', bandId: 'south');
     await session.update([member, secondRole, other], () {});
@@ -84,24 +114,21 @@ void main() {
     expect(session.pointFor(other), isNull);
     expect(session.pointFor(member.copyWith(showOnMapView: false)), isNull);
     expect(session.pointFor(member.copyWith(extraFields: {})), isNull);
-    List<UnifiedMapMarkerItem> pins(List<SubRequest> items, double zoom) =>
+    List<UnifiedMapMarkerItem> pins(List<SubRequest> items) =>
         processUnifiedMapItems(staffingAndPromoItems: items, eventItems: [],
-            zoom: zoom, addressPoint: session.pointFor);
-    expect(pins([member], 13).single.position, first);
-    final pair = pins([member, secondRole], 13);
-    expect(pair.length, 2);
-    expect(pair.first.position, isNot(pair.last.position));
-    final spacing = (pair.first.position.longitude - pair.last.position.longitude).abs() *
-        256 * (1 << 13) / 360;
-    expect(spacing, closeTo(44, 0.01));
-    expect(markersAtSelection(pair, member).single.primaryGig.id, 'sax');
-    expect(markersAtSelection(pair, secondRole).single.primaryGig.id, 'drums');
-    expect((pair.first.position.longitude + pair.last.position.longitude) / 2,
-        closeTo(first.longitude, 0.000001));
-    expect(pins([secondRole, member], 13).first.position, pair.first.position);
-    final zoomed = pins([member, secondRole], 14);
-    expect((zoomed.first.position.longitude - first.longitude).abs(),
-        closeTo((pair.first.position.longitude - first.longitude).abs() / 2, 0.000001));
+            addressPoint: session.pointFor);
+    expect(pins([member]).single.position, first);
+    for (final items in [[member, secondRole, other], [other, secondRole, member]]) {
+      final all = pins(items);
+      expect(all, hasLength(3));
+      final stack = markersAtSelection(all, member);
+      expect(stack.map((m) => m.primaryGig.id), ['drums', 'sax']);
+      expect(stack.map((m) => m.position), everyElement(first));
+      expect(stack.map((m) => m.originalPosition), everyElement(const LatLng(59.3642, 18.131)));
+      expect(stack.every((m) => m.groupedGigs.single == m.primaryGig), isTrue);
+      expect(markersAtSelection(all, secondRole), stack);
+      expect(markersAtSelection(all, other).single.position, const LatLng(59.3642, 18.131));
+    }
     expect(member.latitude, row.latitude);
     expect(session.pointFor(member), first);
   });
@@ -110,7 +137,7 @@ void main() {
     var calls = 0;
     final session = MapAddressSession(lookup: (_) async {
       calls++;
-      return first;
+      return exactFirst;
     });
     final rows = [
       row.copyWith(requestType: 'New Member'),
@@ -131,7 +158,7 @@ void main() {
   test('private event parts resolve independently and unknown streets keep city precision', () async {
     final a = row.copyWith(extraFields: {'isEventProjection': true, 'eventSource': 'private_band'});
     final b = a.copyWith(id: 'part-b', location: 'Unknown 999, Lidingö');
-    final session = MapAddressSession(lookup: (r) async => r == a ? first : null);
+    final session = MapAddressSession(lookup: (r) async => r == a ? exactFirst : null);
     await session.update([a, b], () {});
     expect(session.pointFor(a), first);
     expect(session.pointFor(b), isNull);
@@ -159,7 +186,7 @@ void main() {
       if (r == row) {
         throw FirebaseFunctionsException(code: 'permission-denied', message: 'Unavailable');
       }
-      return second;
+      return exactSecond;
     });
     await session.update([row, other], () {});
     expect(session.pointFor(row), isNull);
@@ -173,7 +200,7 @@ void main() {
     );
     final session = MapAddressSession(lookup: (item) async {
       if (item == row) throw TimeoutException('no response');
-      return second;
+      return exactSecond;
     });
     await session.update([row, member], () {});
     expect(session.pointFor(row), isNull);
@@ -181,17 +208,17 @@ void main() {
   });
 
   test('refresh rejects a stale official address even while its lookup is pending', () async {
-    final pending = Completer<LatLng?>();
+    final pending = Completer<MapAddressMatch?>();
     final member = row.copyWith(
       id: 'bass', bandId: 'north', location: 'Lidingö', requestType: 'New Member',
       extraFields: {'useBandMapAddress': true},
     );
     var calls = 0;
-    final session = MapAddressSession(lookup: (_) async => ++calls == 1 ? pending.future : second);
+    final session = MapAddressSession(lookup: (_) async => ++calls == 1 ? pending.future : exactSecond);
     final loading = session.update([member], () {});
     session.retryUnresolved();
     await session.update([member], () {});
-    pending.complete(first);
+    pending.complete(exactFirst);
     await loading;
     expect(calls, 2);
     expect(session.pointFor(member), second);
@@ -201,7 +228,7 @@ void main() {
     var count = 0;
     final session = MapAddressSession(lookup: (r) async {
       count++;
-      return r == row ? first : count == 2 ? null : second;
+      return r == row ? exactFirst : count == 2 ? null : exactSecond;
     });
     final other = row.copyWith(id: 'b', location: 'Stockholmsvägen 50, Lidingö');
     final rows = [row, other];
@@ -217,11 +244,11 @@ void main() {
   });
 
   test('discard a late lookup on account change or close', () async {
-    final pending = Completer<LatLng?>();
+    final pending = Completer<MapAddressMatch?>();
     final session = MapAddressSession(lookup: (_) => pending.future);
     final operation = session.update([row], () => fail('late update'));
     session.dispose();
-    pending.complete(first);
+    pending.complete(exactFirst);
     await operation;
     expect(session.pointFor(row), isNull);
   });

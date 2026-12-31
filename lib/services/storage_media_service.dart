@@ -103,6 +103,13 @@ class StorageMediaService {
       String? source, String? targetId}) async {
     final query = {'id': id, if (moderationReview) 'review': 'true',
       if (source != null) 'source': source, if (targetId != null) 'targetId': targetId};
+    return _download(query);
+  }
+
+  Future<Uint8List> reportedAudio(String id, String reportId) =>
+      _download({'id': id, 'review': 'true', 'reportId': reportId});
+
+  Future<Uint8List> _download(Map<String, String> query) async {
     final metadata = jsonDecode((await _request('GET', {...query, 'action':'metadata'})).body) as Map<String,dynamic>;
     final length = metadata['byteLength'] as int;
     final output = BytesBuilder(copy: false);

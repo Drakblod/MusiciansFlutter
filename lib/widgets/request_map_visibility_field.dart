@@ -1,12 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:provider/provider.dart';
 
 import '../models/canonical_location.dart';
+import '../providers/app_state.dart';
+import '../services/map_address_service.dart';
 import '../services/location_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/event_address_map.dart';
 import '../utils/sub_request_map_target.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// Shared wording for pin placement in the request and calendar forms.
 class MapPinLocationInfo extends StatelessWidget {
@@ -76,22 +80,80 @@ class MapPinLocationInfo extends StatelessWidget {
   }
 }
 
-class MapViewPreviewButton extends StatelessWidget {
-  const MapViewPreviewButton({super.key, required this.location, this.enabled = true});
+class MapViewPreviewButton extends StatefulWidget {
+  const MapViewPreviewButton({
+    super.key,
+    required this.location,
+    required this.address,
+    required this.bandId,
+    this.enabled = true,
+  }) : calendar = false;
+
+  const MapViewPreviewButton.calendar({
+    super.key,
+    required this.location,
+    required this.address,
+    this.enabled = true,
+  }) : calendar = true, bandId = null;
 
   final CanonicalLocation? location;
+  final String? address;
+  final String? bandId;
+  final bool calendar;
   final bool enabled;
 
   @override
+  State<MapViewPreviewButton> createState() => _MapViewPreviewButtonState();
+}
+
+class _MapViewPreviewButtonState extends State<MapViewPreviewButton> {
+  Object? _pending;
+
+  @override
+  void didUpdateWidget(MapViewPreviewButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled || oldWidget.address != widget.address ||
+        oldWidget.bandId != widget.bandId || oldWidget.calendar != widget.calendar ||
+        oldWidget.location?.precision != widget.location?.precision ||
+        oldWidget.location?.latitude != widget.location?.latitude ||
+        oldWidget.location?.longitude != widget.location?.longitude) {
+      _pending = null;
+    }
+  }
+
+  Future<void> _open() async {
+    if (_pending != null || !widget.enabled) return;
+    final location = widget.location!;
+    final address = widget.address?.trim() ?? '';
+    MapAddressMatch? match;
+    if (location.precision == LocationPrecision.city &&
+        (widget.calendar || widget.bandId != null) && eventLocationMapUri(address) != null) {
+      final app = context.read<AppState>();
+      final uid = app.currentUserId;
+      final token = Object();
+      setState(() => _pending = token);
+      try {
+        match = await app.firebaseService.previewMapAddress(address, bandId: widget.bandId);
+      } catch (_) {
+        // A timeout or unavailable service still leaves the known city usable.
+      }
+      if (!mounted || _pending != token) return;
+      setState(() => _pending = null);
+      if (app.currentUserId != uid || ModalRoute.of(context)?.isCurrent != true) return;
+    }
+    final target = SubRequestMapTarget.forPreview(location, match: match);
+    if (target != null) Navigator.of(context).pushNamed('/gig-map', arguments: target);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final target = SubRequestMapTarget.forPreview(location);
-    if (target == null) return const SizedBox.shrink();
+    if (widget.location?.hasValidCoordinates != true) return const SizedBox.shrink();
     return TextButton.icon(
-      icon: const Icon(Icons.map_outlined),
+      icon: _pending == null
+          ? const Icon(Icons.map_outlined)
+          : const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
       label: const Text('Open in Map View'),
-      onPressed: enabled
-          ? () => Navigator.of(context).pushNamed('/gig-map', arguments: target)
-          : null,
+      onPressed: widget.enabled && _pending == null ? _open : null,
     );
   }
 }

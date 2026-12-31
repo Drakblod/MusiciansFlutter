@@ -26,6 +26,7 @@ import '../utils/event_address_map.dart';
 import '../utils/member_band_location.dart';
 import '../models/user_profile.dart';
 import '../providers/app_state.dart';
+import '../services/route_observer.dart';
 import '../theme/app_theme.dart';
 import '../utils/band_event_presentation.dart';
 import '../utils/date_parser.dart' show formatBandEventRsvpDate;
@@ -125,6 +126,21 @@ class EventStaffingSection {
   CanonicalLocation? get currentPin {
     final pin = manualPin;
     return pin != null && locationController.text.trim() == pin.locationLabel ? pin : null;
+  }
+
+  // An older linked event can store street and city separately. Never
+  // borrow the event's town after the organizer edits the street.
+  String get previewAddress {
+    final address = locationController.text.trim();
+    final saved = part?.location ?? event.location;
+    if (LocationService.eventAddressKey(address) != LocationService.eventAddressKey(saved) ||
+        !RegExp(r"^[\p{L}\p{M} .'-]+\s+\d{1,5}\s?\p{L}?$", unicode: true).hasMatch(address)) {
+      return address;
+    }
+    final town = LocationService.resolveRecruitmentCity(
+      (part == null ? event.city : part!.city) ?? '',
+    );
+    return town == null ? address : '$address, ${town.locationLabel}';
   }
 
   void _invalidatePin() {
@@ -1542,10 +1558,16 @@ class _FindSubScreenState extends State<_FindSubForm> {
   Widget _requestMapPreview(EventStaffingSection section) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: section.locationController,
-        builder: (context, value, _) {
+        builder: (context, _, _) {
+          final address = section.previewAddress;
           final point = section.currentPin ?? _savedAddressLocation(section) ??
-              LocationService.resolveEventCity(value.text);
-          return MapViewPreviewButton(location: point, enabled: !_isSubmitting);
+              LocationService.resolveEventCity(address);
+          return MapViewPreviewButton(
+            location: point,
+            address: address,
+            bandId: widget.bandId,
+            enabled: !_isSubmitting,
+          );
         },
       );
 
@@ -1828,10 +1850,18 @@ class _FindSubScreenState extends State<_FindSubForm> {
         requests: requestsToSave,
         bandName: bandName,
       );
+      if (requestsToSave.any((request) => request.showOnMapView == true)) {
+        appRouteObserver.didPublishEventOrMapRequest();
+      }
 
-      if (!mounted) return;
+      if (!mounted || uid != appState.currentUserId) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          action: SnackBarAction(label: 'Manage Requests', onPressed: () {
+            if (!mounted || uid != appState.currentUserId) return;
+            Navigator.pushNamed(context, '/sub-request-responses',
+                arguments: {'bandId': effectiveBandId});
+          }),
           content: Text('${requestsToSave.length} substitute position(s) published successfully!'
               '${submittedTrack ? ' Audio will be available after review.' : ''}'),
           backgroundColor: AppTheme.success,
@@ -2705,6 +2735,8 @@ class _FindSubScreenState extends State<_FindSubForm> {
                     Wrap(children: [
                       MapViewPreviewButton(
                         location: _memberPin ?? _newMemberCanonicalLocation,
+                        address: _memberBandLocation?.streetAddress,
+                        bandId: widget.bandId,
                         enabled: !_isSubmitting,
                       ),
                       TextButton(
@@ -4082,6 +4114,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
         requests: [req],
         bandName: effectiveBandName,
       );
+      if (req.showOnMapView == true) {
+        appRouteObserver.didPublishEventOrMapRequest();
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -4415,6 +4450,9 @@ class _FindSubScreenState extends State<_FindSubForm> {
         requests: [req],
         bandName: effectiveBandName,
       );
+      if (req.showOnMapView == true) {
+        appRouteObserver.didPublishEventOrMapRequest();
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

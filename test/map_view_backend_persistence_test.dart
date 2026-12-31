@@ -89,6 +89,10 @@ class MockFirebaseServiceForPersistenceTest extends FirebaseService {
   Future<List<SubRequest>> getAllSubRequestsAsync() async => storedRequests;
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async {
     final all = await getAllSubRequestsAsync();
     return all.where((r) {
@@ -471,7 +475,7 @@ void main() {
         role: 'Lead Trumpet',
         requestType: 'Substitute',
         status: 'open',
-        date: '2026-11-25',
+        date: DateTime.now().add(const Duration(days: 2)).toIso8601String(),
       );
       appState.mockService.storedRequests = [staffingReq];
 

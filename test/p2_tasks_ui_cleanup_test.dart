@@ -48,6 +48,10 @@ class MockFirebaseService extends FirebaseService {
   }
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async {
     return [];
   }

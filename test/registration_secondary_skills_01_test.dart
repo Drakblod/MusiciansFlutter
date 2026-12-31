@@ -114,6 +114,10 @@ class SkillService extends FirebaseService {
   @override
   Future<void> initializePushNotifications() async {}
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async => requests;
   @override
   Future<Set<String>> getUserAppliedSubRequestIdsAsync(String userId) async => {};

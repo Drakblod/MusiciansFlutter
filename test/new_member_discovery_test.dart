@@ -1,12 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:musicians_flutter/utils/map_crosshair_targeting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:musicians_flutter/main.dart';
+import 'package:musicians_flutter/models/canonical_location.dart';
+import 'package:musicians_flutter/services/map_address_service.dart';
+import 'package:musicians_flutter/utils/sub_request_map_target.dart';
 import 'package:musicians_flutter/models/request_management_access.dart';
 import 'package:musicians_flutter/models/sub_request.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
@@ -27,6 +33,17 @@ import 'support/bounded_ui_pump.dart';
 
 const creator = 'user_alice_creator';
 const musician = 'user_bob_recipient';
+
+class _LidingoMap extends Fake implements GoogleMapController {
+  @override
+  Future<LatLngBounds> getVisibleRegion() async => LatLngBounds(
+    southwest: const LatLng(59.32, 18.09),
+    northeast: const LatLng(59.4, 18.18),
+  );
+
+  @override
+  Future<void> setMapStyle(String? mapStyle) async {}
+}
 
 class _Gigs extends MockFindGigsFirebaseService {
   _Gigs(this.uid);
@@ -249,52 +266,152 @@ void main() {
     },
   );
 
+  Future<MockUnifiedFirebaseService> openMap(
+    WidgetTester tester,
+    Future<Object?> Function(Map parameters) lookup, {
+    SubRequestMapTarget? preview,
+  }) async {
+    const channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.cloud_functions_platform_interface.CloudFunctionsHostApi.call',
+      StandardMessageCodec(),
+    );
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
+      final call = (message as List).single as Map;
+      expect(call['functionName'], 'resolveMapAddress');
+      return lookup(call['parameters'] as Map);
+    });
+    addTearDown(() => messenger.setMockDecodedMessageHandler<Object?>(channel, null));
+    final service = MockUnifiedFirebaseService()..setCurrentUserId(musician);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: MockUnifiedAppState(service),
+        child: MaterialApp(home: GigMapPage(showDemoData: false, requestTarget: preview)),
+      ),
+    );
+    await tester.pump();
+    tester.widget<GoogleMap>(find.byType(GoogleMap)).onMapCreated!(_LidingoMap());
+    return service;
+  }
+
   testWidgets(
-    'Lidingö map shows public and favorite pins, hides list-only and clears revoked pins',
+    'Lidingö keeps one stationary pin and separate cards before and after the official lookup',
     (tester) async {
-      final service = MockUnifiedFirebaseService()..setCurrentUserId(musician);
-      await tester.pumpWidget(
-        ChangeNotifierProvider<AppState>.value(
-          value: MockUnifiedAppState(service),
-          child: const MaterialApp(home: GigMapPage(showDemoData: false)),
-        ),
-      );
-      await tester.pump();
+      final lookup = Completer<Object?>();
+      final calls = <Map>[];
+      final service = await openMap(tester, (parameters) {
+        calls.add(parameters);
+        return lookup.future;
+      });
       GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
+      MapPinDetailsCard card() => tester.widget<MapPinDetailsCard>(find.byType(MapPinDetailsCard));
       final open = row('open', 'visible');
       final favorite = row('favorite');
       service.subRequestController.add([open, row('list'), favorite]);
       await tester.pump();
-      expect(map().markers, hasLength(2));
-      // Shared addresses fan out around the original point so each pin is selectable.
-      final points = map().markers.map((m) => m.position).toList();
-      expect(points.first, isNot(points.last));
-      expect(
-        (points.first.latitude + points.last.latitude) / 2,
-        closeTo(59.3642, 0.00001),
-      );
-      expect(
-        (points.first.longitude + points.last.longitude) / 2,
-        closeTo(18.131, 0.00001),
-      );
-      map().markers
-          .singleWhere((m) => m.markerId.value.endsWith(favorite.id!))
-          .onTap!();
+      const city = LatLng(59.3642, 18.131);
+      expect(map().markers.single.position, city);
+      expect(calls, hasLength(1));
+      expect(calls.single['address'], 'Lidingö');
+      map().markers.single.onTap!();
       await tester.pump();
-      expect(
-        tester.widget<MapPinDetailsCard>(find.byType(MapPinDetailsCard)).gig.id,
-        favorite.id,
-      );
+      expect(find.text('At this location · 1 of 2'), findsOneWidget);
+      expect(find.text('Approximate Location'), findsOneWidget);
+      final first = card().gig.id;
+      await tester.tap(find.byTooltip('Next at this location'));
+      await tester.pump();
+      final second = card().gig.id;
+      expect({first, second}, {open.id, favorite.id});
+      expect(card().groupedGigs!.single.id, second);
+      const official = LatLng(59.35, 18.15);
+      lookup.complete([{'latitude': official.latitude, 'longitude': official.longitude}]);
+      await tester.pump();
+      await tester.pump();
+      expect(map().markers.single.position, official);
+      expect(find.text('Approximate Location'), findsNothing);
+      expect(find.textContaining('Agavägen'), findsNothing);
+      for (final zoom in [10.0, 14.0, 18.0]) {
+        final dy = GigMapPageState.crosshairYOffset *
+            MapCrosshairTargeting.metersPerPixel(official.latitude, zoom) / 111139;
+        map().onCameraMove!(CameraPosition(
+          target: LatLng(official.latitude + dy, official.longitude), zoom: zoom,
+        ));
+        map().onCameraIdle!();
+        await tester.pump();
+        expect(map().markers.single.position, official);
+        expect(card().gig.id, second);
+      }
+      expect(calls, hasLength(1));
+      card().onClose!();
+      await tester.pump();
+      map().onCameraIdle!();
+      await tester.pump();
+      expect(find.byType(MapPinDetailsCard), findsNothing);
+
+      map().markers.single.onTap!();
+      await tester.pump();
+      if (card().gig.id != favorite.id) {
+        await tester.tap(find.byTooltip('Previous at this location'));
+        await tester.pump();
+      }
+      expect(card().gig.id, favorite.id);
       service.subRequestController.add([open]);
       await tester.pump();
-      expect(map().markers.single.position, const LatLng(59.3642, 18.131));
+      expect(map().markers.single.position, official);
       expect(find.byType(MapPinDetailsCard), findsNothing);
+      map().markers.single.onTap!();
+      await tester.pump();
+      expect(card().gig.id, open.id);
+      expect(find.byTooltip('Next at this location'), findsNothing);
       service.subRequestController.add([open.copyWith(status: 'assigned')]);
       await tester.pump();
       expect(map().markers, isEmpty);
+      expect(find.byType(MapPinDetailsCard), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('A preview at the same address keeps both published roles accessible and a nearby manual pin distinct', (tester) async {
+    const official = LatLng(59.35, 18.15);
+    const nearby = LatLng(59.3501, 18.15);
+    final preview = SubRequestMapTarget.forPreview(
+      CanonicalLocation.city(cityName: 'Lidingö', latitude: 59.3642, longitude: 18.131),
+      match: const MapAddressMatch(official),
+    )!;
+    final open = row('open', 'visible');
+    final favorite = row('favorite');
+    final manual = open.copyWith(
+      id: 'manual', subRequestId: 'manual', extraFields: {'memberPinRevision': 1},
+    );
+    final service = await openMap(tester, (parameters) async {
+      final point = parameters['id'] == 'manual' ? nearby : official;
+      return [{'latitude': point.latitude, 'longitude': point.longitude}];
+    }, preview: preview);
+    service.subRequestController.add([open, favorite, manual]);
+    await pumpUiTransitions(tester);
+    GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
+    MapPinDetailsCard card() => tester.widget<MapPinDetailsCard>(find.byType(MapPinDetailsCard));
+    expect(map().markers.map((m) => m.position), unorderedEquals([official, nearby]));
+    final pin = map().markers.singleWhere((m) => m.markerId.value == preview.id);
+    expect(pin.position, official);
+    expect(find.byType(MapPinDetailsCard), findsNothing);
+    pin.onTap!();
+    await tester.pump();
+    expect(find.text('At this location · 1 of 2'), findsOneWidget);
+    final first = card().gig.id;
+    await tester.tap(find.byTooltip('Next at this location'));
+    await tester.pump();
+    expect({first, card().gig.id}, {open.id, favorite.id});
+    map().markers.singleWhere((m) => m.position == nearby).onTap!();
+    await tester.pump();
+    expect(card().gig.id, 'manual');
+    expect(find.byTooltip('Next at this location'), findsNothing);
+    service.subRequestController.add([]);
+    await tester.pump();
+    expect(map().markers.single.markerId.value, preview.id);
+    expect(find.byType(MapPinDetailsCard), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test(
     'New Member stream handles open and active statuses and honors favorite metadata',

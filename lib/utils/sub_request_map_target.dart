@@ -1,6 +1,7 @@
 import '../models/canonical_location.dart';
 import '../models/sub_request.dart';
 import '../services/location_service.dart';
+import '../services/map_address_service.dart';
 
 class SubRequestMapTarget {
   const SubRequestMapTarget._({
@@ -9,6 +10,7 @@ class SubRequestMapTarget {
     required this.latitude,
     required this.longitude,
     required this.approximate,
+    this.addressPreview = false,
   });
 
   final String id;
@@ -17,15 +19,19 @@ class SubRequestMapTarget {
   final double longitude;
   final bool approximate;
 
-  /// A local draft has no published request or address lookup to fetch.
-  static SubRequestMapTarget? forPreview(CanonicalLocation? location) {
+  // Estimated streets use the same close zoom as manual pins.
+  final bool addressPreview;
+
+  /// Pass only a display point to the map, never the draft address or band.
+  static SubRequestMapTarget? forPreview(CanonicalLocation? location, {MapAddressMatch? match}) {
     if (location == null || !location.hasValidCoordinates) return null;
     return SubRequestMapTarget._(
       id: 'request-preview',
       request: null,
-      latitude: location.latitude!,
-      longitude: location.longitude!,
-      approximate: location.precision == LocationPrecision.city,
+      latitude: match?.point.latitude ?? location.latitude!,
+      longitude: match?.point.longitude ?? location.longitude!,
+      approximate: match?.approximate ?? (location.precision == LocationPrecision.city),
+      addressPreview: match != null,
     );
   }
 

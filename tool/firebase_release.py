@@ -15,9 +15,10 @@ HOURLY = 'checkEventReminders'
 FIRST_GEN = {HOURLY, 'onBandEventCreated'}
 # Install readers before any job or callable can publish a new receipt.
 # The audio and map changes use existing rules. No rules release is needed.
+AUDIO_ALERT = 'onAudioReportCreated'
 READERS = ('listNotificationFeed', 'resolveNotification', 'markFeatureNotificationsRead',
-           'resolveMapAddress')
-PUBLISHERS = ('publishSubRequestGroup', 'storageMedia', 'onBandEventCreated',
+           'resolveMapAddress', AUDIO_ALERT)
+PUBLISHERS = ('publishSubRequestGroup', 'storageMedia', 'userSafety', 'onBandEventCreated',
               'triggerEventReminder', HOURLY, SHORT)
 TARGETS = (READERS, PUBLISHERS)
 
@@ -42,13 +43,16 @@ def commands(mode, sha, confirm):
             for group in TARGETS]
 
 
-def check_targets(functions, databases):
+def check_targets(functions, databases, *, allow_new_audio_trigger=False):
     require(any(db['name'] == INSTANCE and db['location'] == REGION
                 and db['type'].lower() == 'default_database' and db['state'].lower() == 'active'
                 for db in databases), 'Wrong or unavailable default database')
     short = None
     for name in (*READERS, *PUBLISHERS):
         rows = [f for f in functions if f['id'] == name]
+        if allow_new_audio_trigger and name == AUDIO_ALERT and not rows:
+            print('First deployment will create the audio report trigger.', flush=True)
+            continue
         require(len(rows) == 1, 'Expected one function: ' + name)
         row = rows[0]
         v1 = name in FIRST_GEN
@@ -58,6 +62,9 @@ def check_targets(functions, databases):
                 and row.get('serviceAccount') == (APPENGINE if v1 else COMPUTE)
                 and row.get('runtime') == 'nodejs22',
                 'Check region, project, generation, runtime and service account for ' + name)
+        if name == AUDIO_ALERT:
+            require((row.get('eventTrigger') or {}).get('eventType') ==
+                    'google.firebase.database.ref.v1.created', 'Unexpected audio report trigger')
         if name in (SHORT, HOURLY):
             require('scheduleTrigger' in row, 'Expected a scheduled function: ' + name)
         if name == SHORT:
@@ -104,7 +111,7 @@ def main():
     stages = commands(env['RELEASE_MODE'], sha, env.get('CONFIRM_SHA'))
     current_main(sha)
     databases = inventory('database:instances:list')
-    short = check_targets(inventory('functions:list'), databases)
+    short = check_targets(inventory('functions:list'), databases, allow_new_audio_trigger=True)
     check_scheduler(short)
     print('Verified Musicians release targets at', sha, flush=True)
     if not stages:

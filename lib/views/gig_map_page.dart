@@ -520,7 +520,7 @@ class _RequestMapState extends State<GigMapPage> {
   Widget build(BuildContext context) {
     final request = widget.requestTarget!;
     final street = _addresses.pointFor(request.request!);
-    final approximate = request.approximate && street == null;
+    final approximate = request.approximate && !_addresses.hasExactPoint(request.request!);
     final position = street ?? LatLng(request.latitude, request.longitude);
     return Scaffold(
       appBar: AppBar(title: const Text('Map View')),
@@ -536,7 +536,7 @@ class _RequestMapState extends State<GigMapPage> {
               key: ValueKey(position),
               initialCameraPosition: CameraPosition(
                 target: position,
-                zoom: approximate ? 10 : 16,
+                zoom: street == null && approximate ? 10 : 16,
               ),
               markers: {
                 Marker(
@@ -633,6 +633,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   List<SubRequest> _allGigs = [];
   final Set<String> _appliedGigIds = {};
   bool _isLoading = true;
+  int? _publicationWhenCovered;
   String? _selectedMainCategory;
   String? _selectedSubCategory;
   final Set<MapMusicFilter> _musicFilters = MapMusicFilter.values.toSet();
@@ -688,7 +689,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
   // MAP-02 Automatic Crosshair Targeting State
   late final CameraPosition _initialCameraPosition;
   late CameraPosition _currentCameraPosition;
-  late double _pinLayoutZoom;
 
   LatLng? get _previewPoint {
     final preview = widget.requestTarget;
@@ -700,7 +700,8 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     if (point == null) {
       return const CameraPosition(target: LatLng(59.3293, 18.0686), zoom: 12.5);
     }
-    final zoom = widget.requestTarget!.approximate ? 11.0 : 16.0;
+    final target = widget.requestTarget!;
+    final zoom = target.approximate && !target.addressPreview ? 11.0 : 16.0;
     return CameraPosition(target: _getCameraCenterForCrosshair(point, zoom), zoom: zoom);
   }
 
@@ -1395,7 +1396,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     super.initState();
     _initialCameraPosition = _startCamera();
     _currentCameraPosition = _initialCameraPosition;
-    _pinLayoutZoom = _initialCameraPosition.zoom;
     _loadMapStylePref();
     _loadGuideBannerPref();
     _initNotePins();
@@ -1457,6 +1457,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
   @override
   void didPushNext() {
+    _publicationWhenCovered = appRouteObserver.publicationRevision;
     // Another screen was pushed on top of GigMapPage (e.g. Edit Band, Inbox, Profile, Settings)
     _liveBlinkTimer?.cancel();
     _visibilityBoundaryTimer?.cancel();
@@ -1480,10 +1481,15 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
 
   @override
   void didPopNext() {
-    // User popped the screen that was covering GigMapPage and returned back
     _startLiveBlinkTimer();
-    setState(() {});
-    _reconcileSelectedGigSafety();
+    final previous = _publicationWhenCovered;
+    _publicationWhenCovered = null;
+    if (previous != null && previous != appRouteObserver.publicationRevision) {
+      _selectMainFilter('All');
+    } else {
+      setState(() {});
+      _reconcileSelectedGigSafety();
+    }
     _scheduleNextVisibilityBoundaryCheck();
     if (widget.showDemoData && _audioController != null) {
       if (!_audioController!.isAudioStopped && !_audioController!.isMuted) {
@@ -2321,7 +2327,12 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           (m) => m.primaryGig.canonicalTargetId == bestTarget.id)) {
       return;
     }
-    if (bestTarget.id == _manuallyClosedTargetId) {
+    // A shared pin may target a different role than the page just closed.
+    final closedId = _manuallyClosedTargetId;
+    if (closedId != null && (closedId == bestTarget.id ||
+        (bestTarget.subRequest != null &&
+            markersAtSelection(markerItems, bestTarget.subRequest!).any(
+              (m) => m.primaryGig.canonicalTargetId == closedId)))) {
       return;
     }
 
@@ -2412,23 +2423,47 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
       staffingAndPromoItems: staffingAndPromoItems,
       eventItems: eventItems,
       addressPoint: _addresses.pointFor,
-      zoom: _pinLayoutZoom,
       now: DateTime.now(),
     );
   }
 
   Set<Marker> _buildMarkers(List<UnifiedMapMarkerItem> markerItems) {
-    final gigMarkers = markerItems.map((unified) {
+    // Collapse only the drawn symbol. The pager still receives every visible
+    // request separately, including its own permissions and application ID.
+    final gigMarkers = <Marker>{};
+    final recruitmentPoints = <LatLng>{};
+    final preview = widget.requestTarget;
+    UnifiedMapMarkerItem? atPreview;
+    for (final unified in markerItems) {
+      if (unified.kind == MapItemKind.newMemberRequest) {
+        if (!recruitmentPoints.add(unified.position)) continue;
+        if (unified.position == _previewPoint) {
+          atPreview = unified;
+          continue;
+        }
+      }
       final primary = unified.primaryGig;
-      return Marker(
+      gigMarkers.add(Marker(
         markerId: MarkerId(unified.id),
         position: unified.position,
         icon: _getMarkerColor(primary),
         anchor: const Offset(0.321, 0.716),
         infoWindow: InfoWindow.noText,
         onTap: () => _selectMarker(unified),
-      );
-    }).toSet();
+      ));
+    }
+    // A draft is never a page in the public stack. Keep the published
+    // requests reachable when the preview covers their exact point.
+    if (preview != null) {
+      final published = atPreview;
+      gigMarkers.add(Marker(
+        markerId: MarkerId(preview.id),
+        position: _previewPoint!,
+        zIndexInt: 1,
+        consumeTapEvents: true,
+        onTap: published == null ? _recenterPreview : () => _selectMarker(published),
+      ));
+    }
 
     final Set<Marker> realLiveMarkers = {};
     if (FeatureFlags.enableRealLiveBroadcasts && _activeRealBroadcasts.isNotEmpty) {
@@ -3607,16 +3642,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     final markerItems = _unifiedMapItems(filteredGigs);
     final markers = _buildMarkers(markerItems);
     final preview = widget.requestTarget;
-    // Keep unsaved locations local to this route, outside feeds, counts and clusters.
-    if (preview != null) {
-      markers.add(Marker(
-        markerId: MarkerId(preview.id),
-        position: _previewPoint!,
-        zIndexInt: 1,
-        consumeTapEvents: true,
-        onTap: _recenterPreview,
-      ));
-    }
 
     return Scaffold(
       appBar: const CustomTopBar(showBack: true),
@@ -3627,8 +3652,15 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
           child: ListTile(
             leading: const Icon(Icons.location_on, color: AppTheme.secondaryAccent),
             title: const Text('Pin preview', style: TextStyle(color: Colors.white)),
-            subtitle: Text(preview.approximate ? 'Approximate Location' : 'Selected location',
-                style: const TextStyle(color: Colors.white70)),
+            subtitle: Text(
+              switch ((preview.addressPreview, preview.approximate)) {
+                (true, true) => 'Approximate street location',
+                (true, false) => 'Address preview',
+                (false, true) => 'Approximate city location',
+                (false, false) => 'Selected location',
+              },
+              style: const TextStyle(color: Colors.white70),
+            ),
             trailing: IconButton(
               tooltip: 'Recenter preview',
               icon: const Icon(Icons.center_focus_strong, color: Colors.white),
@@ -3682,9 +3714,6 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
                 _evaluateCrosshairTargeting(markerItems);
               },
               onCameraIdle: () {
-                if ((_pinLayoutZoom - _currentCameraPosition.zoom).abs() > 0.01) {
-                  setState(() => _pinLayoutZoom = _currentCameraPosition.zoom);
-                }
                 _locateStreets();
                 final crosshairPos = _getCrosshairMapCoordinate(_currentCameraPosition.target, _currentCameraPosition.zoom);
                 if (widget.showDemoData && _mapController != null) {
@@ -4415,7 +4444,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
             ),
           MapPinDetailsCard(
             key: ValueKey(gig.canonicalTargetId),
-            addressLocated: _addresses.pointFor(gig) != null,
+            addressLocated: _addresses.hasExactPoint(gig),
             gig: gig,
             groupedGigs: _selectedGroupMembers,
             appState: appState,
@@ -4656,6 +4685,30 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     );
   }
 
+  void _selectMainFilter(String label) {
+    final isAll = label == 'All';
+    if (widget.showDemoData) _audioController?.setFocusedTargetId(null);
+    setState(() {
+      _selectedMainCategory = isAll || _selectedMainCategory == label ? null : label;
+      if (isAll) _musicFilters.addAll(MapMusicFilter.values);
+      _selectedSubCategory = null;
+      if (_selectedMainCategory != 'Sub & Member Search') {
+        _instrumentQuery = '';
+        _instrumentSearchController.clear();
+        _showInstrumentSearch = false;
+      }
+      _selectedGig = null;
+      _selectedGroupMembers = null;
+      _selectedRehearsal = null;
+      _focusedTargetId = null;
+      _isAutoSelected = false;
+      _manuallyClosedTargetId = null;
+    });
+    final profile = context.read<AppState>().currentUserProfile;
+    _locateStreets();
+    _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(profile)));
+  }
+
   Widget _buildMainFilterChip(String label, int count, {String? displayLabel}) {
     final isAll = label == 'All';
     final isSelected = isAll
@@ -4665,29 +4718,7 @@ class GigMapPageState extends State<GigMapPage> with WidgetsBindingObserver, Rou
     final chip = Padding(
       padding: const EdgeInsets.only(right: 4.0),
       child: GestureDetector(
-        onTap: () {
-          if (widget.showDemoData) {
-            _audioController?.setFocusedTargetId(null);
-          }
-          setState(() {
-            _selectedMainCategory = isAll || isSelected ? null : label;
-            if (isAll) _musicFilters.addAll(MapMusicFilter.values);
-            _selectedSubCategory = null;
-            if (_selectedMainCategory != 'Sub & Member Search') {
-              _instrumentQuery = '';
-              _instrumentSearchController.clear();
-              _showInstrumentSearch = false;
-            }
-            _selectedGig = null;
-            _selectedRehearsal = null;
-            _focusedTargetId = null;
-            _isAutoSelected = false;
-            _manuallyClosedTargetId = null;
-          });
-          final appState = Provider.of<AppState>(context, listen: false);
-          _locateStreets();
-          _evaluateCrosshairTargeting(_unifiedMapItems(_getFilteredGigs(appState.currentUserProfile)));
-        },
+        onTap: () => _selectMainFilter(label),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
           decoration: BoxDecoration(

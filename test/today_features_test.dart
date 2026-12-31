@@ -22,6 +22,10 @@ class MockFeatureFirebaseService extends Fake implements FirebaseService {
   String? lastRsvpEventId;
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async => feedRequests;
 
   @override

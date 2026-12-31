@@ -5,6 +5,7 @@ const {HttpsError} = require('firebase-functions/v2/https');
 const {key, manualInvite, memberEvent, excludedIds} = require('./event_read_models');
 const {currentMember, authorizedEvent} = require('./notification_access');
 const authority = require('./membership_authority');
+const {openAudioReport, currentModerator} = require('./moderation_alerts');
 const {withContentWrite} = require('./account_deletion');
 
 // This small denylist is a first-line filter. Reports and human review handle
@@ -187,6 +188,17 @@ async function rsvpNoteTarget(db, uid, input) {
 async function target(db, uid, input) {
   const {kind, id, containerId} = input;
   if (!key(id)) throw badInput();
+  if (kind === 'map_audio') {
+    if (!key(containerId) || !/^[a-f0-9]{32}$/.test(id) ||
+        !['public_calendar', 'substitute'].includes(input.source)) throw badInput();
+    // Require the same published pin, audience, track and expiry as playback.
+    const {readable} = require('./storage_media');
+    const track = await readable(db, uid, id, false, {source: input.source, targetId: containerId});
+    if (track.kind !== 'mapTrack' || track.ownerId === uid) throw unavailable();
+    return {ownerId: track.ownerId, source: input.source, evidence: {
+      trackTitle: track.trackTitle, trackInfo: track.trackInfo || '', contentType: track.contentType,
+    }};
+  }
   if (rsvpNoteKinds.has(kind)) return rsvpNoteTarget(db, uid, input);
   const category = Object.hasOwn(categories, kind) ? categories[kind] : null;
   let path, fields, record, ownerId;
@@ -263,10 +275,13 @@ async function target(db, uid, input) {
 }
 
 async function report(db, uid, input) {
-  if (!reasons.has(input.reason) || (input.note != null &&
+  const copyright = input.kind === 'map_audio' && input.reason === 'copyright';
+  if ((!copyright && !reasons.has(input.reason)) || (input.note != null &&
       (typeof input.note !== 'string' || input.note.length > 500))) throw badInput();
   const item = await target(db, uid, input);
-  const id = rsvpNoteKinds.has(input.kind) ? digest([uid, input.kind, item.path, item.evidence]) :
+  // One recording can be shared by multiple Substitute positions.
+  const id = input.kind === 'map_audio' ? digest([uid, input.kind, input.id]) :
+    rsvpNoteKinds.has(input.kind) ? digest([uid, input.kind, item.path, item.evidence]) :
     digest([uid, input.kind, input.containerId ?? null, input.id]);
   // One queue item per reporter/target. Retrying preserves the first report.
   await db.ref('moderationReports/' + id).transaction(existing => existing || {
@@ -405,9 +420,10 @@ async function review(admin, db, uid, input) {
   }
   const ref = db.ref('moderationReports/' + input.reportId);
   const candidate = (await ref.get()).val();
+  if (candidate?.kind === 'map_audio' && !openAudioReport(candidate, uid)) throw unavailable();
   const apply = () => applyReview(admin, db, uid, input, ref);
   const personalHide = input.decision === 'hide' &&
-    ['profile', 'listing', 'public_event'].includes(candidate?.kind);
+    ['profile', 'listing', 'public_event', 'map_audio'].includes(candidate?.kind);
   return (candidate?.type === 'media' || personalHide) && candidate.ownerId
     ? withContentWrite(db, candidate.ownerId, apply)
     : apply();
@@ -427,6 +443,18 @@ async function applyReview(admin, db, uid, input, ref) {
         const {reviewMedia} = require('./storage_media');
         await reviewMedia(db, row, input.decision === 'approve');
       } else if (input.decision !== 'dismiss') throw badInput();
+    } else if (row.kind === 'map_audio' && input.decision === 'hide') {
+      // Revoke the immutable recording, not the event, slot or any replacement.
+      const media = db.ref('storageMediaObjects/' + row.itemId);
+      const change = await media.transaction(record => {
+        // A cold RTDB transaction can start with null. Return null to retry
+        // against the server value, never create a missing object.
+        if (record == null) return null;
+        if (record?.kind !== 'mapTrack' || record.ownerId !== row.ownerId ||
+            !['ready', 'hidden'].includes(record.state)) return;
+        return {...record, state: 'hidden'};
+      });
+      if (!change.committed || !change.snapshot.exists()) throw unavailable();
     } else if (input.decision === 'hide') await hide(db, row);
     else if (input.decision !== 'dismiss') throw badInput();
     await ref.update({status: input.decision, reviewedAt: Date.now()});
@@ -443,6 +471,8 @@ async function handler(admin, request) {
   const db = admin.database();
   await assertActive(db, uid);
   const input = request.data || {};
+  if (['queue', 'review'].includes(input.action) &&
+      (request.auth.token?.ugcModerator !== true || !await currentModerator(admin, uid))) throw denied();
   switch (input.action) {
     case 'report': return report(db, uid, input);
     case 'block':
@@ -474,16 +504,18 @@ async function handler(admin, request) {
       return {moderator, hasPending};
     }
     case 'queue': {
-      if (request.auth.token?.ugcModerator !== true) throw denied();
-      const pending = (await db.ref('moderationReports').orderByChild('status').equalTo('pending').limitToFirst(100).get()).val();
-      return {items: Object.entries(pending || {}).map(([id, row]) => ({
+      const focus = input.reportId;
+      if (focus != null && !key(focus)) throw badInput();
+      const pending = focus ? {[focus]: await at(db, 'moderationReports/' + focus)} :
+        (await db.ref('moderationReports').orderByChild('status').equalTo('pending').limitToFirst(100).get()).val();
+      return {items: Object.entries(pending || {}).filter(([, row]) =>
+        (!focus && row?.kind !== 'map_audio') || openAudioReport(row, uid)).map(([id, row]) => ({
         id, type: row.type, kind: row.kind, createdAt: row.createdAt, evidence: row.evidence,
         itemId: row.itemId, reason: row.reason, note: row.note, context: row.context,
         canSuspend: Boolean(row.ownerId && row.ownerId !== uid),
       }))};
     }
     case 'review':
-      if (request.auth.token?.ugcModerator !== true) throw denied();
       return review(admin, db, uid, input);
     default: throw badInput();
   }

@@ -354,6 +354,55 @@ for (const rules of ['database.rules.json', 'database.transitional.rules.json'])
       assert.deepEqual(Buffer.from(await published.arrayBuffer()),bytes);
     });
 
+    it('routes a reported recording to a moderator, previews privately and withdraws only the audio', async () => {
+      const bytes = Buffer.from('synthetic media for an isolated test');
+      const start = await send('alice','POST',{action:'begin'}, {
+        kind:'mapTrack', fileName:'test.wav', contentType:'audio/wav', byteLength:bytes.length,
+        trackTitle:'Test recording', trackInfo:'Test performers',
+      });
+      assert.equal(start.status, 200);
+      const {id} = await start.json();
+      assert.equal((await send('alice','PUT',{action:'part',id,index:'0'},bytes)).status,200);
+      assert.equal((await send('alice','POST',{action:'finish',id})).status,200);
+      await safety('moderator','review',{reportId:'media_' + id,decision:'approve'});
+      const targetId = 'ac_' + tag;
+      const pin = {source:'public_calendar', targetId, id};
+      const calendar = {title:'Test concert', createdBy:uids.alice, status:'published',
+        startDateTime:'2099-12-10T18:00:00Z', endDateTime:'2099-12-10T20:00:00Z',
+        mapTrackId:id, latitude:59.36, longitude:18.001, locationPrecision:'city'};
+      await ref('PublicEvents/' + targetId).set(calendar);
+      const feed = 'publicMapEventFeed/event:public:' + targetId;
+      for (let i=0; i<150 && (await read(feed))?.mapTrackId !== id; ++i) {
+        await new Promise(resolve => setTimeout(resolve,200));
+      }
+      assert.equal((await send('bob','GET',pin)).status,200);
+      const complaint = {kind:'map_audio', id, containerId:targetId, source:pin.source, reason:'copyright'};
+      await safety('bob','report',complaint);
+      await safety('bob','report',complaint);
+      const row = (await safety('moderator','queue')).items.find(item => item.itemId === id);
+      assert.equal(row.kind,'map_audio');
+      const reportId = row.id;
+      const routes = 'notificationRoutesV2/' + uids.moderator;
+      let notices = [];
+      for (let i=0; i<150 && !notices.length; ++i) {
+        await new Promise(resolve => setTimeout(resolve,200));
+        notices = Object.entries(await read(routes) || {}).filter(([, route]) => route.reportId === reportId);
+      }
+      assert.equal(notices.length,1);
+      const notificationId = notices[0][0];
+      const resolve = () => clients.moderator.call('resolveNotification',{notificationId});
+      assert.equal((await resolve()).reportId,reportId);
+      const preview = {id,review:'true',reportId};
+      assert.equal((await send('outsider','GET',preview)).status,403);
+      assert.deepEqual(Buffer.from(await (await send('moderator','GET',preview)).arrayBuffer()),bytes);
+      await safety('moderator','review',{reportId,decision:'hide'});
+      assert.equal((await send('bob','GET',pin)).status,403);
+      assert.equal((await send('moderator','GET',preview)).status,403);
+      assert.deepEqual(await read('PublicEvents/' + targetId),calendar);
+      assert.equal((await read(feed)).mapTrackId,id);
+      await assert.rejects(resolve(), callError('not-found'));
+    });
+
     it('dismisses unrelated abuse reports and suspends the reported account without leaking identity', async () => {
       await report('bob','listing',listing);
       const {items} = await safety('moderator','queue');

@@ -12,6 +12,7 @@ const feedPath = 'notificationFeedV2';
 const routesPath = 'notificationRoutesV2';
 const signalPath = 'notificationFeedSignals';
 const nativeTitles = new Map([
+  ['audio_report', 'Moderation queue'],
   ['sub_request_invite', 'Substitute Request'],
   ['grouped_sub_request', 'Substitute Request'],
   ['sub_request_response', 'Substitute Request Response'],
@@ -34,6 +35,7 @@ const sounds = new Map([
   ['confirmed', ['finalized_gig', 'finalized_gig_channel', 'notification_gig_confirmed_v2']],
 ]);
 const notificationSounds = new Map([
+  ['audio_report', 'system'],
   ['sub_request_invite', 'request'],
   ['grouped_sub_request', 'request'],
   ['sub_request_response', 'response'],

@@ -25,6 +25,14 @@ class RoutingService extends FirebaseService {
   String? uid;
   final calls = <(String?, String, String?, bool)>[];
   final marked = <String>[];
+  final reportQueries = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> userSafetyAsync(
+      String action, [Map<String, dynamic> payload = const {}]) async {
+    if (action == 'queue') reportQueries.add(payload);
+    return {'items': []};
+  }
   late FutureOr<Map<String, dynamic>> Function(String?, String?, bool) resolve;
 
   @override
@@ -130,6 +138,16 @@ void main() {
     await tester.pump();
     addTearDown(() => service.identities.close());
   }
+
+  testWidgets('Audio report notification opens only the authorized case', (tester) async {
+    await mount(tester, uid: 'mod');
+    service.resolve = (_, __, ___) => {'kind': 'moderation', 'reportId': 'audio-case'};
+    await router.open(id);
+    await tester.pumpAndSettle();
+    expect(find.text('Moderation queue'), findsOneWidget);
+    expect(service.reportQueries, [{'reportId': 'audio-case'}]);
+    expect(service.marked, [id]);
+  });
 
   testWidgets('foreground preview is authorized and deduplicated', (tester) async {
     await mount(tester, uid: 'a');

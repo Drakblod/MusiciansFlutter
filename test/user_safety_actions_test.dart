@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/services/firebase_service.dart';
+import 'package:musicians_flutter/services/storage_media_service.dart';
+import 'package:musicians_flutter/widgets/map_track.dart';
 import 'package:musicians_flutter/widgets/privacy_policy_link.dart';
 import 'package:musicians_flutter/widgets/user_safety_actions.dart';
 // ignore: depend_on_referenced_packages
@@ -28,6 +30,7 @@ class SafetyServiceFake extends Fake implements FirebaseService {
   final calls = <(String, Map<String, dynamic>)>[];
   bool failReport = false;
   bool blocked = false;
+  bool reviewed = false;
 
   @override
   Future<Map<String, dynamic>> userSafetyAsync(
@@ -36,6 +39,16 @@ class SafetyServiceFake extends Fake implements FirebaseService {
   ]) async {
     calls.add((action, payload));
     switch (action) {
+      case 'queue':
+        return {'items': [
+          if (!reviewed) {
+            'id': 'case-4', 'kind': 'map_audio', 'type': 'report', 'itemId': 'take-2',
+            'reason': 'copyright', 'evidence': {'trackTitle': 'Summer'},
+          },
+        ]};
+      case 'review':
+        reviewed = true;
+        return {'ok': true};
       case 'report':
         if (failReport)
           throw FirebaseFunctionsException(
@@ -96,7 +109,73 @@ Future<void> mount(
   await tester.pumpAndSettle();
 }
 
+class _Track extends Fake implements StorageMediaService {
+  String? status;
+
+  @override
+  Future<Map<String, dynamic>> trackMetadata(String id, String source, String targetId) async =>
+      {'trackTitle': 'Summer', if (status != null) 'reviewStatus': status};
+}
+
 void main() {
+  for (final source in ['public_calendar', 'substitute']) {
+    testWidgets('Report Audio from $source sends the exact track and pin at 320px', (tester) async {
+      final service = SafetyServiceFake();
+      await mount(tester, service, MapTrackPlayer(
+        service: _Track(), id: 'take-2', source: source, targetId: 'pin', autoPlay: false,
+        reportAction: ReportAction(kind: 'map_audio', itemId: 'take-2', containerId: 'pin', audioSource: source),
+      ));
+      await tester.tap(find.text('Report Audio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reason'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copyright infringement').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '  My recording  ');
+      await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+      await tester.pumpAndSettle();
+      expect(service.calls.single.$1, 'report');
+      expect(service.calls.single.$2, {
+        'kind': 'map_audio', 'id': 'take-2', 'containerId': 'pin', 'source': source,
+        'reason': 'copyright', 'note': 'My recording',
+      });
+      expect(find.text('Report received. Thank you.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final status in ['pending', 'rejected', 'approved']) {
+    testWidgets('Owner cannot report own $status track', (tester) async {
+      await mount(tester, SafetyServiceFake(), MapTrackPlayer(
+        service: _Track()..status = status, id: 'take-2', source: 'substitute', targetId: 'pin', autoPlay: false,
+        reportAction: const ReportAction(kind: 'map_audio', itemId: 'take-2', containerId: 'pin', audioSource: 'substitute'),
+      ));
+      expect(find.text('Report Audio'), findsNothing);
+    });
+  }
+
+  testWidgets('Remove Audio requires confirmation and only submits the reported case', (tester) async {
+    final service = SafetyServiceFake();
+    await mount(tester, service, const ModerationPage(reportId: 'case-4'));
+    expect(service.calls.single.$2, {'reportId': 'case-4'});
+    expect(find.text('Listen to audio'), findsOneWidget);
+    expect(find.text('Hide content'), findsNothing);
+    await tester.tap(find.text('Remove Audio'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Events and requests'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(service.reviewed, isFalse);
+    await tester.tap(find.text('Remove Audio'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(service.calls[1].$1, 'review');
+    expect(service.calls[1].$2, {'reportId': 'case-4', 'decision': 'hide'});
+    expect(find.text('Remove Audio'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('No policy link without a public HTTPS URL', (tester) async {
     for (final url in ['', 'http://example.test', 'https://', 'javascript:void(0)', 'https://me@example.test']) {
       await mount(tester, SafetyServiceFake(), PrivacyPolicyLink(url: url));

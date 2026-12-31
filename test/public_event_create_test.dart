@@ -1,5 +1,7 @@
 import 'support/map_track_fixture.dart';
 import 'support/map_preview_fixture.dart';
+import 'dart:async';
+import 'package:musicians_flutter/services/map_address_service.dart';
 import 'support/bounded_ui_pump.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -11,6 +13,10 @@ import 'package:provider/provider.dart';
 
 import 'package:musicians_flutter/utils/description_labels.dart';
 import 'package:musicians_flutter/main.dart' show MyApp;
+import 'package:musicians_flutter/theme/app_theme.dart';
+import 'package:musicians_flutter/services/route_observer.dart';
+import 'package:musicians_flutter/views/gig_map_page.dart';
+import 'package:musicians_flutter/models/map_event_item.dart';
 import 'package:musicians_flutter/models/public_calendar_event.dart';
 import 'package:musicians_flutter/models/canonical_location.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
@@ -49,6 +55,13 @@ class SpyingFirebaseService extends FirebaseService with TrackUploadFixture, Map
   Future<String> uploadPublicEventCoverImageAsync(dynamic image, [String? eventId]) async {
     return 'https://firebasestorage.googleapis.com/v0/b/mock/cover_uploaded.jpg';
   }
+}
+
+class _CalendarMapService extends SpyingFirebaseService {
+  final feed = StreamController<List<MapEventItem>>.broadcast();
+
+  @override
+  Stream<List<MapEventItem>> getMapEventFeedStream({String? targetUserId}) => feed.stream;
 }
 
 class MockAppStateForCreateTest extends AppState {
@@ -97,6 +110,32 @@ void main() {
     expect(find.text('Upload Audio'), findsOneWidget);
   });
 
+  testWidgets('A blank track name uses the fallback and sends trimmed notes', (tester) async {
+    installTrackPicker().name = 'Private studio take.wav';
+    final draft = MapTrackDraft();
+    final service = SpyingFirebaseService();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: SingleChildScrollView(child: MapTrackField(
+        draft: draft,
+        enabled: true,
+        checkSupport: () async => true,
+      )),
+    )));
+    await tester.pump();
+    await tester.tap(find.text('Upload Audio'));
+    await tester.pump();
+    expect(find.text('4 B'), findsOneWidget);
+    expect(find.text('Private studio take'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Track Name (Optional)'), '   ');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Track Info (Optional)'), '  Piano & bass  ');
+    expect(service.audioUploads, 0);
+    await draft.upload(service);
+    expect(service.audioTitle, 'Audio Track');
+    expect(service.audioInfo, 'Piano & bass');
+    await draft.upload(service);
+    expect(service.audioUploads, 1);
+  });
+
   testWidgets('Only a successful replacement resets the selected track and its edits', (tester) async {
     final picker = installTrackPicker()..name = 'Snö.03.mp3';
     await tester.pumpWidget(MaterialApp(
@@ -118,7 +157,7 @@ void main() {
     }
 
     await tap('Upload Audio');
-    final title = find.widgetWithText(TextFormField, 'Track Title (Optional)');
+    final title = find.widgetWithText(TextFormField, 'Track Name (Optional)');
     final info = find.widgetWithText(TextFormField, 'Track Info (Optional)');
     expect(find.descendant(of: title, matching: find.text('Snö.03')), findsOneWidget);
     expect(find.text('Audio selected · MP3'), findsOneWidget);
@@ -309,6 +348,56 @@ void main() {
   });
 
   group('CreatePublicEventScreen Widget Tests', () {
+    testWidgets('Event Title quotes follow the text at 320px and stay out of the value', (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+        create: (_) => MockAppStateForCreateTest(SpyingFirebaseService()),
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: CreatePublicEventScreen(repository: EmptyPublicEventRepository()),
+        ),
+      ));
+      await pumpUiTransitions(tester);
+      final field = find.widgetWithText(TextFormField, 'e.g. Stockholm Live Showcase, Jazz Jam');
+      final controller = tester.widget<TextFormField>(field).controller!;
+      expect(find.text('Event Title *'), findsOneWidget);
+      for (final title in ['', '   ', 'Gig', 'A very long event title for a jazz concert in Stockholm', 'Jazz på ön']) {
+        await tester.enterText(field, title);
+        await pumpUiTransitions(tester);
+        expect(controller.text, title);
+        expect(controller.selection.extentOffset, title.length);
+        if (title.trim().isEmpty) {
+          expect(find.text('“'), findsNothing);
+          expect(find.text('”'), findsNothing);
+          continue;
+        }
+        expect(find.text('“'), findsOneWidget);
+        expect(find.text('”'), findsOneWidget);
+        expect(tester.getTopRight(find.text('”')).dx, lessThanOrEqualTo(tester.getTopRight(field).dx));
+        if (title.length < 15) {
+          final editable = tester.state<EditableTextState>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          ).renderEditable;
+          final boxes = editable.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: title.length));
+          final start = editable.localToGlobal(boxes.first.toRect().topLeft).dx;
+          final end = editable.localToGlobal(boxes.last.toRect().topRight).dx;
+          expect(start - tester.getTopRight(find.text('“')).dx, inInclusiveRange(-0.1, 1.0));
+          expect(tester.getTopLeft(find.text('”')).dx - end, inInclusiveRange(-0.1, 3.0));
+        }
+      }
+      FocusManager.instance.primaryFocus?.unfocus();
+      await pumpUiTransitions(tester);
+      expect(find.text('“'), findsOneWidget);
+      expect(find.text('”'), findsOneWidget);
+      await tester.enterText(field, '');
+      await pumpUiTransitions(tester);
+      expect(find.text('“'), findsNothing);
+      expect(find.text('”'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Renders form fields and validates required inputs', (tester) async {
       tester.view.physicalSize = const Size(1000, 1600);
       tester.view.devicePixelRatio = 1.0;
@@ -425,6 +514,118 @@ void main() {
       });
     }
 
+    testWidgets('A retained map shows All after publishing, but preserves filters on cancel', (tester) async {
+      final service = _CalendarMapService();
+      addTearDown(service.feed.close);
+      final repo = MockPublicEventRepository();
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+        create: (_) => MockAppStateForCreateTest(service),
+        child: MaterialApp(
+          navigatorKey: navigator,
+          navigatorObservers: [appRouteObserver],
+          onGenerateRoute: MyApp.buildDiscoveryRoute,
+          home: const GigMapPage(),
+        ),
+      ));
+      await pumpUiTransitions(tester);
+      Future<void> tap(String text) async {
+        final finder = find.text(text);
+        await tester.ensureVisible(finder);
+        await pumpUiTransitions(tester);
+        await tester.tap(finder);
+        await pumpUiTransitions(tester);
+      }
+      Future<void> create() async {
+        unawaited(navigator.currentState!.push(MaterialPageRoute<bool>(
+          builder: (_) => CreatePublicEventScreen(repository: repo),
+        )));
+        await pumpUiTransitions(tester);
+      }
+
+      expect(allMapFiltersSelected(tester), isTrue);
+      await tap('Gigs');
+      await tap('Subs/Members');
+      await tap('New Members');
+      await create();
+      navigator.currentState!.pop();
+      await pumpUiTransitions(tester);
+      expect(allMapFiltersSelected(tester), isFalse);
+      expect(find.text('New Members'), findsOneWidget);
+
+      await create();
+      await tester.enterText(find.widgetWithText(TextFormField,
+          'e.g. Stockholm Live Showcase, Jazz Jam'), 'All map test');
+      await tester.enterText(find.widgetWithText(TextFormField, mapAddressHint), 'Lidingö');
+      await tester.enterText(find.widgetWithText(TextFormField,
+          'Detailed program, schedule, line-up, participant details...'), 'Map test');
+      await pumpUiTransitions(tester);
+      await tap('Open in Map View');
+      expect(allMapFiltersSelected(tester), isTrue);
+      await tap('Music');
+      expect(allMapFiltersSelected(tester), isFalse);
+      await tester.pageBack();
+      await pumpUiTransitions(tester);
+      await tap('Publish Event');
+      expect(find.byType(CreatePublicEventScreen), findsNothing);
+      final saved = (await repo.getUpcomingEvents()).singleWhere((e) => e.title == 'All map test');
+      expect(allMapFiltersSelected(tester), isTrue);
+      service.feed.add([MapEventItem(
+        mapItemId: 'event:public:${saved.id}', eventId: saved.id,
+        source: 'public_calendar', title: saved.title, eventType: 'Gig',
+        startDateTime: saved.startDateTime.toIso8601String(),
+        endDateTime: saved.endDateTime.toIso8601String(),
+        latitude: saved.latitude, longitude: saved.longitude,
+      )]);
+      await pumpUiTransitions(tester);
+      GoogleMap map() => tester.widget<GoogleMap>(find.byType(GoogleMap));
+      expect(map().markers.single.position, const LatLng(59.3642, 18.131));
+      await tap('Gigs');
+      expect(map().markers, isEmpty);
+      expect(allMapFiltersSelected(tester), isFalse);
+      await create();
+      navigator.currentState!.pop();
+      await pumpUiTransitions(tester);
+      expect(allMapFiltersSelected(tester), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('Calendar ignores duplicate taps and a result for a replaced address', (tester) async {
+      final service = SpyingFirebaseService();
+      final pending = Completer<MapAddressMatch?>();
+      service.draftResponse = () => pending.future;
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+        create: (_) => MockAppStateForCreateTest(service),
+        child: MaterialApp(
+          onGenerateRoute: MyApp.buildDiscoveryRoute,
+          home: CreatePublicEventScreen(repository: MockPublicEventRepository()),
+        ),
+      ));
+      await pumpUiTransitions(tester);
+      final field = find.widgetWithText(TextFormField, mapAddressHint);
+      final button = find.text('Open in Map View');
+      await tester.enterText(field, 'Agavägen 29, Lidingö');
+      await pumpUiTransitions(tester);
+      await tester.ensureVisible(button);
+      await pumpUiTransitions(tester);
+      await tester.tap(button);
+      await tester.pump();
+      await tester.tap(button);
+      expect(service.draftLookups, hasLength(1));
+      await tester.enterText(field, 'Kungsgatan 63, Stockholm');
+      await tester.pump();
+      pending.complete(const MapAddressMatch(LatLng(59.36, 18.14)));
+      await pumpUiTransitions(tester);
+      expect(find.byType(GoogleMap), findsNothing);
+      service.draftResponse = () async => null;
+      await tester.ensureVisible(button);
+      await pumpUiTransitions(tester);
+      await tester.tap(button);
+      await pumpUiTransitions(tester);
+      expect(service.draftLookups.last.address, 'Kungsgatan 63, Stockholm');
+      expectMapPreview(tester, const LatLng(59.3293, 18.0686), approximate: true);
+    });
+
     testWidgets('A full street address sets a pin on Publish without a venue or separate city', (tester) async {
       tester.view.physicalSize = const Size(1000, 1600);
       tester.view.devicePixelRatio = 1;
@@ -460,9 +661,14 @@ void main() {
       expect(service.audioUploads, 0);
       await tester.ensureVisible(preview);
       await pumpUiTransitions(tester);
+      expect(service.draftLookups, isEmpty);
+      const street = LatLng(59.33, 18.085);
+      service.draftResponse = () async => const MapAddressMatch(street);
       await tester.tap(preview);
       await pumpUiTransitions(tester);
-      expectMapPreview(tester, const LatLng(59.3293, 18.0686), approximate: true);
+      expect(service.draftLookups, [(address: address, bandId: null)]);
+      expectMapPreview(tester, street, approximate: false, street: true);
+      expect(service.audioUploads, 0);
       expect((await repo.getUpcomingEvents()).where((e) => !e.isMock), isEmpty);
       await tester.pageBack();
       await pumpUiTransitions(tester);
@@ -548,6 +754,7 @@ void main() {
       expect(service.audioUploads, 0);
       await tapVisible(find.text('Open in Map View'));
       expectMapPreview(tester, position, approximate: false);
+      expect(service.draftLookups, isEmpty);
       await tester.pageBack();
       await pumpUiTransitions(tester);
       final description = find.widgetWithText(TextFormField,
@@ -557,7 +764,7 @@ void main() {
       service.audioFails = true;
       await tapVisible(find.text('Publish Event'));
       expect(find.textContaining('Audio upload failed.'),findsOneWidget);
-      final title = find.widgetWithText(TextFormField, 'Track Title (Optional)');
+      final title = find.widgetWithText(TextFormField, 'Track Name (Optional)');
       expect(find.descendant(of: title, matching: find.text('demo')), findsOneWidget);
       expect(find.text('demo.wav'), findsNothing);
       expect((await repo.getUpcomingEvents()).where((e) => !e.isMock),isEmpty);
@@ -573,6 +780,10 @@ void main() {
       expect(saved.latitude, position.latitude);
       expect(saved.longitude, position.longitude);
       await open(saved);
+      final eventTitle = find.widgetWithText(TextFormField, 'e.g. Stockholm Live Showcase, Jazz Jam');
+      expect(tester.widget<TextFormField>(eventTitle).controller!.text, 'Public pin test');
+      expect(find.descendant(of: eventTitle, matching: find.text('“')), findsOneWidget);
+      expect(find.descendant(of: eventTitle, matching: find.text('”')), findsOneWidget);
       expect(find.text('Change Map View Pin'), findsOneWidget);
       await tester.enterText(address, '  Strandvägen 12, Stockholm  ');
       await tapVisible(find.text('Save Changes'));
@@ -661,6 +872,17 @@ void main() {
       expect(restored.latitude, relocated.latitude);
       expect(restored.longitude, relocated.longitude);
       expect(restored.locationPrecision, 'city');
+
+      await open(restored);
+      const renamed = 'Jazz på ön – "Live"';
+      await tester.enterText(eventTitle, renamed);
+      await tapVisible(find.text('Save Changes'));
+      final edited = (await repo.getUpcomingEvents()).singleWhere((event) => event.id == restored.id);
+      expect(edited.title, renamed);
+      await open(edited);
+      expect(tester.widget<TextFormField>(eventTitle).controller!.text, renamed);
+      expect(find.descendant(of: eventTitle, matching: find.text('“')), findsOneWidget);
+      expect(find.descendant(of: eventTitle, matching: find.text('”')), findsOneWidget);
     });
 
     testWidgets('Fills in form and successfully creates event', (tester) async {

@@ -9,15 +9,35 @@ import '../models/sub_request.dart';
 import '../utils/event_address_map.dart';
 import 'location_service.dart';
 
-typedef AddressLookup = Future<LatLng?> Function(SubRequest row);
+class MapAddressMatch {
+  const MapAddressMatch(this.point, {this.approximate = false});
+
+  final LatLng point;
+  final bool approximate;
+
+  static MapAddressMatch? fromResponse(Object? data) {
+    if (data is! Map) return null;
+    final lat = data['latitude'], lng = data['longitude'];
+    if (lat is! num || lng is! num ||
+        !LocationService.isValidCoordinate(lat.toDouble(), lng.toDouble())) {
+      return null;
+    }
+    // Older servers only returned exact points, with no precision flag.
+    if (data.containsKey('approximate') && data['approximate'] is! bool) return null;
+    return MapAddressMatch(LatLng(lat.toDouble(), lng.toDouble()),
+        approximate: data['approximate'] == true);
+  }
+}
+
+typedef AddressLookup = Future<MapAddressMatch?> Function(SubRequest row);
 typedef _AddressKey = (Object?, String, String, double, double);
 
 /// Display-only points. Never write provider coordinates back to a request.
 class MapAddressSession {
-  MapAddressSession({AddressLookup? lookup}) : _lookup = lookup ?? lookupPoint;
+  MapAddressSession({AddressLookup? lookup}) : _lookup = lookup ?? lookupMatch;
 
   final AddressLookup _lookup;
-  final _points = <_AddressKey, LatLng?>{};
+  final _points = <_AddressKey, MapAddressMatch?>{};
   final _pending = <_AddressKey, SubRequest>{};
   int _refresh = 0;
   bool _running = false;
@@ -46,7 +66,7 @@ class MapAddressSession {
     return (null, row.location!, row.city ?? '', row.latitude!, row.longitude!);
   }
 
-  static Future<LatLng?> lookupPoint(SubRequest row) async {
+  static Future<MapAddressMatch?> lookupMatch(SubRequest row) async {
     if (_key(row) == null) return null;
     final id = row.subRequestId ?? row.id;
     if (id == null || id.isEmpty) return null;
@@ -57,15 +77,13 @@ class MapAddressSession {
           'id': id,
           'address': row.location,
           'city': row.city ?? '',
+          'allowApproximate': true,
         });
-    final data = result.data;
-    if (data is! Map) return null;
-    final lat = (data['latitude'] as num?)?.toDouble();
-    final lng = (data['longitude'] as num?)?.toDouble();
-    return LocationService.isValidCoordinate(lat, lng) ? LatLng(lat!, lng!) : null;
+    return MapAddressMatch.fromResponse(result.data);
   }
 
-  LatLng? pointFor(SubRequest row) => _points[_key(row)];
+  LatLng? pointFor(SubRequest row) => _points[_key(row)]?.point;
+  bool hasExactPoint(SubRequest row) => _points[_key(row)]?.approximate == false;
 
   // The stored point is the city centre, which can be outside the viewport
   // even when the street is visible. Include nearby centres, not the full feed.
@@ -115,7 +133,7 @@ class MapAddressSession {
         final key = _pending.keys.first;
         final row = _pending.remove(key)!;
         final generation = _refresh;
-        LatLng? point;
+        MapAddressMatch? point;
         try {
           point = await _lookup(row).timeout(const Duration(seconds: 8));
         } on TimeoutException {

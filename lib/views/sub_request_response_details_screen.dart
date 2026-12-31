@@ -478,10 +478,10 @@ class __AuthorizedSubRequestResponseDetailsScreenState
                       var initial = pin ?? (reset ? null : existingPin);
                       if (initial == null && !reset && !_memberPinCleared && request.hasMemberMapPin) {
                         try {
-                          final saved = await MapAddressSession.lookupPoint(request);
-                          if (saved != null) {
+                          final saved = await MapAddressSession.lookupMatch(request);
+                          if (saved != null && !saved.approximate) {
                             initial = CanonicalLocation.exact(
-                              locationLabel: address, latitude: saved.latitude, longitude: saved.longitude,
+                              locationLabel: address, latitude: saved.point.latitude, longitude: saved.point.longitude,
                             );
                           }
                         } catch (_) {

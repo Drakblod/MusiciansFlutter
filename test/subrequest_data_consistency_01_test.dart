@@ -40,6 +40,10 @@ class MockConsistencyFirebaseService extends FirebaseService {
   int callableCallCount = 0;
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async {
     return List.from(requests);
   }

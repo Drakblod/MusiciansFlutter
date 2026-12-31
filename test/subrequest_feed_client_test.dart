@@ -117,6 +117,10 @@ class MockSubRequestFeedsFirebaseService extends FirebaseService {
   }
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync([String? userId]) async {
     final targetUid = userId ?? currentUserId;
     if (targetUid == null || !userFeeds.containsKey(targetUid)) return [];

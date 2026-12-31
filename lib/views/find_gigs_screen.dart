@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:math' as math;
 import '../widgets/request_management_gate.dart';
 import 'package:flutter/material.dart';
@@ -100,7 +102,8 @@ class GigGroup {
 enum BandAdminStatus { unknown, authorized, unauthorized, failed }
 
 class FindGigsScreen extends StatefulWidget {
-  const FindGigsScreen({super.key});
+  const FindGigsScreen({super.key, this.clock});
+  final DateTime Function()? clock;
 
   @override
   State<FindGigsScreen> createState() => _FindGigsScreenState();
@@ -115,6 +118,11 @@ class _FindGigsScreenState extends State<FindGigsScreen>
   final Map<String, int> _inFlightLookups = {}; // key: '$userId/$bandId', value: generation
   int _authGeneration = 0;
   int _feedLoadGeneration = 0;
+  StreamSubscription<List<SubRequest>>? _feedSubscription;
+  List<String> _skills = const [];
+  bool _feedFailed = false;
+  DateTime get _now => (widget.clock ?? DateTime.now)();
+  Timer? _expiration;
   String? _activeUserId;
   List<SubRequest> _rawFeedRequests = [];
   List<GigGroup> _substituteGigGroups = [];
@@ -126,14 +134,15 @@ class _FindGigsScreenState extends State<FindGigsScreen>
   void initState() {
     _tabController = TabController(length: 4, vsync: this);
     super.initState();
-    _loadSubRequests();
   }
 
   void _resetAuth({required String? newUserId}) {
+    _expiration?.cancel();
     _authGeneration++;
     _feedLoadGeneration++;
     _adminStatusCache.clear();
     _inFlightLookups.clear();
+    _savedGigIds.clear();
     _appliedGigIds.clear();
     _appliedGigGroups = [];
     _substituteGigGroups = [];
@@ -146,14 +155,21 @@ class _FindGigsScreenState extends State<FindGigsScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final appState = Provider.of<AppState>(context);
-    if (appState.currentUserId != _activeUserId) {
+    final skills = appState.currentUserProfile?.matchingSkills ?? const <String>[];
+    if (appState.currentUserId != _activeUserId || _feedLoadGeneration == 0) {
       _resetAuth(newUserId: appState.currentUserId);
-      _loadSubRequests();
+      _skills = skills;
+      unawaited(_loadSubRequests());
+    } else if (!listEquals(_skills, skills)) {
+      _skills = skills;
+      _projectFeed();
     }
   }
 
   @override
   void dispose() {
+    unawaited(_feedSubscription?.cancel());
+    _expiration?.cancel();
     _tabController.dispose();
     _adminStatusCache.clear();
     _inFlightLookups.clear();
@@ -258,7 +274,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
           if (d != null && d.isBefore(earliest)) earliest = d;
         }
       }
-      if (earliest == DateTime(3000)) earliest = DateTime.now();
+      if (earliest == DateTime(3000)) earliest = _now;
 
       final firstWithPayDetails = reqs.firstWhere(
         (r) => r.payDetails != null && r.payDetails!.trim().isNotEmpty,
@@ -281,33 +297,6 @@ class _FindGigsScreenState extends State<FindGigsScreen>
 
     groups.sort((a, b) => a.earliestDate.compareTo(b.earliestDate));
     return groups;
-  }
-
-  DateTime? _parseGigDate(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    final str = raw.trim();
-    final parsed = DateTime.tryParse(str);
-    if (parsed != null) return parsed.toLocal();
-    try {
-      if (str.contains('/')) {
-        final parts = str.split('/');
-        if (parts.length == 3) {
-          if (parts[0].length == 4) {
-            return DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
-          } else if (parts[2].length == 4) {
-            final p0 = int.parse(parts[0]);
-            final p1 = int.parse(parts[1]);
-            final p2 = int.parse(parts[2]);
-            if (p0 > 12) {
-              return DateTime(p2, p1, p0);
-            } else {
-              return DateTime(p2, p0, p1);
-            }
-          }
-        }
-      }
-    } catch (_) {}
-    return null;
   }
 
   bool _isInstrumentMatch(String? requestedInstrument, List<String> userSkills) {
@@ -374,7 +363,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
       setState(() => _appliedGigGroups = []);
       return;
     }
-    final now = DateTime.now();
+    final now = _now;
     final List<SubRequest> appliedList = [];
     final Set<String> seenIds = {};
     for (final gig in _rawFeedRequests) {
@@ -397,132 +386,133 @@ class _FindGigsScreenState extends State<FindGigsScreen>
 
   Future<void> _loadSubRequests() async {
     final appState = Provider.of<AppState>(context, listen: false);
-    final currentUserId = appState.currentUserId;
-    if (currentUserId != _activeUserId) {
-      _resetAuth(newUserId: currentUserId);
-    }
-    final currentGeneration = ++_feedLoadGeneration;
-    final capturedUserId = currentUserId;
+    final uid = _activeUserId;
+    final generation = ++_feedLoadGeneration;
+    bool current() => mounted && generation == _feedLoadGeneration &&
+        appState.currentUserId == uid && _activeUserId == uid;
 
-    setState(() => _isLoading = true);
-    try {
-      final list = await appState.firebaseService.getUserSubRequestFeedAsync();
-      if (!mounted || _feedLoadGeneration != currentGeneration || _activeUserId != capturedUserId) {
-        return;
-      }
-      _rawFeedRequests = list;
+    unawaited(_feedSubscription?.cancel());
+    setState(() {
+      _feedFailed = false;
+      _isLoading = uid != null;
+    });
+    if (uid == null) return;
 
-      _appliedGigIds.addAll(appState.sessionAppliedSubRequestIds);
-      if (currentUserId != null) {
-        try {
-          final applied = await appState.firebaseService.getUserAppliedSubRequestIdsAsync(currentUserId);
-          if (!mounted || _feedLoadGeneration != currentGeneration || _activeUserId != capturedUserId) {
-            return;
-          }
-          _appliedGigIds.addAll(applied);
-          appState.markSubRequestsApplied(applied, notify: false);
-        } catch (e) {
-          debugPrint("Error fetching applied gig IDs: $e");
-        }
-      }
-
-      final userProfile = appState.currentUserProfile;
-      final List<String> userInstruments = [];
-      if (userProfile != null) {
-        userInstruments.addAll(userProfile.instruments);
-        if (userProfile.mainInstrument != null && userProfile.mainInstrument!.trim().isNotEmpty) {
-          userInstruments.addAll(userProfile.mainInstrument!.split(',').map((s) => s.trim()));
-        }
-        if (userProfile.userType != null && userProfile.userType!.trim().isNotEmpty) {
-          userInstruments.add(userProfile.userType!.trim());
-        }
-      }
-
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-
-      final List<SubRequest> upcomingSubstituteRequests = [];
-      final List<SubRequest> upcomingNewMemberRequests = [];
-      final List<SubRequest> appliedRequests = [];
-      final Set<String> seenAppliedIds = {};
-
-      for (final gig in list) {
-        final st = normalizeSubRequestStatus(gig.status);
-        if (st == 'cancelled' || st == 'deleted') continue;
-
-        // Defensive exclusion for ordinary Map View pins
-        if (gig.isMapOnlyPin) continue;
-
-        final reqId = gig.subRequestId ?? gig.id ?? '';
-
-        // Deterministic active applied filtering
-        if (currentUserId != null &&
-            isActiveAppliedRequest(
-              gig,
-              currentUserId: currentUserId,
-              now: now,
-              appliedIds: _appliedGigIds,
-            )) {
-          if (reqId.isNotEmpty && seenAppliedIds.add(reqId)) {
-            appliedRequests.add(gig);
-          }
-        }
-
-        // Filter individual positions before grouping, without changing Applied.
-        if (isCreatorOfSubRequest(gig, currentUserId)) continue;
-
-        // For upcoming feeds, skip closed/assigned/filled/archived
-        if (st == 'closed' || st == 'assigned' || st == 'filled' || st == 'archived') continue;
-
-        if (gig.date != null && gig.date!.trim().isNotEmpty) {
-          final gigDate = _parseGigDate(gig.date);
-          if (gigDate != null) {
-            final gigDay = DateTime(gigDate.year, gigDate.month, gigDate.day);
-            if (gigDay.isBefore(today)) continue;
-          }
-        }
-
-        final isNewMember = gig.isNewMember;
-        if (isNewMember && !gig.isLive) continue;
-
-        final roleLower = gig.role?.trim().toLowerCase();
-        final instToCheck = (gig.voicePart != null && gig.voicePart!.trim().isNotEmpty)
-            ? gig.voicePart
-            : ((gig.role != null &&
-                    gig.role!.trim().isNotEmpty &&
-                    roleLower != 'substitute' &&
-                    roleLower != 'new member' &&
-                    roleLower != 'other')
-                ? gig.role
-                : gig.extraFields['instrument']?.toString());
-
-        if (instToCheck != null && instToCheck.trim().isNotEmpty) {
-          if (!_isInstrumentMatch(instToCheck, userInstruments)) continue;
-        }
-
-        if (isNewMember) {
-          upcomingNewMemberRequests.add(gig);
-        } else {
-          // Substitute and Other belong under Substitute Requests tab
-          upcomingSubstituteRequests.add(gig);
-        }
-      }
-
+    _appliedGigIds.addAll(appState.sessionAppliedSubRequestIds);
+    void failed(Object error) {
+      if (!current()) return;
       setState(() {
-        _substituteGigGroups = _groupSubRequests(upcomingSubstituteRequests);
-        _newMemberGigGroups = _groupSubRequests(upcomingNewMemberRequests);
-        _appliedGigGroups = _groupSubRequests(appliedRequests);
+        _rawFeedRequests = [];
+        _projectFeed();
+        _feedFailed = true;
         _isLoading = false;
       });
+    }
 
-      _fetchAdminBands(list, currentUserId);
-    } catch (e) {
-      debugPrint("Error fetching sub requests: $e");
-    } finally {
-      if (mounted && _isLoading && _feedLoadGeneration == currentGeneration) {
-        setState(() => _isLoading = false);
+    try {
+      _feedSubscription = appState.firebaseService.watchGigRequests().listen((requests) {
+        if (!current()) return;
+        setState(() {
+          _rawFeedRequests = requests;
+          _projectFeed();
+          _isLoading = false;
+        });
+        _fetchAdminBands(requests, uid);
+      }, onError: failed);
+    } catch (error) {
+      failed(error);
+      return;
+    }
+
+    // A slow application history lookup must never overwrite a newer feed.
+    try {
+      final applied = await appState.firebaseService.getUserAppliedSubRequestIdsAsync(uid);
+      if (!current()) return;
+      _appliedGigIds.addAll(applied);
+      appState.markSubRequestsApplied(applied, notify: false);
+      _rebuildAppliedGroups();
+    } catch (error) {
+      debugPrint('Error fetching applied gig IDs: $error');
+    }
+  }
+
+  void _projectFeed() {
+    final currentUserId = _activeUserId;
+    final now = _now;
+    DateTime? nextExpiration;
+
+    final List<SubRequest> upcomingSubstituteRequests = [];
+    final List<SubRequest> upcomingNewMemberRequests = [];
+    final List<SubRequest> appliedRequests = [];
+    final Set<String> seenAppliedIds = {};
+
+    for (final gig in _rawFeedRequests) {
+      final st = normalizeSubRequestStatus(gig.status);
+      if (st == 'cancelled' || st == 'deleted') continue;
+
+      // Defensive exclusion for ordinary Map View pins
+      if (gig.isMapOnlyPin) continue;
+
+      final reqId = gig.subRequestId ?? gig.id ?? '';
+
+      final end = subRequestExpirationBoundary(gig);
+      if (end != null && end.isAfter(now) &&
+          (nextExpiration == null || end.isBefore(nextExpiration))) {
+        nextExpiration = end;
+      }
+
+      // Deterministic active applied filtering
+      if (currentUserId != null &&
+          isActiveAppliedRequest(
+            gig,
+            currentUserId: currentUserId,
+            now: now,
+            appliedIds: _appliedGigIds,
+          )) {
+        if (reqId.isNotEmpty && seenAppliedIds.add(reqId)) {
+          appliedRequests.add(gig);
+        }
+      }
+
+      // Filter individual positions before grouping, without changing Applied.
+      if (isCreatorOfSubRequest(gig, currentUserId)) continue;
+
+      if (!isActiveManageRequest(gig, now: now)) continue;
+      final isNewMember = gig.isNewMember;
+      final roleLower = gig.role?.trim().toLowerCase();
+      final instToCheck = (gig.voicePart != null && gig.voicePart!.trim().isNotEmpty)
+          ? gig.voicePart
+          : ((gig.role != null &&
+                  gig.role!.trim().isNotEmpty &&
+                  roleLower != 'substitute' &&
+                  roleLower != 'new member' &&
+                  roleLower != 'other')
+              ? gig.role
+              : gig.extraFields['instrument']?.toString());
+
+      if (instToCheck != null && instToCheck.trim().isNotEmpty) {
+        if (!_isInstrumentMatch(instToCheck, _skills)) continue;
+      }
+
+      if (isNewMember) {
+        upcomingNewMemberRequests.add(gig);
+      } else {
+        // Substitute and Other belong under Substitute Requests tab
+        upcomingSubstituteRequests.add(gig);
       }
     }
+
+    _expiration?.cancel();
+    if (nextExpiration != null) {
+      final delay = nextExpiration.difference(now);
+      _expiration = Timer(
+        delay > const Duration(days: 1) ? const Duration(days: 1) : delay,
+        () => setState(_projectFeed),
+      );
+    }
+    _substituteGigGroups = _groupSubRequests(upcomingSubstituteRequests);
+    _newMemberGigGroups = _groupSubRequests(upcomingNewMemberRequests);
+    _appliedGigGroups = _groupSubRequests(appliedRequests);
   }
 
   void _fetchAdminBands(List<SubRequest> list, String? currentUserId, {bool forceRetry = false}) async {
@@ -643,6 +633,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
         reqId,
         currentUserId,
       );
+      if (!mounted || currentUserId != appState.currentUserId) return;
       setState(() {
         _appliedGigIds.add(reqId);
         req.responses[currentUserId] = true;
@@ -1016,6 +1007,7 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                                         reqId,
                                         currentUserId,
                                       );
+                                      if (!mounted || !context.mounted || currentUserId != appState.currentUserId) return;
                                       setModalState(() {
                                         _appliedGigIds.add(reqId);
                                         req.responses[currentUserId] = true;
@@ -1272,6 +1264,12 @@ class _FindGigsScreenState extends State<FindGigsScreen>
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryAccent))
+                    : _feedFailed
+                    ? Center(child: TextButton.icon(
+                        onPressed: _loadSubRequests,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Could not load gigs. Try again'),
+                      ))
                     : TabBarView(
                         controller: _tabController,
                         children: [

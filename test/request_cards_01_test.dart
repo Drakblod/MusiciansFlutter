@@ -55,6 +55,10 @@ class MockCardsFirebaseService extends FirebaseService {
   String? get currentUserId => userIdProvider?.call() ?? 'test_user_active';
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async => List.from(requests);
 
   @override

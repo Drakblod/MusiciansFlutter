@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:musicians_flutter/providers/app_state.dart';
 import 'package:musicians_flutter/models/band_event.dart';
+import 'package:musicians_flutter/models/sub_request.dart';
 import 'package:musicians_flutter/models/user_profile.dart';
 import 'package:musicians_flutter/views/manage_events_screen.dart';
 import 'package:musicians_flutter/controllers/global_create_event_launcher.dart';
@@ -92,6 +93,11 @@ class MockFirebaseServiceForManageEvents extends Fake implements FirebaseService
       ),
     ],
   };
+
+  List<SubRequest> positions = [];
+
+  @override
+  Stream<List<SubRequest>> watchOwnRequests() => Stream.value(positions);
 
   String? deletedEventBandId;
   String? deletedEventId;
@@ -243,6 +249,35 @@ void main() {
       // New events have one route to the results, through Event Details.
       expect(find.text('RSVPs'), findsNothing);
       expect(find.text('Event Details'), findsWidgets);
+    });
+
+    testWidgets('Standalone listings are searchable below RSVP events without a second event', (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = MockAppStateForManageEvents();
+      state.mockFirebase.positions = [
+        SubRequest(
+          id: 'one', creatorUserId: 'user_1', bandId: 'band_1',
+          eventId: 'freelance_event', requestType: 'Substitute',
+          location: 'Narvavägen 14, Stockholm', eventTitle: 'Acoustic night',
+          date: DateTime.now().add(const Duration(days: 3)).toIso8601String(),
+        ),
+      ];
+      await tester.pumpWidget(createTestWrapper(appState: state, child: const ManageEventsScreen()));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('”Summer Arena Concert”'), findsOneWidget);
+      expect(find.text('Acoustic night'), findsOneWidget);
+      expect(find.text('My Substitute Requests'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'narvavägen');
+      await tester.pump();
+      expect(find.text('Acoustic night'), findsOneWidget);
+      expect(find.text('Event Details'), findsNothing);
+      await tester.tap(find.text('UPCOMING (Finalized)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Acoustic night'), findsNothing);
     });
 
     testWidgets('3. ManageEventsScreen switching to UPCOMING tab shows only finalized events', (WidgetTester tester) async {

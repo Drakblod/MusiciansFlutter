@@ -11,6 +11,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
+import '../services/route_observer.dart';
 import '../theme/app_theme.dart';
 import '../models/band_event.dart';
 import '../models/band.dart';
@@ -18,6 +19,7 @@ import '../models/user_profile.dart';
 import '../models/sub_request.dart';
 import '../models/canonical_location.dart';
 import '../widgets/gradient_scaffold.dart';
+import '../widgets/quoted_event_title_field.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/location_picker_field.dart';
@@ -1721,6 +1723,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         newEvent,
         createEventChat: _createEventRoom && (_existingEventId?.isNotEmpty != true),
       );
+      if (original == null) appRouteObserver.didPublishEventOrMapRequest();
       // Publish targeted subrequests via publishSubRequestGroupAsync
       if (newSubRequests.isNotEmpty) {
         final bandInfo = await appState.firebaseService.getBandInfoAsync(widget.bandId);
@@ -1929,36 +1932,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
     );
   }
 
-  // The decoration reserves space for the quote at the far edge. Move only
-  // its paint position, so the editable value, selection and cursor stay intact.
-  Widget _closingQuote(String title, TextStyle style) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final direction = Directionality.of(context);
-      final painter = TextPainter(
-        text: TextSpan(text: '“$title”', style: style),
-        textDirection: direction,
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      final theme = Theme.of(context);
-      final border = theme.inputDecorationTheme.border;
-      // Material 3 reserves the outline gap at each end of the input.
-      final gap = switch (border) {
-        _ when !theme.useMaterial3 => 0.0,
-        OutlineInputBorder() => border.gapPadding,
-        _ when theme.inputDecorationTheme.filled => 4.0,
-        _ => 0.0,
-      };
-      const cursorWidth = 2.0;
-      final unused = constraints.maxWidth - 2 * gap - painter.width - cursorWidth;
-      painter.dispose();
-      return Transform.translate(
-        offset: Offset(unused <= 0 ? 0 : direction == TextDirection.ltr ? -unused : unused, 0),
-        child: const ExcludeSemantics(child: Text('”')),
-      );
-    });
-  }
-
   Widget _buildForm() {
     return GradientScaffold(
       appBar: CustomTopBar(
@@ -2007,36 +1980,20 @@ class _CreateEventPageState extends State<CreateEventPage> {
                       _buildScheduleSummary()
                     else ...[
                     if (!_editingPart || _partCount == 1 || _titleController.text.trim().isEmpty) ...[
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: _titleController,
-                        builder: (context, value, _) {
-                          final showQuotes = value.text.trim().isNotEmpty;
-                          final titleStyle = GoogleFonts.inter(
-                            textStyle: Theme.of(context).textTheme.bodyLarge,
-                            color: Colors.white,
-                            letterSpacing: 0,
-                          );
-                          return TextFormField(
-                            controller: _titleController,
-                            style: titleStyle,
-                            decoration: InputDecoration(
-                              labelText: 'Main Event Name',
-                              hintText: 'Single or Multiple Event(s) Main Name',
-                              hintMaxLines: 2,
-                              prefix: showQuotes ? const ExcludeSemantics(child: Text('“')) : null,
-                              prefixStyle: titleStyle,
-                              suffix: showQuotes ? _closingQuote(value.text, titleStyle) : null,
-                              suffixStyle: titleStyle,
-                              helperText: 'Use for single or multiple events, tour, season planning, etc.',
-                              helperMaxLines: 3,
-                            ),
-                            validator: (value) {
-                              if (value == null || value.trim().isEmpty) {
-                                return 'Please enter an event title';
-                              }
-                              return null;
-                            },
-                          );
+                      QuotedEventTitleField(
+                        controller: _titleController,
+                        decoration: const InputDecoration(
+                          labelText: 'Main Event Name',
+                          hintText: 'Single or Multiple Event(s) Main Name',
+                          hintMaxLines: 2,
+                          helperText: 'Use for single or multiple events, tour, season planning, etc.',
+                          helperMaxLines: 3,
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Please enter an event title';
+                          }
+                          return null;
                         },
                       ),
                       const SizedBox(height: 16),

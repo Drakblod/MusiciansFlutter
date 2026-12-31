@@ -7,6 +7,7 @@ const {HttpsError} = require('firebase-functions/v2/https');
 const authority = require('./membership_authority');
 const {validMember} = require('./band_membership_index');
 const {assertActive, filterText, mediaKinds} = require('./user_safety');
+const {openAudioReport, currentModerator} = require('./moderation_alerts');
 const {withContentWrite} = require('./account_deletion');
 
 const publicKind = kind => ['profilePicture', 'profileAudio', 'listingImage', 'eventImage'].includes(kind);
@@ -270,6 +271,13 @@ async function reviewMedia(db, row, approve) {
 async function readable(db, uid, id, moderator = false, target = null, ownerStatus = false) {
   if (!objectId(id)) denied();
   const record = (await db.ref(`storageMediaObjects/${id}`).get()).val();
+  if (moderator && target?.reportId != null) {
+    if (typeof target.reportId !== 'string' || !/^[a-f0-9]{64}$/.test(target.reportId)) denied();
+    const row = (await db.ref('moderationReports/' + target.reportId).get()).val();
+    if (!openAudioReport(row, uid) || row.itemId !== id || record?.kind !== 'mapTrack' ||
+        record.state !== 'ready' || record.ownerId !== row.ownerId) denied();
+    return record;
+  }
   if (moderator && record?.state === 'pending') return record;
   // A metadata-only owner request may see a decision for this exact
   // publication, never a path, title, size or content of an unapproved file.
@@ -309,7 +317,7 @@ function handler(admin) {
       }
       if (request.method === 'GET' || request.method === 'HEAD') {
         const isReview = request.query.review === 'true';
-        if (isReview && identity?.ugcModerator !== true) denied();
+        if (isReview && (identity?.ugcModerator !== true || !await currentModerator(admin, uid))) denied();
         const ownerStatus = action === 'metadata' && request.method === 'GET' &&
           !isReview && request.query.includeReviewStatus === 'true';
         const record = await readable(db, uid, id, isReview, request.query, ownerStatus);

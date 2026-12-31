@@ -27,6 +27,10 @@ class _MockLocationOverrideFirebaseService extends FirebaseService {
       Stream.value(requests);
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async => requests;
 
   @override

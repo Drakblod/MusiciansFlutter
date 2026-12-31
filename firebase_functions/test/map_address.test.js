@@ -126,6 +126,49 @@ describe('Map View address display', () => {
     }
     assert.equal(calls,3);
   });
+  it('previews normalized streets in both forms without a feed or a saved pin', async () => {
+    const rows = {'Bands/north/Members_band/alice':{Role:'Admin',Status:'active'}};
+    const before = structuredClone(rows);
+    const db = dbFor(rows);
+    const calendar = {source:'calendar_draft',address:'Askrikevägen 2, SE-181 28 Lidingö Sverige',
+      allowApproximate:true};
+    const manager = {...calendar,source:'request_draft',bandId:'north'};
+    let calls = 0;
+    const run = (data, item) => resolveMapAddress({auth:request.auth,data},db,()=>'synthetic',
+      ()=>false, async url => {
+        calls++;
+        assert.equal(url.searchParams.get('address'),address.query);
+        return {ok:true,json:async()=>({status:'OK',results:[item]})};
+      });
+    const street = {...result, types:['route'],
+      geometry:{...result.geometry,location_type:'GEOMETRIC_CENTER'},
+      address_components:result.address_components.filter(c=>!c.types.includes('street_number'))};
+    for (const draft of [calendar,manager]) {
+      assert.deepEqual(await run(draft,result),{latitude:59.36,longitude:18.14});
+      assert.deepEqual(await run(draft,street),{latitude:59.36,longitude:18.14,approximate:true});
+      assert.equal(await run(draft,{...result,partial_match:true}),null);
+      assert.equal(await run({...draft,address:'Lidingö'},result),null);
+      assert.equal(await run({...draft,address:'Askrikevägen 2, Unknown'},result),null);
+    }
+    assert.equal(calls,6);
+    assert.deepEqual(rows,before);
+  });
+
+  it('restricts draft lookups to signed-in active authors and rejects unexpected inputs', async () => {
+    let calls = 0;
+    const calendar = {source:'calendar_draft',address:row.location,allowApproximate:true};
+    const run = (data,rows={},auth=request.auth) => resolveMapAddress({auth,data},dbFor(rows),
+      ()=>'synthetic',()=>false,async()=>{ calls++; return {ok:true,json:async()=>payload}; });
+    await assert.rejects(run(calendar,{},null),{code:'unauthenticated'});
+    await assert.rejects(run(calendar,{'moderationSuspensions/alice':true}),{code:'permission-denied'});
+    await assert.rejects(run(calendar,{'accountContentState/alice/deleting':1}),{code:'permission-denied'});
+    await assert.rejects(run({...calendar,source:'request_draft',bandId:'north'}),{code:'permission-denied'});
+    for (const extra of [{bandId:'north'},{id:'slot'},{latitude:59},{city:'Lidingö'},{allowApproximate:'true'}]) {
+      await assert.rejects(run({...calendar,...extra}),{code:'invalid-argument'});
+    }
+    assert.equal(calls,0);
+  });
+
   it('accepts a separate postal code and spaced house suffix but rejects another number', () => {
     const target = addressOf({location:'Askrikevägen 2A, 181 28, Lidingö, Sweden'});
     const components = result.address_components.map(c=>c.types[0]==='street_number'
@@ -187,6 +230,81 @@ describe('Map View address display', () => {
       assert.equal(matchPoint(payload,{...address,[part]:'other'},row),null);
     }
     assert.equal(matchPoint({status:'OK',results:[result,result]},address,row),null);
+  });
+  it('displays the Stockholm examples with house or street precision for each map feed', async () => {
+    for (const [street, number, precision, source, path] of [
+      ['Banérgatan','2','ROOFTOP','request','publicSubRequests'],
+      ['Narvavägen','14','RANGE_INTERPOLATED','public_calendar','publicMapEventFeed'],
+      ['Valhallavägen','104','GEOMETRIC_CENTER','private_band','userMapEventFeed/alice'],
+    ]) {
+      const location = street + ' ' + number + ', Stockholm';
+      const saved = {...row, ...resolvePublicationLocation({location}, null, null), source};
+      const before = structuredClone(saved);
+      const db = dbFor({[path + '/slot']:saved});
+      const route = precision === 'GEOMETRIC_CENTER';
+      const candidate = {
+        types: [route ? 'route' : 'street_address'],
+        geometry:{location_type:precision,location:{lat:59.34,lng:18.09}},
+        address_components:[
+          {types:['route'],long_name:street},
+          ...(!route ? [{types:['street_number'],long_name:number}] : []),
+          {types:['postal_town'],long_name:'Stockholm'},
+          {types:['country'],short_name:'SE'},
+        ],
+      };
+      let calls = 0;
+      const point = await resolveMapAddress({...request,data:{
+        ...data,source,address:location,city:'Stockholm',allowApproximate:true,
+      }}, db, ()=>'synthetic', ()=>false, async url => {
+        calls++;
+        assert.equal(url.searchParams.get('address'),location.toLowerCase());
+        assert.equal(url.searchParams.get('components'),'country:SE');
+        return {ok:true,json:async()=>({status:'OK',results:[candidate]})};
+      });
+      assert.equal(calls,1);
+      assert.deepEqual(point, {latitude:59.34,longitude:18.09,
+        ...(precision !== 'ROOFTOP' ? {approximate:true} : {})});
+      assert.deepEqual(saved,before);
+    }
+  });
+  it('keeps estimates out of legacy clients and exact-only draft pickers', async () => {
+    const db = dbFor({
+      'Bands/north/Members_band/alice':{Role:'Leader',Status:'active'},
+      'publicSubRequests/slot':row,
+      'Bands/north/Address':row.location,
+      'userSubRequestFeed/alice/member':{...row,requestType:'New Member',bandId:'north',
+        location:row.city,useBandMapAddress:true},
+    });
+    const candidate = {...result,geometry:{...result.geometry,location_type:'RANGE_INTERPOLATED'}};
+    const lookup = data => resolveMapAddress({auth:request.auth,data},db,()=>'synthetic',
+      r=>r.requestType==='New Member',async()=>({ok:true,json:async()=>({status:'OK',results:[candidate]})}));
+    assert.equal(await lookup(data),null);
+    assert.equal(await lookup({...data,allowApproximate:'true'}),null);
+    assert.equal(await lookup({source:'request_draft',bandId:'north',address:row.location}),null);
+    const estimate = {latitude:59.36,longitude:18.14,approximate:true};
+    assert.deepEqual(await lookup({...data,allowApproximate:true}),estimate);
+    assert.deepEqual(await lookup({...data,id:'member',address:row.city,allowApproximate:true}),estimate);
+  });
+  it('does not turn a wrong house, postal code, country, town, partial or ambiguous result into a pin', () => {
+    const geometry = {...result.geometry,location_type:'GEOMETRIC_CENTER'};
+    const street = {geometry,types:['route'],address_components:result.address_components.filter(
+      c=>!c.types.includes('street_number'))};
+    const estimated = {...result,geometry:{...geometry,location_type:'RANGE_INTERPOLATED'}};
+    for (const variant of [
+      {...estimated,partial_match:true}, {...street,partial_match:true},
+      {...estimated,address_components:street.address_components},
+      {...estimated,address_components:result.address_components.map(c=>
+        c.types.includes('street_number') ? {...c,long_name:'24'} : c)},
+      {...street,types:['locality']}, {...street,address_components:result.address_components},
+      {...street,address_components:[...street.address_components,{types:['postal_code'],long_name:'112 10'}]},
+      {...street,address_components:[...street.address_components,{types:['country'],short_name:'FI'}]},
+      {...street,address_components:street.address_components.map(c=>
+        c.types.includes('postal_town') ? {...c,long_name:'Stockholm'} : c)},
+      {...street,geometry:{...geometry,location:{lat:59.36,lng:16}}},
+      {...street,geometry:{...geometry,location:{lat:NaN,lng:18}}},
+      {...street,address_components:[]}, null,
+    ]) assert.equal(matchPoint({status:'OK',results:[variant]},address,row),null);
+    assert.equal(matchPoint({status:'OK',results:[estimated,street]},address,row),null);
   });
   it('only uses the viewer feed and never queries hidden, stale, exact or New Member pins', async () => {
     let calls = 0;

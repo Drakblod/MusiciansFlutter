@@ -12,6 +12,7 @@ import '../views/event_details_page.dart';
 import '../views/session_details_screen.dart';
 import '../views/sub_request_details_screen.dart';
 import '../views/sub_request_response_details_screen.dart';
+import '../widgets/user_safety_actions.dart';
 import 'sub_request_card_helper.dart';
 
 class NotificationRouter {
@@ -221,6 +222,10 @@ class NotificationRouter {
   ) async {
     final bandId = route['bandId'] as String?;
     switch (route['kind']) {
+      case 'moderation':
+        final reportId = route['reportId'];
+        if (reportId is! String || reportId.isEmpty) return null;
+        return ModerationPage(reportId: reportId);
       case 'request':
       case 'response':
         final raw = route['request'];

@@ -116,6 +116,10 @@ class MockFirebaseService extends Fake implements FirebaseService {
       bandInfo?.id == null ? {} : {bandInfo!.id!: bandInfo!.name!};
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async {
     return allSubRequests;
   }

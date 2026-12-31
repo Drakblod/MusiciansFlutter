@@ -14,11 +14,13 @@ import '../widgets/request_map_visibility_field.dart';
 import '../config/feature_toggles.dart';
 import '../utils/description_labels.dart';
 import '../providers/app_state.dart';
+import '../services/route_observer.dart';
 import '../repositories/public_event_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animated_tap_detector.dart';
 import '../widgets/custom_top_bar.dart';
 import '../widgets/gradient_scaffold.dart';
+import '../widgets/quoted_event_title_field.dart';
 import '../widgets/genre_picker.dart';
 
 class CreatePublicEventScreen extends StatefulWidget {
@@ -543,6 +545,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
         );
 
         await repo.createEvent(newEvent);
+        appRouteObserver.didPublishEventOrMapRequest();
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -672,6 +675,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
                     _buildInputField(
                       controller: _titleController,
                       label: 'Event Title *',
+                      quotedTitle: true,
                       hint: 'e.g. Stockholm Live Showcase, Jazz Jam',
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
@@ -884,7 +888,7 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
         else if (_track.attached)
           const Text('Saving without a map pin will also detach the audio.',
             style: TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
-        MapViewPreviewButton(location: pin, enabled: !_isSaving),
+        MapViewPreviewButton.calendar(location: pin, address: address, enabled: !_isSaving),
       ],
     );
   }
@@ -911,7 +915,16 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
     TextInputType? keyboardType,
     ValueChanged<String>? onChanged,
     bool readOnly = false,
+    bool quotedTitle = false,
   }) {
+    final decoration = InputDecoration(
+      hintText: hint,
+      hintMaxLines: hintMaxLines,
+      hintStyle: GoogleFonts.inter(color: AppTheme.textMuted, fontSize: 13),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: InputBorder.none,
+      errorStyle: GoogleFonts.inter(color: Colors.redAccent, fontSize: 11),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -923,24 +936,24 @@ class _CreatePublicEventScreenState extends State<CreatePublicEventScreen> {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: const Color(0xFF2E2452)),
           ),
-          child: TextFormField(
-            controller: controller,
-            readOnly: readOnly,
-            maxLines: maxLines,
-            validator: validator,
-            inputFormatters: inputFormatters,
-            keyboardType: keyboardType,
-            onChanged: onChanged,
-            style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-            decoration: InputDecoration(
-              hintText: hint,
-              hintMaxLines: hintMaxLines,
-              hintStyle: GoogleFonts.inter(color: AppTheme.textMuted, fontSize: 13),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              border: InputBorder.none,
-              errorStyle: GoogleFonts.inter(color: Colors.redAccent, fontSize: 11),
-            ),
-          ),
+          child: quotedTitle
+              ? QuotedEventTitleField(
+                  controller: controller,
+                  decoration: decoration,
+                  validator: validator,
+                  fontSize: 14,
+                )
+              : TextFormField(
+                  controller: controller,
+                  readOnly: readOnly,
+                  maxLines: maxLines,
+                  validator: validator,
+                  inputFormatters: inputFormatters,
+                  keyboardType: keyboardType,
+                  onChanged: onChanged,
+                  style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
+                  decoration: decoration,
+                ),
         ),
       ],
     );

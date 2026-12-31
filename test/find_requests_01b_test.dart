@@ -47,6 +47,10 @@ class Mock01bFirebaseService extends Fake implements FirebaseService {
   Future<Set<String>> getUserAppliedSubRequestIdsAsync(String userId) async => {};
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async => List.from(allSubRequests);
 
   @override

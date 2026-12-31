@@ -27,6 +27,10 @@ class MockFindGigsFirebaseService extends FirebaseService {
   String? get currentUserId => 'test_musician_1';
 
   @override
+  Stream<List<SubRequest>> watchGigRequests() =>
+      Stream.fromFuture(getUserSubRequestFeedAsync());
+
+  @override
   Future<List<SubRequest>> getUserSubRequestFeedAsync() async {
     return storedRequests;
   }
@@ -180,7 +184,7 @@ void main() {
 
   testWidgets('FindGigsScreen displays today gig with ISO string for user with mainInstrument', (WidgetTester tester) async {
     final mockFirebase = MockFindGigsFirebaseService();
-    final todayIso = DateTime.now().toIso8601String();
+    final today = DateTime(2026, 12, 31, 12);
 
     mockFirebase.storedRequests = [
       SubRequest(
@@ -188,7 +192,7 @@ void main() {
         subRequestId: 'sub_today',
         bandName: 'Electric Groove',
         voicePart: 'Electric Guitar',
-        date: todayIso,
+        date: today.toIso8601String(),
         startTime: '20:00',
         endTime: '23:00',
         location: 'Stockholm',
@@ -207,8 +211,8 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider<AppState>.value(
         value: appState,
-        child: const MaterialApp(
-          home: FindGigsScreen(),
+        child: MaterialApp(
+          home: FindGigsScreen(clock: () => today),
         ),
       ),
     );

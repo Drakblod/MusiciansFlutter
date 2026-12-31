@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/feature_toggles.dart';
+import 'map_address_service.dart';
 import '../models/user_profile.dart';
 import '../models/band.dart';
 import '../models/sub_request.dart';
@@ -110,11 +111,14 @@ class FirebaseService {
   final Future<Object?> Function(String path)? _membershipRead;
   final Future<Object?> Function(String path)? _catalogueRead;
   final Future<Object?> Function(String path)? _requestFeedRead;
+  final Stream<Object?> Function(String path)? _requestFeedWatch;
   FirebaseService({Future<Object?> Function(String path)? membershipRead,
       Future<Object?> Function(String path)? catalogueRead,
+      Stream<Object?> Function(String path)? requestFeedWatch,
       Future<Object?> Function(String path)? requestFeedRead})
       : _membershipRead = membershipRead,
         _catalogueRead = catalogueRead,
+        _requestFeedWatch = requestFeedWatch,
         _requestFeedRead = requestFeedRead;
 
   static final StreamController<Map<String, dynamic>>
@@ -852,50 +856,23 @@ class FirebaseService {
     }
   }
 
-  Future<List<SubRequest>> getUserSubRequestFeedAsync() => _forCurrentSession(() async {
-    final selfId = currentUserId;
-    if (selfId == null) return [];
+  // The merged snapshot already includes targeted and creator projections.
+  Future<List<SubRequest>> getUserSubRequestFeedAsync() async {
+    if (currentUserId == null) return [];
+    return getAllSubRequestsAsync();
+  }
 
-    final Map<String, SubRequest> combined = {};
+  Stream<List<SubRequest>> watchGigRequests() {
+    final uid = currentUserId;
+    if (uid == null || uid.isEmpty) return Stream.value(const []);
+    return _watchRequestFeeds(['publicSubRequests', 'userSubRequestFeed/$uid']);
+  }
 
-    // 1. Always load all accessible public subrequests
-    try {
-      final all = await getAllSubRequestsAsync();
-      for (final r in all) {
-        final id = r.subRequestId ?? r.id;
-        final st = r.status.toLowerCase();
-        if (st == 'cancelled' || st == 'deleted' || st == 'closed') continue;
-        if (id != null && id.isNotEmpty) {
-          combined[id] = r;
-        }
-      }
-    } catch (e) { _rethrowAccessDenied(e);
-      debugPrint('[FirebaseService] Error loading all subrequests: $e');
-    }
-
-    // 2. Also load any targeted feed entries
-    try {
-      final feedSnap = await _dbRef('userSubRequestFeed/$selfId').get();
-      if (feedSnap.exists && feedSnap.value is Map) {
-        for (final entry in (feedSnap.value as Map).entries) {
-          final id = entry.key.toString();
-          if (!combined.containsKey(id)) {
-            final req = await getSubRequestAsync(id);
-            if (req != null) {
-              final st = req.status.toLowerCase();
-              if (st != 'cancelled' && st != 'deleted' && st != 'closed') {
-                combined[id] = req;
-              }
-            }
-          }
-        }
-      }
-    } catch (e) { _rethrowAccessDenied(e);
-      debugPrint('[FirebaseService] Error loading userSubRequestFeed: $e');
-    }
-
-    return combined.values.toList();
-  });
+  Stream<List<SubRequest>> watchOwnRequests() {
+    final uid = currentUserId;
+    if (uid == null || uid.isEmpty) return Stream.value(const []);
+    return _watchRequestFeeds(['creatorSubRequestFeed/$uid']);
+  }
 
   Future<Object?> _readRequestFeed(String path) async {
     final read = _requestFeedRead;
@@ -916,7 +893,13 @@ class FirebaseService {
     if (raw is! Map) return;
     for (final entry in raw.entries) {
       final value = entry.value;
-      if (value is Map) yield SubRequest.fromJson(value, entry.key.toString());
+      if (value is! Map) continue;
+      try {
+        yield SubRequest.fromJson(value, entry.key.toString());
+      } catch (error) {
+        _rethrowAccessDenied(error);
+        debugPrint('[FirebaseService] Skipped an invalid request feed entry.');
+      }
     }
   }
 
@@ -951,115 +934,64 @@ class FirebaseService {
     return requests;
   });
 
-  /// Real-time stream of merged, deduplicated, authorized SubRequests for Map View and feeds.
-  /// Exactly one listener per authorized feed.
-  /// Subscriptions are cleanly cancelled when the stream subscriber cancels.
+  /// Map View also includes the publisher's pins. Find Gigs and New Events
+  /// subscribe only to their own projections, never to canonical SubRequests.
   Stream<List<SubRequest>> getSubRequestFeedStream({String? targetUserId}) {
-    final selfId = targetUserId ?? currentUserId;
+    final uid = targetUserId ?? currentUserId;
+    return _watchRequestFeeds([
+      'publicSubRequests',
+      if (uid != null && uid.isNotEmpty) ...[
+        'userSubRequestFeed/$uid',
+        'creatorSubRequestFeed/$uid',
+      ],
+    ], mapOnlyLive: true);
+  }
+
+  Stream<List<SubRequest>> _watchRequestFeeds(
+    List<String> paths, {
+    bool mapOnlyLive = false,
+  }) {
+    final feeds = <String, List<SubRequest>>{};
+    final subscriptions = <StreamSubscription<Object?>>[];
     late StreamController<List<SubRequest>> controller;
 
-    StreamSubscription<DatabaseEvent>? publicSub;
-    StreamSubscription<DatabaseEvent>? userSub;
-    StreamSubscription<DatabaseEvent>? creatorSub;
-
-    final Map<String, SubRequest> publicMap = {};
-    final Map<String, SubRequest> userMap = {};
-    final Map<String, SubRequest> creatorMap = {};
-
-    void emitMerged() {
-      if (controller.isClosed) return;
-      final List<SubRequest> merged = [];
-      final Set<String> seenIds = {};
-
-      void addIfValid(SubRequest r) {
-        final id = r.subRequestId ?? r.id;
-        if (id != null && !seenIds.contains(id) && r.isLive) {
-          seenIds.add(id);
-          merged.add(r);
+    void update(String path, Object? raw) {
+      feeds[path] = _feedRequests(raw).toList();
+      // The first gig list must include targeted as well as public requests.
+      if (!mapOnlyLive && feeds.length < paths.length) return;
+      final seen = <String>{};
+      final result = <SubRequest>[];
+      for (final source in paths) {
+        for (final request in feeds[source] ?? const <SubRequest>[]) {
+          final id = request.subRequestId ?? request.id;
+          if (id == null || id.isEmpty || (mapOnlyLive && !request.isLive)) continue;
+          if (seen.add(id)) result.add(request);
         }
       }
-
-      for (final r in publicMap.values) {
-        addIfValid(r);
-      }
-      for (final r in userMap.values) {
-        addIfValid(r);
-      }
-      for (final r in creatorMap.values) {
-        addIfValid(r);
-      }
-
-      controller.add(merged);
+      controller.add(result);
     }
 
     controller = StreamController<List<SubRequest>>(
       onListen: () {
-        publicSub = _dbRef('publicSubRequests').onValue.listen((event) {
-          publicMap.clear();
-          if (event.snapshot.exists && event.snapshot.value is Map) {
-            (event.snapshot.value as Map).forEach((k, v) {
-              if (v is Map) {
-                try {
-                  publicMap[k.toString()] = SubRequest.fromJson(v, k.toString());
-                } catch (accessError) { _rethrowAccessDenied(accessError);}
-              }
-            });
+        try {
+          for (final path in paths) {
+            final stream = _requestFeedWatch?.call(path) ??
+                _dbRef(path).onValue.map((event) => event.snapshot.value);
+            subscriptions.add(stream.listen(
+              (raw) => update(path, raw),
+              onError: controller.addError,
+            ));
           }
-          emitMerged();
-        }, onError: (e) {
-          controller.addError(const PrivateDataAccessException());
-        });
-
-        if (selfId != null && selfId.isNotEmpty) {
-          userSub = _dbRef('userSubRequestFeed/' + selfId).onValue.listen((event) {
-            userMap.clear();
-            if (event.snapshot.exists && event.snapshot.value is Map) {
-              (event.snapshot.value as Map).forEach((k, v) {
-                if (v is Map) {
-                  try {
-                    userMap[k.toString()] = SubRequest.fromJson(v, k.toString());
-                  } catch (accessError) { _rethrowAccessDenied(accessError);}
-                }
-              });
-            }
-            emitMerged();
-          }, onError: (e) {
-            controller.addError(const PrivateDataAccessException());
-          });
-
-          creatorSub = _dbRef('creatorSubRequestFeed/' + selfId).onValue.listen((event) {
-            creatorMap.clear();
-            if (event.snapshot.exists && event.snapshot.value is Map) {
-              (event.snapshot.value as Map).forEach((k, v) {
-                if (v is Map) {
-                  try {
-                    creatorMap[k.toString()] = SubRequest.fromJson(v, k.toString());
-                  } catch (accessError) { _rethrowAccessDenied(accessError);}
-                }
-              });
-            }
-            emitMerged();
-          }, onError: (e) {
-            controller.addError(const PrivateDataAccessException());
-          });
+        } catch (error, stack) {
+          controller.addError(error, stack);
         }
       },
-      onCancel: () {
-        publicSub?.cancel();
-        publicSub = null;
-        userSub?.cancel();
-        userSub = null;
-        creatorSub?.cancel();
-        creatorSub = null;
-        publicMap.clear();
-        userMap.clear();
-        creatorMap.clear();
+      onCancel: () async {
+        await Future.wait(subscriptions.map((sub) => sub.cancel()));
       },
     );
-
     return _sessionStream(controller.stream, <SubRequest>[]);
   }
-
 
   /// MAP-VIEW-FEED-03B: Real-time stream of server-owned public Music Promotion pins for Map View.
   /// Reads directly from sanitized server projection /publicMapPinFeed.
@@ -1245,17 +1177,30 @@ class FirebaseService {
   Future<({double latitude, double longitude})?> previewRequestAddress(
     String bandId, String address,
   ) async {
+    final match = await previewMapAddress(address, bandId: bandId, allowApproximate: false);
+    if (match == null || match.approximate) return null;
+    return (latitude: match.point.latitude, longitude: match.point.longitude);
+  }
+
+  /// A null band ID denotes a public calendar draft. Only the read-only
+  /// Map View preview accepts street estimates. The picker needs an exact hit.
+  Future<MapAddressMatch?> previewMapAddress(
+    String address, {
+    required String? bandId,
+    bool allowApproximate = true,
+  }) async {
     final uid = currentUserId;
     if (uid == null) return null;
     final result = await FirebaseFunctions.instanceFor(region: 'europe-west1')
         .httpsCallable('resolveMapAddress')
-        .call({'source': 'request_draft', 'bandId': bandId, 'address': address})
+        .call({
+          'source': bandId == null ? 'calendar_draft' : 'request_draft',
+          if (bandId != null) 'bandId': bandId,
+          'address': address,
+          if (allowApproximate) 'allowApproximate': true,
+        })
         .timeout(const Duration(seconds: 6));
-    final data = result.data;
-    if (uid != currentUserId || data is! Map) return null;
-    final lat = data['latitude'], lng = data['longitude'];
-    if (lat is! num || lng is! num) return null;
-    return (latitude: lat.toDouble(), longitude: lng.toDouble());
+    return uid == currentUserId ? MapAddressMatch.fromResponse(result.data) : null;
   }
 
   Future<List<String>> publishSubRequestGroupAsync({

@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../theme/app_theme.dart';
 import '../models/band_event.dart';
+import '../models/sub_request.dart';
+import '../utils/sub_request_card_helper.dart';
 import '../widgets/gradient_scaffold.dart';
 import '../widgets/custom_top_bar.dart';
 import 'event_details_page.dart';
@@ -46,6 +48,8 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
   // All loaded events: bandId -> List<BandEvent>
   final Map<String, List<BandEvent>> _bandEventsMap = {};
   final List<StreamSubscription<List<BandEvent>>> _subscriptions = [];
+  StreamSubscription<List<SubRequest>>? _ownSubscription;
+  List<SubRequest> _ownPositions = const [];
   AppState? _observedAppState;
   String? _observedUid;
   String? _observedBandId;
@@ -55,19 +59,25 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
 
   // A deadline can pass while Events stays open without a new Firebase snapshot.
   void _scheduleRsvpRefresh() {
-    if (!widget.embedded) return;
     _rsvpRefresh?.cancel();
     final now = _now.millisecondsSinceEpoch;
     int? next;
-    for (final event in _bandEventsMap.values.expand((events) => events)) {
-      if (!event.requireResponse || event.isLocked) continue;
-      final deadline = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(event);
-      if (deadline != null && deadline > now && (next == null || deadline < next)) {
-        next = deadline;
+    for (final request in _ownPositions) {
+      final end = subRequestExpirationBoundary(request)?.millisecondsSinceEpoch;
+      if (end != null && end > now && (next == null || end < next)) next = end;
+    }
+    if (widget.embedded) {
+      for (final event in _bandEventsMap.values.expand((events) => events)) {
+        if (!event.requireResponse || event.isLocked) continue;
+        final deadline = RsvpDeadlineUtils.calculateEffectiveRsvpDeadlineMs(event);
+        if (deadline != null && deadline > now && (next == null || deadline < next)) {
+          next = deadline;
+        }
       }
     }
     if (next != null) {
-      _rsvpRefresh = Timer(Duration(milliseconds: next - now), () {
+      final delay = Duration(milliseconds: (next - now).clamp(1, Duration.millisecondsPerDay));
+      _rsvpRefresh = Timer(delay, () {
         setState(() {});
         _scheduleRsvpRefresh();
       });
@@ -107,6 +117,8 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
     _observedUid = appState.currentUserId;
     _observedBandId = appState.activeBandId;
     _sessionEpoch++;
+    unawaited(_ownSubscription?.cancel());
+    _ownPositions = const [];
     _rsvpRefresh?.cancel();
     for (final sub in _subscriptions) {
       sub.cancel();
@@ -128,6 +140,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
   void dispose() {
     _observedAppState?.removeListener(_onSessionChanged);
     _rsvpRefresh?.cancel();
+    unawaited(_ownSubscription?.cancel());
     _tabController.dispose();
     _searchController.dispose();
     for (final sub in _subscriptions) {
@@ -173,6 +186,10 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
         });
       }
 
+      if (bands.keys.any(_isLeaderOrAdmin)) {
+        _watchOwnPositions(appState, userId, epoch);
+      }
+
       // Subscribe to events for each band
       for (final bandId in bands.keys) {
         final sub = appState.firebaseService.subscribeToBandEvents(bandId).listen((events) {
@@ -194,6 +211,68 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
       debugPrint("Error loading manage events data: $e");
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  // Standalone positions have no band event or RSVP. Never synthesize one
+  // or include requests from the public/candidate feed in a manager's list.
+  void _watchOwnPositions(AppState state, String uid, int epoch) {
+    unawaited(_ownSubscription?.cancel());
+    void update(List<SubRequest> requests) {
+      if (!mounted || epoch != _sessionEpoch || state.currentUserId != uid) return;
+      setState(() {
+        _ownPositions = requests.where((request) {
+          final band = request.bandId ?? '';
+          final event = request.eventId?.trim() ?? '';
+          return _isLeaderOrAdmin(band) &&
+              isCreatorOfSubRequest(request, uid) &&
+              (event.isEmpty || event == 'freelance_event') &&
+              (request.requestType ?? request.role)?.trim().toLowerCase() == 'substitute';
+        }).toList();
+      });
+      _scheduleRsvpRefresh();
+    }
+
+    try {
+      _ownSubscription = state.firebaseService.watchOwnRequests().listen(
+        update,
+        onError: (Object _) => update(const []),
+      );
+    } catch (error) {
+      debugPrint('Could not subscribe to published positions: $error');
+      update(const []);
+    }
+  }
+
+  List<SubRequest> _visiblePositions() {
+    final query = _searchQuery.toLowerCase();
+    final selected = widget.initialBandId;
+    final positions = filterActiveManageRequests(_ownPositions, now: _now)
+        .where((r) => (selected == null || selected == r.bandId) &&
+            (query.isEmpty || [r.eventTitle, r.voicePart, r.location, r.bandName,
+              r.eventType, r.description].any((v) => v?.toLowerCase().contains(query) ?? false)))
+        .toList();
+    positions.sort((a, b) => (a.date ?? '').compareTo(b.date ?? ''));
+    return positions;
+  }
+
+  Widget _positionCard(SubRequest request) {
+    final date = formatSubRequestDateTime(
+      date: request.date, startTime: request.startTime, endTime: request.endTime,
+    );
+    final details = [request.bandName, request.voicePart, date, request.location]
+        .whereType<String>().where((s) => s.trim().isNotEmpty).join(' · ');
+    return Card(
+      color: const Color(0xFF141029),
+      child: ListTile(
+        title: Text((request.eventTitle?.trim().isNotEmpty ?? false)
+            ? request.eventTitle! : 'Substitute Request',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        subtitle: Text(details, style: const TextStyle(color: AppTheme.textSecondary)),
+        trailing: const Icon(Icons.chevron_right, color: AppTheme.primaryAccent),
+        onTap: () => Navigator.pushNamed(context, '/sub-request-response-details',
+            arguments: {'subRequest': request}),
+      ),
+    );
   }
 
   IconData _getEventTypeIcon(String type) {
@@ -558,7 +637,9 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
   Widget _buildEventListView({required EventTabType tabType}) {
     final eventEntries = _getFilteredEvents(tabType: tabType);
 
-    if (eventEntries.isEmpty) {
+    final positions = tabType == EventTabType.newEvents ? _visiblePositions() : const <SubRequest>[];
+
+    if (eventEntries.isEmpty && positions.isEmpty) {
       IconData emptyIcon;
       String emptyTitle;
       String emptyMessage;
@@ -620,8 +701,19 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> with SingleTick
 
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-      itemCount: eventEntries.length,
+      itemCount: eventEntries.length + (positions.isEmpty ? 0 : positions.length + 1),
       itemBuilder: (context, index) {
+        if (index == eventEntries.length) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+            child: Text('My Substitute Requests', style: GoogleFonts.outfit(
+              color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17,
+            )),
+          );
+        }
+        if (index > eventEntries.length) {
+          return _positionCard(positions[index - eventEntries.length - 1]);
+        }
         final entry = eventEntries[index];
         final bandId = entry.key;
         final event = entry.value;

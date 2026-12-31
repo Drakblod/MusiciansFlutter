@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musicians_flutter/models/band_event.dart';
+import 'package:musicians_flutter/services/route_observer.dart';
 import 'package:musicians_flutter/views/create_event_page.dart';
 import 'package:musicians_flutter/widgets/animated_tap_detector.dart';
 import 'package:musicians_flutter/widgets/custom_top_bar.dart';
@@ -287,6 +288,7 @@ void main() {
   testWidgets('Back cannot interrupt publishing or pop the previous page', (
     tester,
   ) async {
+    final beforePublish = appRouteObserver.publicationRevision;
     final state = _PublishingState();
     await open(tester, appState: state);
     await tester.enterText(title, 'Waiting for server');
@@ -299,9 +301,11 @@ void main() {
     await tap(tester, arrow);
     expect(page, findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
+    expect(appRouteObserver.publicationRevision, beforePublish);
     state.mockFirebase.resume.complete();
     await pumpUiTransitions(tester);
     expect(state.mockFirebase.saveBandEventCalls, 1);
+    expect(appRouteObserver.publicationRevision, beforePublish + 1);
     expect(find.text(previous), findsOneWidget);
   });
 
